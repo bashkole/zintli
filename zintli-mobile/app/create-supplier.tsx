@@ -55,18 +55,26 @@ const handlePickLogo = async () => {
     }
 
     try {
-      // Get full country name from code
-      const countries = {
-        'NL': 'Netherlands',
-        'US': 'United States',
-        'CA': 'Canada',
-        'GB': 'United Kingdom',
-        'DE': 'Germany',
-        'FR': 'France',
-        'ES': 'Spain',
-        'IT': 'Italy',
+      // Get full country name from code (matches CountryRegionPicker list)
+      const countries: Record<string, string> = {
+        'AF': 'Afghanistan', 'AL': 'Albania', 'DZ': 'Algeria', 'AR': 'Argentina',
+        'AU': 'Australia', 'AT': 'Austria', 'BE': 'Belgium', 'BR': 'Brazil',
+        'BG': 'Bulgaria', 'CA': 'Canada', 'CL': 'Chile', 'CN': 'China',
+        'CO': 'Colombia', 'HR': 'Croatia', 'CY': 'Cyprus', 'CZ': 'Czech Republic',
+        'DK': 'Denmark', 'EG': 'Egypt', 'EE': 'Estonia', 'FI': 'Finland',
+        'FR': 'France', 'DE': 'Germany', 'GR': 'Greece', 'HU': 'Hungary',
+        'IS': 'Iceland', 'IN': 'India', 'ID': 'Indonesia', 'IE': 'Ireland',
+        'IL': 'Israel', 'IT': 'Italy', 'JP': 'Japan', 'KE': 'Kenya',
+        'LV': 'Latvia', 'LT': 'Lithuania', 'LU': 'Luxembourg', 'MY': 'Malaysia',
+        'MT': 'Malta', 'MX': 'Mexico', 'NL': 'Netherlands', 'NZ': 'New Zealand',
+        'NG': 'Nigeria', 'NO': 'Norway', 'PL': 'Poland', 'PT': 'Portugal',
+        'RO': 'Romania', 'RU': 'Russia', 'SA': 'Saudi Arabia', 'SG': 'Singapore',
+        'SK': 'Slovakia', 'SI': 'Slovenia', 'ZA': 'South Africa', 'KR': 'South Korea',
+        'ES': 'Spain', 'SE': 'Sweden', 'CH': 'Switzerland', 'TW': 'Taiwan',
+        'TH': 'Thailand', 'TR': 'Turkey', 'UA': 'Ukraine', 'AE': 'United Arab Emirates',
+        'GB': 'United Kingdom', 'US': 'United States', 'VN': 'Vietnam'
       };
-      const countryName = countries[countryCode as keyof typeof countries] || countryCode;
+      const countryName = countries[countryCode] || countryCode;
       
       const supplierData = {
         name: supplierName,
