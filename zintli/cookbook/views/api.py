@@ -86,7 +86,7 @@ from cookbook.helper.recipe_search import RecipeSearch
 from cookbook.helper.recipe_url_import import clean_dict, get_from_youtube_scraper, get_images_from_soup
 from cookbook.helper.shopping_helper import RecipeShoppingEditor, shopping_helper
 from cookbook.models import (Automation, BookmarkletImport, ConnectorConfig, CookLog, CustomFilter, ExportLog, Food,
-                             FoodInheritField, FoodProperty, ImportLog, Ingredient,
+                             FoodInheritField, FoodProperty, ImportLog, Ingredient, Invoice, InvoiceLineItem,
                              InviteLink, Keyword, MealPlan, MealType, Organization, Property, PropertyType, Recipe, RecipeBook,
                              RecipeBookEntry, RecipeVersion, ShareLink, ShoppingListEntry,
                              ShoppingListRecipe, Site, Space, Step, Storage, Supermarket, SupermarketCategory,
@@ -102,7 +102,7 @@ from cookbook.serializer import (AccessTokenSerializer, AutomationSerializer, Au
                                  ExportLogSerializer, FoodInheritFieldSerializer, FoodSerializer,
                                  FoodShoppingUpdateSerializer, FoodSimpleSerializer, GroupSerializer,
                                  ImportLogSerializer, IngredientSerializer, IngredientSimpleSerializer,
-                                 InviteLinkSerializer, KeywordSerializer, MealPlanSerializer, MealTypeSerializer,
+                                 InviteLinkSerializer, InvoiceLineItemSerializer, InvoiceSerializer, KeywordSerializer, MealPlanSerializer, MealTypeSerializer,
                                  OrganizationSerializer, PropertySerializer, PropertyTypeSerializer,
                                  RecipeBookEntrySerializer, RecipeBookSerializer, RecipeExportSerializer,
                                  RecipeFlatSerializer, RecipeFromSourceSerializer, RecipeImageSerializer,
@@ -850,6 +850,132 @@ class TaxRateViewSet(LoggingMixin, viewsets.ModelViewSet):
     
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
+
+class InvoiceViewSet(LoggingMixin, viewsets.ModelViewSet):
+    """
+    ViewSet for Invoice model
+    Task 5.1: Phase 5 - Invoice Management
+    GET /api/invoice/ - List all invoices
+    POST /api/invoice/ - Create new invoice
+    GET /api/invoice/{id}/ - Get invoice with line items
+    PUT /api/invoice/{id}/ - Update invoice
+    PATCH /api/invoice/{id}/ - Partial update
+    DELETE /api/invoice/{id}/ - Delete invoice
+    """
+    queryset = Invoice.objects
+    serializer_class = InvoiceSerializer
+    permission_classes = [CustomIsUser]
+    pagination_class = DefaultPagination
+    
+    def get_queryset(self):
+        qs = self.queryset.all()
+        
+        # Filter by organization
+        org_id = self.request.query_params.get('organization', None)
+        if org_id:
+            qs = qs.filter(organization_id=org_id)
+        
+        # Filter by site
+        site_id = self.request.query_params.get('site', None)
+        if site_id:
+            qs = qs.filter(site_id=site_id)
+        
+        # Filter by status
+        status = self.request.query_params.get('status', None)
+        if status:
+            qs = qs.filter(status=status)
+        
+        # Filter by customer
+        customer = self.request.query_params.get('customer', None)
+        if customer:
+            qs = qs.filter(customer_name__icontains=customer)
+        
+        # Filter by date range
+        date_from = self.request.query_params.get('date_from', None)
+        if date_from:
+            qs = qs.filter(invoice_date__gte=date_from)
+        
+        date_to = self.request.query_params.get('date_to', None)
+        if date_to:
+            qs = qs.filter(invoice_date__lte=date_to)
+        
+        # Filter overdue invoices
+        overdue = self.request.query_params.get('overdue', None)
+        if overdue == 'true':
+            from django.utils import timezone
+            today = timezone.now().date()
+            qs = qs.filter(due_date__lt=today).exclude(status__in=['paid', 'cancelled'])
+        
+        return qs.order_by('-invoice_date', '-invoice_number')
+    
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+    
+    @decorators.action(detail=True, methods=['POST'])
+    def calculate_totals(self, request, pk=None):
+        """Recalculate invoice totals from line items"""
+        invoice = self.get_object()
+        invoice.calculate_totals()
+        serializer = self.serializer_class(invoice, context={'request': request})
+        return Response(serializer.data)
+    
+    @decorators.action(detail=True, methods=['POST'])
+    def mark_paid(self, request, pk=None):
+        """Mark invoice as paid"""
+        invoice = self.get_object()
+        from django.utils import timezone
+        invoice.status = 'paid'
+        invoice.paid_date = timezone.now().date()
+        invoice.payment_method = request.data.get('payment_method', '')
+        invoice.payment_reference = request.data.get('payment_reference', '')
+        invoice.save()
+        serializer = self.serializer_class(invoice, context={'request': request})
+        return Response(serializer.data)
+
+
+class InvoiceLineItemViewSet(LoggingMixin, viewsets.ModelViewSet):
+    """
+    ViewSet for InvoiceLineItem model
+    Task 5.1: Phase 5 - Invoice Management
+    GET /api/invoice-line-item/ - List line items
+    POST /api/invoice-line-item/ - Create line item
+    PUT /api/invoice-line-item/{id}/ - Update line item
+    DELETE /api/invoice-line-item/{id}/ - Delete line item
+    """
+    queryset = InvoiceLineItem.objects
+    serializer_class = InvoiceLineItemSerializer
+    permission_classes = [CustomIsUser]
+    pagination_class = DefaultPagination
+    
+    def get_queryset(self):
+        qs = self.queryset.filter(is_active=True)
+        
+        # Filter by invoice
+        invoice_id = self.request.query_params.get('invoice', None)
+        if invoice_id:
+            qs = qs.filter(invoice_id=invoice_id)
+        
+        return qs.order_by('invoice', 'order', 'id')
+    
+    def perform_create(self, serializer):
+        line_item = serializer.save()
+        line_item.calculate_amounts()
+        # Recalculate invoice totals
+        line_item.invoice.calculate_totals()
+    
+    def perform_update(self, serializer):
+        line_item = serializer.save()
+        line_item.calculate_amounts()
+        # Recalculate invoice totals
+        line_item.invoice.calculate_totals()
+    
+    def perform_destroy(self, instance):
+        invoice = instance.invoice
+        instance.is_active = False
+        instance.save()
+        # Recalculate invoice totals
+        invoice.calculate_totals()
 
 
 class SpaceViewSet(LoggingMixin, viewsets.ModelViewSet):

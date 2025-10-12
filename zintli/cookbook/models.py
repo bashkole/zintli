@@ -420,6 +420,117 @@ class TaxRate(models.Model):
         ]
 
 
+class Invoice(models.Model):
+    """
+    Invoice for products/services with automatic tax calculation
+    Task 5.1: Phase 5 - Invoice Management
+    """
+    STATUS_CHOICES = [
+        ('draft', 'Draft'),
+        ('sent', 'Sent'),
+        ('paid', 'Paid'),
+        ('overdue', 'Overdue'),
+        ('cancelled', 'Cancelled'),
+    ]
+    
+    # Organization/Site information
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name='invoices')
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, null=True, blank=True, related_name='invoices')
+    
+    # Invoice details
+    invoice_number = models.CharField(max_length=50, unique=True, db_index=True)
+    invoice_date = models.DateField(db_index=True)
+    due_date = models.DateField(null=True, blank=True)
+    
+    # Customer information
+    customer_name = models.CharField(max_length=255)
+    customer_email = models.EmailField(blank=True)
+    customer_address = models.TextField(blank=True)
+    customer_tax_id = models.CharField(max_length=100, blank=True, help_text='Customer VAT/Tax ID')
+    
+    # Amounts (calculated from line items)
+    subtotal = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
+    tax_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
+    total = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
+    
+    # Tax information
+    tax_region = models.ForeignKey(TaxRegion, on_delete=models.SET_NULL, null=True, blank=True, related_name='invoices')
+    
+    # Payment
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft', db_index=True)
+    paid_date = models.DateField(null=True, blank=True)
+    payment_method = models.CharField(max_length=50, blank=True)
+    payment_reference = models.CharField(max_length=100, blank=True)
+    
+    # Notes
+    notes = models.TextField(blank=True)
+    internal_notes = models.TextField(blank=True, help_text='Internal notes not shown to customer')
+    
+    # Audit
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='created_invoices')
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    def __str__(self):
+        return f"{self.invoice_number} - {self.customer_name} ({self.get_status_display()})"
+    
+    def calculate_totals(self):
+        """Recalculate subtotal, tax, and total from line items"""
+        items = self.line_items.filter(is_active=True)
+        self.subtotal = sum(item.line_total for item in items)
+        self.tax_amount = sum(item.tax_amount for item in items)
+        self.total = self.subtotal + self.tax_amount
+        self.save()
+    
+    class Meta:
+        ordering = ['-invoice_date', '-invoice_number']
+        indexes = [
+            models.Index(fields=['invoice_number']),
+            models.Index(fields=['invoice_date']),
+            models.Index(fields=['status']),
+            models.Index(fields=['organization', 'invoice_date']),
+        ]
+
+
+class InvoiceLineItem(models.Model):
+    """
+    Line item for an invoice with tax calculation
+    Task 5.1: Phase 5 - Invoice Management
+    """
+    invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name='line_items')
+    
+    # Item details
+    description = models.CharField(max_length=500)
+    quantity = models.DecimalField(max_digits=10, decimal_places=3, default=1.000)
+    unit_price = models.DecimalField(max_digits=10, decimal_places=2)
+    
+    # Tax
+    tax_rate = models.ForeignKey(TaxRate, on_delete=models.SET_NULL, null=True, blank=True, related_name='invoice_line_items')
+    tax_percentage = models.DecimalField(max_digits=5, decimal_places=2, default=0.00, help_text='Tax rate percentage applied')
+    
+    # Calculated amounts
+    line_total = models.DecimalField(max_digits=12, decimal_places=2, default=0.00, help_text='quantity * unit_price')
+    tax_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0.00, help_text='line_total * tax_percentage / 100')
+    
+    # Optional: Link to recipe for cost tracking
+    recipe = models.ForeignKey('Recipe', on_delete=models.SET_NULL, null=True, blank=True, related_name='invoice_line_items')
+    
+    is_active = models.BooleanField(default=True)
+    order = models.IntegerField(default=0, help_text='Display order')
+    
+    def calculate_amounts(self):
+        """Calculate line total and tax amount"""
+        self.line_total = self.quantity * self.unit_price
+        self.tax_amount = self.line_total * (self.tax_percentage / 100)
+        self.save()
+    
+    def __str__(self):
+        return f"{self.description} x{self.quantity} @ {self.unit_price}"
+    
+    class Meta:
+        ordering = ['invoice', 'order', 'id']
+
+
 class Space(ExportModelOperationsMixin('space'), models.Model):
     # TODO remove redundant theming constants
     # Themes

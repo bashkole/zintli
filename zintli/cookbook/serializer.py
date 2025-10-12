@@ -31,7 +31,7 @@ from cookbook.helper.property_helper import FoodPropertyHelper
 from cookbook.helper.shopping_helper import RecipeShoppingEditor
 from cookbook.helper.unit_conversion_helper import UnitConversionHelper
 from cookbook.models import (Automation, BookmarkletImport, Comment, CookLog, CustomFilter,
-                             ExportLog, Food, FoodInheritField, ImportLog, Ingredient, InviteLink,
+                             ExportLog, Food, FoodInheritField, ImportLog, Ingredient, Invoice, InvoiceLineItem, InviteLink,
                              Keyword, MealPlan, MealType, NutritionInformation, Organization, Property,
                              PropertyType, Recipe, RecipeBook, RecipeBookEntry, RecipeImport,
                              ShareLink, ShoppingListEntry, ShoppingListRecipe, Site, Space,
@@ -457,6 +457,76 @@ class TaxRegionSerializer(WritableNestedModelSerializer):
                   'is_active', 'notes', 'tax_rates', 'active_rates_count',
                   'created_at', 'created_by')
         read_only_fields = ('id', 'created_at', 'created_by', 'tax_rates', 'active_rates_count')
+
+
+class InvoiceLineItemSerializer(WritableNestedModelSerializer):
+    """
+    Serializer for InvoiceLineItem model
+    Task 5.1: Phase 5 - Invoice Management
+    """
+    tax_rate_info = serializers.SerializerMethodField('get_tax_rate_info', read_only=True)
+    recipe_name = serializers.CharField(source='recipe.name', read_only=True, allow_null=True)
+    
+    @extend_schema_field(serializers.DictField)
+    def get_tax_rate_info(self, obj):
+        if obj.tax_rate:
+            return {
+                'id': obj.tax_rate.id,
+                'tax_type': obj.tax_rate.get_tax_type_display(),
+                'rate': str(obj.tax_rate.rate)
+            }
+        return None
+    
+    class Meta:
+        model = InvoiceLineItem
+        fields = ('id', 'invoice', 'description', 'quantity', 'unit_price',
+                  'tax_rate', 'tax_rate_info', 'tax_percentage',
+                  'line_total', 'tax_amount', 'recipe', 'recipe_name',
+                  'is_active', 'order')
+        read_only_fields = ('id', 'tax_rate_info', 'recipe_name')
+
+
+class InvoiceSerializer(WritableNestedModelSerializer):
+    """
+    Serializer for Invoice model
+    Task 5.1: Phase 5 - Invoice Management
+    """
+    created_by = UserSerializer(read_only=True)
+    organization_name = serializers.CharField(source='organization.name', read_only=True)
+    site_name = serializers.CharField(source='site.name', read_only=True, allow_null=True)
+    tax_region_name = serializers.CharField(source='tax_region.name', read_only=True, allow_null=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    line_items = InvoiceLineItemSerializer(many=True, read_only=True)
+    line_items_count = serializers.SerializerMethodField('get_line_items_count', read_only=True)
+    is_overdue = serializers.SerializerMethodField('get_is_overdue', read_only=True)
+    
+    @extend_schema_field(int)
+    def get_line_items_count(self, obj):
+        return obj.line_items.filter(is_active=True).count()
+    
+    @extend_schema_field(serializers.BooleanField)
+    def get_is_overdue(self, obj):
+        from django.utils import timezone
+        if obj.status in ['paid', 'cancelled']:
+            return False
+        if obj.due_date and obj.due_date < timezone.now().date():
+            return True
+        return False
+    
+    class Meta:
+        model = Invoice
+        fields = ('id', 'organization', 'organization_name', 'site', 'site_name',
+                  'invoice_number', 'invoice_date', 'due_date',
+                  'customer_name', 'customer_email', 'customer_address', 'customer_tax_id',
+                  'subtotal', 'tax_amount', 'total',
+                  'tax_region', 'tax_region_name',
+                  'status', 'status_display', 'paid_date', 'payment_method', 'payment_reference',
+                  'notes', 'internal_notes',
+                  'line_items', 'line_items_count', 'is_overdue',
+                  'created_at', 'created_by', 'updated_at')
+        read_only_fields = ('id', 'created_at', 'created_by', 'updated_at',
+                            'organization_name', 'site_name', 'tax_region_name', 'status_display',
+                            'line_items', 'line_items_count', 'is_overdue')
 
 
 class SpaceSerializer(WritableNestedModelSerializer):
