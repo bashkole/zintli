@@ -57,7 +57,9 @@ class BackendAPIService {
       throw new Error(response.error || 'Failed to create ingredient');
     }
 
-    console.log('✅ Ingredient created in database');
+    // CRITICAL: Clear cache so next GET returns fresh data
+    apiService.clearCache();
+    console.log('✅ Ingredient created in database, cache cleared');
     return response.data;
   }
 
@@ -110,7 +112,9 @@ class BackendAPIService {
       throw new Error(response.error || 'Failed to update ingredient');
     }
 
-    console.log(`✅ Ingredient ${id} updated`);
+    // CRITICAL: Clear cache so next GET returns fresh data
+    apiService.clearCache();
+    console.log(`✅ Ingredient ${id} updated, cache cleared`);
     return response.data;
   }
 
@@ -156,7 +160,9 @@ class BackendAPIService {
       throw new Error(response.error || 'Failed to create recipe');
     }
 
-    console.log('✅ Recipe created in database');
+    // CRITICAL: Clear cache so next GET returns fresh data
+    apiService.clearCache();
+    console.log('✅ Recipe created in database, cache cleared');
     return response.data;
   }
 
@@ -209,7 +215,9 @@ class BackendAPIService {
       throw new Error(response.error || 'Failed to update recipe');
     }
 
-    console.log(`✅ Recipe ${id} updated`);
+    // CRITICAL: Clear cache so next GET returns fresh data
+    apiService.clearCache();
+    console.log(`✅ Recipe ${id} updated, cache cleared`);
     return response.data;
   }
 
@@ -225,7 +233,9 @@ class BackendAPIService {
       throw new Error(response.error || 'Failed to delete recipe');
     }
 
-    console.log(`✅ Recipe ${id} deleted`);
+    // CRITICAL: Clear cache so next GET returns fresh data
+    apiService.clearCache();
+    console.log(`✅ Recipe ${id} deleted, cache cleared`);
   }
 
   /**
@@ -247,7 +257,9 @@ class BackendAPIService {
       throw new Error(response.error || 'Failed to create shopping list');
     }
 
-    console.log('✅ Shopping list created in database');
+    // CRITICAL: Clear cache so next GET returns fresh data
+    apiService.clearCache();
+    console.log('✅ Shopping list created in database, cache cleared');
     return response.data;
   }
 
@@ -295,7 +307,9 @@ class BackendAPIService {
       throw new Error(response.error || 'Failed to update shopping list');
     }
 
-    console.log(`✅ Shopping list ${id} updated`);
+    // CRITICAL: Clear cache so next GET returns fresh data
+    apiService.clearCache();
+    console.log(`✅ Shopping list ${id} updated, cache cleared`);
     return response.data;
   }
 
@@ -311,7 +325,9 @@ class BackendAPIService {
       throw new Error(response.error || 'Failed to delete shopping list');
     }
 
-    console.log(`✅ Shopping list ${id} deleted`);
+    // CRITICAL: Clear cache so next GET returns fresh data
+    apiService.clearCache();
+    console.log(`✅ Shopping list ${id} deleted, cache cleared`);
   }
 
   /**
@@ -369,7 +385,9 @@ class BackendAPIService {
         throw new Error(response.error || 'Failed to create organization');
       }
 
-      console.log('✅ Organization created in database');
+      // CRITICAL: Clear cache so next GET returns fresh data
+      apiService.clearCache();
+      console.log('✅ Organization created in database, cache cleared');
       return response.data;
     } catch (error) {
       console.error('❌ Failed to create organization:', error);
@@ -390,7 +408,9 @@ class BackendAPIService {
         throw new Error(response.error || 'Failed to delete organization');
       }
 
-      console.log(`✅ Organization ${id} deleted from database`);
+      // CRITICAL: Clear cache so next GET returns fresh data
+      apiService.clearCache();
+      console.log(`✅ Organization ${id} deleted from database, cache cleared`);
     } catch (error: any) {
       console.error(`❌ Failed to delete organization ${id}:`, error);
       throw error;
@@ -466,7 +486,9 @@ class BackendAPIService {
         throw new Error(response.error || 'Failed to create supplier');
       }
 
-      console.log('✅ Supplier created in database');
+      // CRITICAL: Clear cache so next GET returns fresh data
+      apiService.clearCache();
+      console.log('✅ Supplier created in database, cache cleared');
       return response.data;
     } catch (error) {
       console.error('❌ Failed to create supplier:', error);
