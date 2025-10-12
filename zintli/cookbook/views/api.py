@@ -88,7 +88,7 @@ from cookbook.helper.shopping_helper import RecipeShoppingEditor, shopping_helpe
 from cookbook.models import (Automation, BookmarkletImport, ConnectorConfig, CookLog, CustomFilter, ExportLog, Food,
                              FoodInheritField, FoodProperty, ImportLog, Ingredient,
                              InviteLink, Keyword, MealPlan, MealType, Property, PropertyType, Recipe, RecipeBook,
-                             RecipeBookEntry, ShareLink, ShoppingListEntry,
+                             RecipeBookEntry, RecipeVersion, ShareLink, ShoppingListEntry,
                              ShoppingListRecipe, Space, Step, Storage, Supermarket, SupermarketCategory,
                              SupermarketCategoryRelation, Sync, SyncLog, Unit, UnitConversion,
                              UserFile, UserPreference, UserSpace, ViewLog, RecipeImport, SearchPreference, SearchFields, AiLog, AiProvider
@@ -1904,6 +1904,149 @@ class RecipeViewSet(LoggingMixin, viewsets.ModelViewSet, DeleteRelationMixing):
             obj.save()
 
         return Response(self.serializer_class(obj, many=False, context={'request': request}).data)
+
+    @decorators.action(detail=True, methods=['GET'])
+    def versions(self, request, pk=None):
+        """
+        GET /api/recipe/{id}/versions/
+        List all versions of a recipe - Task 1.2
+        """
+        recipe = self.get_object()
+        versions = recipe.versions.all()
+        
+        return Response([{
+            'id': v.id,
+            'version_number': v.version_number,
+            'name': v.name,
+            'description': v.description,
+            'approved_by': v.approved_by.get_user_display_name() if v.approved_by else None,
+            'approved_at': v.approved_at,
+            'created_at': v.created_at,
+            'created_by': v.created_by.get_user_display_name() if v.created_by else None,
+        } for v in versions])
+    
+    @decorators.action(detail=True, methods=['POST'])
+    def approve(self, request, pk=None):
+        """
+        POST /api/recipe/{id}/approve/
+        Approve current recipe version - Task 1.2
+        """
+        recipe = self.get_object()
+        
+        # Get latest version or create first version
+        latest_version = recipe.versions.first()
+        
+        if not latest_version:
+            # Create first version with current recipe state
+            latest_version = RecipeVersion.objects.create(
+                recipe=recipe,
+                version_number=1,
+                name=recipe.name,
+                description=recipe.description or '',
+                ingredients_snapshot=self._get_ingredients_snapshot(recipe),
+                steps_snapshot=self._get_steps_snapshot(recipe),
+                metadata_snapshot=self._get_metadata_snapshot(recipe),
+                created_by=request.user,
+                space=recipe.space,
+            )
+        
+        # Approve it
+        latest_version.approved_by = request.user
+        latest_version.approved_at = timezone.now()
+        latest_version.save()
+        
+        return Response({
+            'message': 'Recipe approved',
+            'version_number': latest_version.version_number,
+            'approved_at': latest_version.approved_at,
+            'approved_by': request.user.get_user_display_name(),
+        })
+    
+    @decorators.action(detail=True, methods=['POST'])
+    def revert(self, request, pk=None):
+        """
+        POST /api/recipe/{id}/revert/
+        Revert recipe to a previous version - Task 1.2
+        
+        Body: {"version_number": 2}
+        """
+        recipe = self.get_object()
+        version_number = request.data.get('version_number')
+        
+        if not version_number:
+            return Response(
+                {'error': 'version_number required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        try:
+            version = recipe.versions.get(version_number=version_number)
+        except RecipeVersion.DoesNotExist:
+            return Response(
+                {'error': f'Version {version_number} not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        # Revert recipe name and description
+        recipe.name = version.name
+        recipe.description = version.description
+        # Note: Full ingredient/step restoration would require more complex logic
+        # For now, we track the snapshots but don't auto-restore
+        recipe.save()
+        
+        # Create new version entry for the revert action
+        new_version = RecipeVersion.objects.create(
+            recipe=recipe,
+            version_number=(recipe.versions.aggregate(Max('version_number'))['version_number__max'] or 0) + 1,
+            name=recipe.name,
+            description=recipe.description or '',
+            ingredients_snapshot=version.ingredients_snapshot,
+            steps_snapshot=version.steps_snapshot,
+            metadata_snapshot={'reverted_from': version_number, **version.metadata_snapshot},
+            created_by=request.user,
+            space=recipe.space,
+        )
+        
+        return Response({
+            'message': f'Recipe reverted to version {version_number}',
+            'new_version_number': new_version.version_number,
+        })
+    
+    def _get_ingredients_snapshot(self, recipe):
+        """Helper to create ingredients snapshot"""
+        snapshot = []
+        for step in recipe.steps.all():
+            for ingredient in step.ingredients.all():
+                snapshot.append({
+                    'food_id': ingredient.food.id if ingredient.food else None,
+                    'food_name': ingredient.food.name if ingredient.food else '',
+                    'amount': float(ingredient.amount) if ingredient.amount else 0,
+                    'unit_id': ingredient.unit.id if ingredient.unit else None,
+                    'unit_name': ingredient.unit.name if ingredient.unit else '',
+                    'note': ingredient.note or '',
+                })
+        return snapshot
+    
+    def _get_steps_snapshot(self, recipe):
+        """Helper to create steps snapshot"""
+        return [{
+            'order': s.order,
+            'name': s.name or '',
+            'instruction': s.instruction,
+            'time': s.time or 0,
+            'instruction_markdown': s.instruction_markdown or '',
+        } for s in recipe.steps.all()]
+    
+    def _get_metadata_snapshot(self, recipe):
+        """Helper to store recipe metadata"""
+        return {
+            'servings': recipe.servings,
+            'servings_text': recipe.servings_text or '',
+            'working_time': recipe.working_time or 0,
+            'waiting_time': recipe.waiting_time or 0,
+            'show_ingredient_overview': recipe.show_ingredient_overview,
+            'source_url': recipe.source_url or '',
+        }
 
 
 @extend_schema_view(list=extend_schema(
