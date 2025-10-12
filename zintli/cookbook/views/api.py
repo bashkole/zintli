@@ -1394,7 +1394,7 @@ class SpaceViewSet(LoggingMixin, viewsets.ModelViewSet):
     # Simplified permissions for mobile app compatibility - same as OrganizationViewSet
     permission_classes = [CustomIsUser]
     pagination_class = DefaultPagination
-    http_method_names = ['get', 'post', 'put', 'patch']
+    http_method_names = ['get', 'post', 'put', 'patch', 'delete']
 
     def get_queryset(self):
         # Return spaces user has access to via UserSpace

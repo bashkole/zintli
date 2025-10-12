@@ -377,6 +377,26 @@ class BackendAPIService {
     }
   }
 
+  async deleteOrganization(id: number): Promise<void> {
+    try {
+      await this.ensureToken();
+      console.log(`🗑️ Deleting organization (Space) ${id} from database`);
+      
+      const response = await apiService.djangoRequest(`/api/space/${id}/`, {
+        method: 'DELETE',
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to delete organization');
+      }
+
+      console.log(`✅ Organization ${id} deleted from database`);
+    } catch (error: any) {
+      console.error(`❌ Failed to delete organization ${id}:`, error);
+      throw error;
+    }
+  }
+
   async getUsers(): Promise<User[]> {
     console.log('⚠️ Users API not implemented yet');
     return [];
