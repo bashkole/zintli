@@ -3,6 +3,7 @@ from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django_scopes import scope, scopes_disabled
 from oauth2_provider.contrib.rest_framework import OAuth2Authentication
+from rest_framework.authentication import TokenAuthentication
 from psycopg2.errors import UniqueViolation
 from rest_framework.exceptions import AuthenticationFailed
 
@@ -71,6 +72,18 @@ class ScopeMiddleware:
                 return self.get_response(request)
         else:
             if request.path.startswith(prefix + '/api/'):
+                # Try Token authentication first (for mobile app)
+                try:
+                    if auth := TokenAuthentication().authenticate(request):
+                        user_space = auth[0].userspace_set.filter(active=True).first()
+                        if user_space:
+                            request.space = user_space.space
+                            with scope(space=request.space):
+                                return self.get_response(request)
+                except (AuthenticationFailed, TypeError):
+                    pass
+                
+                # Try OAuth2 authentication (for web app)
                 try:
                     if auth := OAuth2Authentication().authenticate(request):
                         user_space = auth[0].userspace_set.filter(active=True).first()

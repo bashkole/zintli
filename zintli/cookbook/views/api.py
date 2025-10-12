@@ -1596,6 +1596,9 @@ class SupermarketViewSet(LoggingMixin, StandardFilterModelViewSet, DeleteRelatio
     def get_queryset(self):
         self.queryset = self.queryset.filter(space=self.request.space)
         return super().get_queryset()
+    
+    def perform_create(self, serializer):
+        serializer.save(space=self.request.space)
 
 
 # TODO does supermarket category have settings to support fuzzy filtering and/or merge?
