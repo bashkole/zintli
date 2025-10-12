@@ -87,9 +87,9 @@ from cookbook.helper.recipe_url_import import clean_dict, get_from_youtube_scrap
 from cookbook.helper.shopping_helper import RecipeShoppingEditor, shopping_helper
 from cookbook.models import (Automation, BookmarkletImport, ConnectorConfig, CookLog, CustomFilter, ExportLog, Food,
                              FoodInheritField, FoodProperty, ImportLog, Ingredient,
-                             InviteLink, Keyword, MealPlan, MealType, Property, PropertyType, Recipe, RecipeBook,
+                             InviteLink, Keyword, MealPlan, MealType, Organization, Property, PropertyType, Recipe, RecipeBook,
                              RecipeBookEntry, RecipeVersion, ShareLink, ShoppingListEntry,
-                             ShoppingListRecipe, Space, Step, Storage, Supermarket, SupermarketCategory,
+                             ShoppingListRecipe, Site, Space, Step, Storage, Supermarket, SupermarketCategory,
                              SupermarketCategoryRelation, Sync, SyncLog, Unit, UnitConversion,
                              UserFile, UserPreference, UserSpace, ViewLog, RecipeImport, SearchPreference, SearchFields, AiLog, AiProvider
                              )
@@ -103,12 +103,12 @@ from cookbook.serializer import (AccessTokenSerializer, AutomationSerializer, Au
                                  FoodShoppingUpdateSerializer, FoodSimpleSerializer, GroupSerializer,
                                  ImportLogSerializer, IngredientSerializer, IngredientSimpleSerializer,
                                  InviteLinkSerializer, KeywordSerializer, MealPlanSerializer, MealTypeSerializer,
-                                 PropertySerializer, PropertyTypeSerializer,
+                                 OrganizationSerializer, PropertySerializer, PropertyTypeSerializer,
                                  RecipeBookEntrySerializer, RecipeBookSerializer, RecipeExportSerializer,
                                  RecipeFlatSerializer, RecipeFromSourceSerializer, RecipeImageSerializer,
                                  RecipeOverviewSerializer, RecipeSerializer, RecipeShoppingUpdateSerializer,
                                  RecipeSimpleSerializer, ShoppingListEntryBulkSerializer,
-                                 ShoppingListEntrySerializer, ShoppingListRecipeSerializer, SpaceSerializer,
+                                 ShoppingListEntrySerializer, ShoppingListRecipeSerializer, SiteSerializer, SpaceSerializer,
                                  StepSerializer, StorageSerializer,
                                  SupermarketCategoryRelationSerializer, SupermarketCategorySerializer,
                                  SupermarketSerializer, SyncLogSerializer, SyncSerializer,
@@ -688,6 +688,66 @@ class GroupViewSet(LoggingMixin, viewsets.ModelViewSet):
     permission_classes = [CustomIsAdmin & CustomTokenHasReadWriteScope]
     pagination_disabled = True
     http_method_names = ['get', ]
+
+
+class OrganizationViewSet(LoggingMixin, viewsets.ModelViewSet):
+    """
+    ViewSet for Organization model
+    Task 2.1: Phase 2 - Organizations & Multi-Site Support
+    GET /api/organization/ - List all organizations
+    POST /api/organization/ - Create new organization
+    GET /api/organization/{id}/ - Get organization details
+    PUT /api/organization/{id}/ - Update organization
+    PATCH /api/organization/{id}/ - Partial update
+    DELETE /api/organization/{id}/ - Delete organization
+    """
+    queryset = Organization.objects
+    serializer_class = OrganizationSerializer
+    permission_classes = [CustomIsUser]
+    pagination_class = DefaultPagination
+    
+    def get_queryset(self):
+        # Return all organizations accessible to the user
+        return self.queryset.all().order_by('name')
+    
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+
+class SiteViewSet(LoggingMixin, viewsets.ModelViewSet):
+    """
+    ViewSet for Site model
+    Task 2.2: Phase 2 - Organizations & Multi-Site Support
+    GET /api/site/ - List all sites
+    POST /api/site/ - Create new site
+    GET /api/site/{id}/ - Get site details
+    PUT /api/site/{id}/ - Update site
+    PATCH /api/site/{id}/ - Partial update
+    DELETE /api/site/{id}/ - Delete site
+    """
+    queryset = Site.objects
+    serializer_class = SiteSerializer
+    permission_classes = [CustomIsUser]
+    pagination_class = DefaultPagination
+    
+    def get_queryset(self):
+        # Return all sites accessible to the user
+        qs = self.queryset.all()
+        
+        # Filter by organization if provided
+        org_id = self.request.query_params.get('organization', None)
+        if org_id:
+            qs = qs.filter(organization_id=org_id)
+        
+        # Filter by country if provided
+        country = self.request.query_params.get('country', None)
+        if country:
+            qs = qs.filter(country__icontains=country)
+        
+        return qs.order_by('organization__name', 'name')
+    
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
 
 
 class SpaceViewSet(LoggingMixin, viewsets.ModelViewSet):

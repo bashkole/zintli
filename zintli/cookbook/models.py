@@ -271,6 +271,59 @@ class FoodInheritField(models.Model, PermissionModelMixin):
         return _(self.name)
 
 
+class Organization(models.Model):
+    """
+    Global organization entity that owns multiple Sites
+    Task 2.1: Phase 2 - Organizations & Multi-Site Support
+    """
+    name = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='created_organizations')
+    
+    def __str__(self):
+        return self.name
+    
+    class Meta:
+        ordering = ['name']
+        indexes = [
+            models.Index(fields=['name']),
+            models.Index(fields=['is_active']),
+        ]
+
+
+class Site(models.Model):
+    """
+    Physical location/site within an Organization
+    Task 2.2: Phase 2 - Organizations & Multi-Site Support
+    """
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name='sites')
+    space = models.ForeignKey('Space', on_delete=models.CASCADE, null=True, blank=True, related_name='sites')
+    
+    name = models.CharField(max_length=255)
+    country = models.CharField(max_length=100)
+    region = models.CharField(max_length=100, blank=True, help_text='State, province, or region')
+    address = models.TextField(blank=True)
+    
+    is_active = models.BooleanField(default=True)
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='created_sites')
+    
+    def __str__(self):
+        return f"{self.name} ({self.organization.name})"
+    
+    class Meta:
+        ordering = ['organization', 'name']
+        indexes = [
+            models.Index(fields=['organization', 'name']),
+            models.Index(fields=['country']),
+            models.Index(fields=['is_active']),
+        ]
+
+
 class Space(ExportModelOperationsMixin('space'), models.Model):
     # TODO remove redundant theming constants
     # Themes
@@ -302,6 +355,9 @@ class Space(ExportModelOperationsMixin('space'), models.Model):
     )
 
     name = models.CharField(max_length=128, default='Default')
+    
+    # Task 2.1: Link Space to Organization
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, null=True, blank=True, related_name='spaces')
 
     image = models.ForeignKey("UserFile", on_delete=models.SET_NULL, null=True, blank=True, related_name='space_image')
     space_theme = models.CharField(choices=THEMES, max_length=128, default=BLANK)
