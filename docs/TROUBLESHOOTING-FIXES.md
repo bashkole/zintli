@@ -24,10 +24,53 @@ ERROR ❌ Response: {"detail": "Authentication credentials were not provided."}
 
 **Impact**: All API calls failing with 403 errors
 
-### Root Cause
-The authentication token was stored in AsyncStorage on login, but the `BackendAPIService` was not loading the token from AsyncStorage before making API requests. The `apiService.setToken()` was only called on initial app load in `index.tsx`, but if users navigated directly to other screens or the token wasn't set, all API calls would fail.
+### Root Cause (Multiple Issues)
+
+**PRIMARY ISSUE:** Django `REST_FRAMEWORK` settings did not include `TokenAuthentication` in the `DEFAULT_AUTHENTICATION_CLASSES`. The backend was only configured to accept:
+- OAuth2Authentication
+- SessionAuthentication  
+- BasicAuthentication
+
+**But NOT TokenAuthentication!** This is what the mobile app was trying to use.
+
+**SECONDARY ISSUE:** The mobile app was calling `/api-token-auth/` (OAuth2 endpoint) instead of `/api/auth/login/` (Token auth endpoint from Phase 1).
+
+**TERTIARY ISSUE:** The `BackendAPIService` was not loading the token from AsyncStorage before making API requests.
 
 ### Solution ✅
+
+**FIX 1: Enable TokenAuthentication in Django (CRITICAL)**
+
+Updated `zintli/recipes/settings.py`:
+```python
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': (
+        'rest_framework.authentication.TokenAuthentication',  # ADDED for mobile
+        'rest_framework.authentication.SessionAuthentication',
+        'oauth2_provider.contrib.rest_framework.OAuth2Authentication',
+        'rest_framework.authentication.BasicAuthentication'
+    ),
+    # ...
+}
+```
+
+**FIX 2: Use Correct Login Endpoint**
+
+Updated `zintli-mobile/app/(auth)/login.tsx`:
+```typescript
+// Before: '/api-token-auth/' (OAuth2)
+// After: '/api/auth/login/' (Token auth from Phase 1)
+const response = await apiService.djangoRequest('/api/auth/login/', {
+  method: 'POST',
+  body: {
+    email: email.trim(),
+    password: password,
+  }
+});
+```
+
+**FIX 3: Auto-load Token from Storage**
+
 Added `ensureToken()` method to `BackendAPIService`:
 
 ```typescript
@@ -61,9 +104,17 @@ private async ensureToken(): Promise<void> {
 - `getOrganizations()`, `createOrganization()`
 - `getSuppliers()`, `createSupplier()`
 
-**File:** `zintli-mobile/src/services/backend-api.ts`
+**Files Changed:**
+- `zintli/recipes/settings.py` - Added TokenAuthentication
+- `zintli-mobile/app/(auth)/login.tsx` - Changed to /api/auth/login/
+- `zintli-mobile/src/config/api.ts` - Updated AUTH endpoints
+- `zintli-mobile/src/services/backend-api.ts` - Added ensureToken()
+
+**Docker:** Backend container rebuilt to apply settings changes
 
 ### Result
+✅ Backend now accepts Token authentication  
+✅ Mobile app uses correct login endpoint  
 ✅ All API calls now automatically load token before execution  
 ✅ Organizations can be created  
 ✅ Suppliers can be created  
