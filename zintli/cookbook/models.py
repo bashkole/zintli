@@ -307,6 +307,9 @@ class Site(models.Model):
     region = models.CharField(max_length=100, blank=True, help_text='State, province, or region')
     address = models.TextField(blank=True)
     
+    # Task 3.1: Link to tax region for automatic tax calculation
+    tax_region = models.ForeignKey('TaxRegion', on_delete=models.SET_NULL, null=True, blank=True, related_name='sites')
+    
     is_active = models.BooleanField(default=True)
     
     created_at = models.DateTimeField(auto_now_add=True)
@@ -320,6 +323,99 @@ class Site(models.Model):
         indexes = [
             models.Index(fields=['organization', 'name']),
             models.Index(fields=['country']),
+            models.Index(fields=['is_active']),
+        ]
+
+
+class TaxRegion(models.Model):
+    """
+    Tax region defining tax rules for a country/region
+    Task 3.1: Phase 3 - Tax Management System
+    Based on OECD VAT standards
+    """
+    country = models.CharField(max_length=100, db_index=True)
+    region = models.CharField(max_length=100, blank=True, help_text='State/province (optional)')
+    name = models.CharField(max_length=255, help_text='Display name (e.g., "Germany VAT", "California Sales Tax")')
+    
+    # Tax configuration
+    tax_id_required = models.BooleanField(default=False, help_text='Does business need tax ID in this region?')
+    tax_id_format = models.CharField(max_length=100, blank=True, help_text='Expected format (e.g., "DE999999999" for Germany)')
+    
+    is_active = models.BooleanField(default=True)
+    notes = models.TextField(blank=True)
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='created_tax_regions')
+    
+    def __str__(self):
+        if self.region:
+            return f"{self.name} ({self.country} - {self.region})"
+        return f"{self.name} ({self.country})"
+    
+    class Meta:
+        ordering = ['country', 'region', 'name']
+        unique_together = [['country', 'region']]
+        indexes = [
+            models.Index(fields=['country']),
+            models.Index(fields=['country', 'region']),
+            models.Index(fields=['is_active']),
+        ]
+
+
+class TaxRate(models.Model):
+    """
+    Tax rates with effective dates for a tax region
+    Task 3.1: Phase 3 - Tax Management System
+    Supports standard and reduced VAT rates per OECD guidelines
+    """
+    TAX_TYPE_CHOICES = [
+        ('standard', 'Standard Rate'),
+        ('reduced', 'Reduced Rate'),
+        ('super_reduced', 'Super Reduced Rate'),
+        ('zero', 'Zero Rate'),
+        ('exempt', 'Exempt'),
+    ]
+    
+    tax_region = models.ForeignKey(TaxRegion, on_delete=models.CASCADE, related_name='tax_rates')
+    tax_type = models.CharField(max_length=20, choices=TAX_TYPE_CHOICES, default='standard')
+    rate = models.DecimalField(max_digits=5, decimal_places=2, help_text='Tax rate percentage (e.g., 19.00 for 19%)')
+    
+    # Effective dates for rate changes
+    effective_from = models.DateField(help_text='Date when this rate becomes effective')
+    effective_to = models.DateField(null=True, blank=True, help_text='Date when this rate expires (null = no expiry)')
+    
+    # Optional: categories this rate applies to
+    applies_to_food = models.BooleanField(default=True)
+    applies_to_goods = models.BooleanField(default=True)
+    applies_to_services = models.BooleanField(default=True)
+    
+    description = models.TextField(blank=True, help_text='What this rate applies to (e.g., "Books, newspapers")')
+    is_active = models.BooleanField(default=True)
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='created_tax_rates')
+    
+    def __str__(self):
+        return f"{self.tax_region.name} - {self.get_tax_type_display()}: {self.rate}%"
+    
+    def is_effective(self, date=None):
+        """Check if this rate is effective on a given date (defaults to today)"""
+        from django.utils import timezone
+        if date is None:
+            date = timezone.now().date()
+        
+        if date < self.effective_from:
+            return False
+        if self.effective_to and date > self.effective_to:
+            return False
+        return self.is_active
+    
+    class Meta:
+        ordering = ['tax_region', 'tax_type', '-effective_from']
+        indexes = [
+            models.Index(fields=['tax_region', 'tax_type']),
+            models.Index(fields=['effective_from']),
+            models.Index(fields=['effective_to']),
             models.Index(fields=['is_active']),
         ]
 

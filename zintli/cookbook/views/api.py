@@ -90,7 +90,7 @@ from cookbook.models import (Automation, BookmarkletImport, ConnectorConfig, Coo
                              InviteLink, Keyword, MealPlan, MealType, Organization, Property, PropertyType, Recipe, RecipeBook,
                              RecipeBookEntry, RecipeVersion, ShareLink, ShoppingListEntry,
                              ShoppingListRecipe, Site, Space, Step, Storage, Supermarket, SupermarketCategory,
-                             SupermarketCategoryRelation, Sync, SyncLog, Unit, UnitConversion,
+                             SupermarketCategoryRelation, Sync, SyncLog, TaxRegion, TaxRate, Unit, UnitConversion,
                              UserFile, UserPreference, UserSpace, ViewLog, RecipeImport, SearchPreference, SearchFields, AiLog, AiProvider
                              )
 from cookbook.provider.dropbox import Dropbox
@@ -112,6 +112,7 @@ from cookbook.serializer import (AccessTokenSerializer, AutomationSerializer, Au
                                  StepSerializer, StorageSerializer,
                                  SupermarketCategoryRelationSerializer, SupermarketCategorySerializer,
                                  SupermarketSerializer, SyncLogSerializer, SyncSerializer,
+                                 TaxRegionSerializer, TaxRateSerializer,
                                  UnitConversionSerializer, UnitSerializer, UserFileSerializer, UserPreferenceSerializer,
                                  UserSerializer, UserSpaceSerializer, ViewLogSerializer,
                                  LocalizationSerializer, ServerSettingsSerializer, RecipeFromSourceResponseSerializer, ShoppingListEntryBulkCreateSerializer, FdcQuerySerializer,
@@ -745,6 +746,107 @@ class SiteViewSet(LoggingMixin, viewsets.ModelViewSet):
             qs = qs.filter(country__icontains=country)
         
         return qs.order_by('organization__name', 'name')
+    
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+
+class TaxRegionViewSet(LoggingMixin, viewsets.ModelViewSet):
+    """
+    ViewSet for TaxRegion model
+    Task 3.1: Phase 3 - Tax Management System
+    GET /api/tax-region/ - List all tax regions
+    POST /api/tax-region/ - Create new tax region
+    GET /api/tax-region/{id}/ - Get tax region details with nested rates
+    PUT /api/tax-region/{id}/ - Update tax region
+    PATCH /api/tax-region/{id}/ - Partial update
+    DELETE /api/tax-region/{id}/ - Delete tax region
+    """
+    queryset = TaxRegion.objects
+    serializer_class = TaxRegionSerializer
+    permission_classes = [CustomIsUser]
+    pagination_class = DefaultPagination
+    
+    def get_queryset(self):
+        qs = self.queryset.all()
+        
+        # Filter by country
+        country = self.request.query_params.get('country', None)
+        if country:
+            qs = qs.filter(country__icontains=country)
+        
+        # Filter by active status
+        is_active = self.request.query_params.get('is_active', None)
+        if is_active is not None:
+            qs = qs.filter(is_active=is_active.lower() == 'true')
+        
+        return qs.order_by('country', 'region', 'name')
+    
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+    
+    @decorators.action(detail=True, methods=['GET'])
+    def effective_rates(self, request, pk=None):
+        """Get currently effective tax rates for this region"""
+        tax_region = self.get_object()
+        from django.utils import timezone
+        today = timezone.now().date()
+        
+        rates = tax_region.tax_rates.filter(
+            is_active=True,
+            effective_from__lte=today
+        ).filter(
+            Q(effective_to__gte=today) | Q(effective_to__isnull=True)
+        ).order_by('tax_type')
+        
+        serializer = TaxRateSerializer(rates, many=True, context={'request': request})
+        return Response(serializer.data)
+
+
+class TaxRateViewSet(LoggingMixin, viewsets.ModelViewSet):
+    """
+    ViewSet for TaxRate model
+    Task 3.1: Phase 3 - Tax Management System
+    GET /api/tax-rate/ - List all tax rates
+    POST /api/tax-rate/ - Create new tax rate
+    GET /api/tax-rate/{id}/ - Get tax rate details
+    PUT /api/tax-rate/{id}/ - Update tax rate
+    PATCH /api/tax-rate/{id}/ - Partial update
+    DELETE /api/tax-rate/{id}/ - Delete tax rate
+    """
+    queryset = TaxRate.objects
+    serializer_class = TaxRateSerializer
+    permission_classes = [CustomIsUser]
+    pagination_class = DefaultPagination
+    
+    def get_queryset(self):
+        qs = self.queryset.all()
+        
+        # Filter by tax region
+        tax_region_id = self.request.query_params.get('tax_region', None)
+        if tax_region_id:
+            qs = qs.filter(tax_region_id=tax_region_id)
+        
+        # Filter by tax type
+        tax_type = self.request.query_params.get('tax_type', None)
+        if tax_type:
+            qs = qs.filter(tax_type=tax_type)
+        
+        # Filter by active status
+        is_active = self.request.query_params.get('is_active', None)
+        if is_active is not None:
+            qs = qs.filter(is_active=is_active.lower() == 'true')
+        
+        # Filter by effective date
+        effective_date = self.request.query_params.get('effective_date', None)
+        if effective_date:
+            from datetime import datetime
+            date = datetime.strptime(effective_date, '%Y-%m-%d').date()
+            qs = qs.filter(effective_from__lte=date).filter(
+                Q(effective_to__gte=date) | Q(effective_to__isnull=True)
+            )
+        
+        return qs.order_by('tax_region__country', 'tax_type', '-effective_from')
     
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)

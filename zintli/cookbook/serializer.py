@@ -36,7 +36,7 @@ from cookbook.models import (Automation, BookmarkletImport, Comment, CookLog, Cu
                              PropertyType, Recipe, RecipeBook, RecipeBookEntry, RecipeImport,
                              ShareLink, ShoppingListEntry, ShoppingListRecipe, Site, Space,
                              Step, Storage, Supermarket, SupermarketCategory,
-                             SupermarketCategoryRelation, Sync, SyncLog, Unit, UnitConversion,
+                             SupermarketCategoryRelation, Sync, SyncLog, TaxRegion, TaxRate, Unit, UnitConversion,
                              UserFile, UserPreference, UserSpace, ViewLog, ConnectorConfig, SearchPreference, SearchFields, AiLog, AiProvider)
 from cookbook.templatetags.custom_tags import markdown
 from recipes.settings import AWS_ENABLED, MEDIA_URL, EMAIL_HOST
@@ -403,13 +403,60 @@ class SiteSerializer(WritableNestedModelSerializer):
     created_by = UserSerializer(read_only=True)
     organization_name = serializers.CharField(source='organization.name', read_only=True)
     space_name = serializers.CharField(source='space.name', read_only=True, allow_null=True)
+    tax_region_name = serializers.CharField(source='tax_region.name', read_only=True, allow_null=True)
     
     class Meta:
         model = Site
         fields = ('id', 'organization', 'organization_name', 'space', 'space_name', 
-                  'name', 'country', 'region', 'address', 'is_active', 
+                  'name', 'country', 'region', 'address', 'tax_region', 'tax_region_name', 'is_active', 
                   'created_at', 'created_by')
-        read_only_fields = ('id', 'created_at', 'created_by', 'organization_name', 'space_name')
+        read_only_fields = ('id', 'created_at', 'created_by', 'organization_name', 'space_name', 'tax_region_name')
+
+
+class TaxRateSerializer(WritableNestedModelSerializer):
+    """
+    Serializer for TaxRate model
+    Task 3.1: Phase 3 - Tax Management System
+    """
+    created_by = UserSerializer(read_only=True)
+    tax_region_name = serializers.CharField(source='tax_region.name', read_only=True)
+    tax_type_display = serializers.CharField(source='get_tax_type_display', read_only=True)
+    
+    class Meta:
+        model = TaxRate
+        fields = ('id', 'tax_region', 'tax_region_name', 'tax_type', 'tax_type_display', 
+                  'rate', 'effective_from', 'effective_to', 
+                  'applies_to_food', 'applies_to_goods', 'applies_to_services',
+                  'description', 'is_active', 'created_at', 'created_by')
+        read_only_fields = ('id', 'created_at', 'created_by', 'tax_region_name', 'tax_type_display')
+
+
+class TaxRegionSerializer(WritableNestedModelSerializer):
+    """
+    Serializer for TaxRegion model
+    Task 3.1: Phase 3 - Tax Management System
+    """
+    created_by = UserSerializer(read_only=True)
+    tax_rates = TaxRateSerializer(many=True, read_only=True)
+    active_rates_count = serializers.SerializerMethodField('get_active_rates_count', read_only=True)
+    
+    @extend_schema_field(int)
+    def get_active_rates_count(self, obj):
+        from django.utils import timezone
+        today = timezone.now().date()
+        return obj.tax_rates.filter(
+            is_active=True,
+            effective_from__lte=today
+        ).filter(
+            models.Q(effective_to__gte=today) | models.Q(effective_to__isnull=True)
+        ).count()
+    
+    class Meta:
+        model = TaxRegion
+        fields = ('id', 'country', 'region', 'name', 'tax_id_required', 'tax_id_format',
+                  'is_active', 'notes', 'tax_rates', 'active_rates_count',
+                  'created_at', 'created_by')
+        read_only_fields = ('id', 'created_at', 'created_by', 'tax_rates', 'active_rates_count')
 
 
 class SpaceSerializer(WritableNestedModelSerializer):
