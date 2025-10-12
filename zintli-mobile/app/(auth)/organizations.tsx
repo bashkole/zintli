@@ -200,12 +200,23 @@ export default function OrganizationsScreen() {
                     <Text style={styles.orgName}>{org.name}</Text>
                     <Text style={styles.orgType}>{org.type}</Text>
                   </View>
-                  <Pressable 
-                    style={styles.deleteButton}
-                    onPress={() => handleDeleteOrg(org)}
-                  >
-                    <Ionicons name="trash-outline" size={20} color={COLORS.error} />
-                  </Pressable>
+                  <View style={styles.orgActions}>
+                    <Pressable 
+                      style={styles.editButton}
+                      onPress={() => router.push({
+                        pathname: '/manage-organization',
+                        params: { id: org.id, name: org.name }
+                      })}
+                    >
+                      <Ionicons name="create-outline" size={20} color={COLORS.primary} />
+                    </Pressable>
+                    <Pressable 
+                      style={styles.deleteButton}
+                      onPress={() => handleDeleteOrg(org)}
+                    >
+                      <Ionicons name="trash-outline" size={20} color={COLORS.error} />
+                    </Pressable>
+                  </View>
                 </View>
                 
                 <View style={styles.orgStats}>
