@@ -1,7 +1,7 @@
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert, RefreshControl } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'expo-router';
 import COLORS from '../../src/constants/colors';
 import { SkeletonCard } from '../../src/components/SkeletonCard';
@@ -11,44 +11,24 @@ export default function SitesScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(false);
   
-  // Mock sites - will come from backend
-  const [sites, setSites] = useState([
-    { 
-      id: 1, 
-      name: 'Main Kitchen', 
-      address: 'Downtown Location',
-      city: 'New York',
-      country: 'USA',
-      tax_region: 'New York',
-      vat_rate: 'standard', // 'standard', 'reduced', 'zero'
-      active: true 
-    },
-    { 
-      id: 2, 
-      name: 'Branch Kitchen', 
-      address: 'Uptown Location',
-      city: 'New York',
-      country: 'USA',
-      tax_region: 'New York',
-      vat_rate: 'standard',
-      active: true 
-    },
-    { 
-      id: 3, 
-      name: 'Catering Unit', 
-      address: 'Event Center',
-      city: 'Brooklyn',
-      country: 'USA',
-      tax_region: 'New York',
-      vat_rate: 'standard',
-      active: false 
-    },
-  ]);
+  // Load sites from API - no hardcoded data
+  const [sites, setSites] = useState<any[]>([]);
+
+  useEffect(() => {
+    loadSites();
+  }, []);
+
+  const loadSites = async () => {
+    setLoading(true);
+    console.log('📍 Loading sites from database...');
+    // TODO: Load from API when endpoint is ready
+    setSites([]);
+    setLoading(false);
+  };
 
   const onRefresh = async () => {
     setRefreshing(true);
-    // TODO: Load from backend
-    console.log('📍 Loading sites...');
+    await loadSites();
     setRefreshing(false);
   };
 
@@ -348,4 +328,5 @@ const styles = StyleSheet.create({
     color: COLORS.background,
   },
 });
+
 

@@ -13,17 +13,20 @@ export default function CreateIngredientScreen() {
   // Preferred unit (what you track in recipes)
   const [preferredUnit, setPreferredUnit] = useState('');
   
-  // Equivalent conversion (e.g., 1 egg = 50g)
+  // Equivalent conversion (e.g., 25g = 1 cup)
+  const [baseQuantity, setBaseQuantity] = useState('1');
   const [equivalentQuantity, setEquivalentQuantity] = useState('');
   const [equivalentUnit, setEquivalentUnit] = useState('');
   
-  // Preferred supplier
-  const [suppliers, setSuppliers] = useState<any[]>([
-    { id: 1, name: 'Fresh Foods Co.' },
-    { id: 2, name: 'Voormar Wholesale' },
-    { id: 3, name: 'Bakery Supply' },
-  ]);
+  // Preferred supplier - load from API
+  const [suppliers, setSuppliers] = useState<any[]>([]);
   const [preferredSupplierId, setPreferredSupplierId] = useState<number | null>(null);
+
+  useEffect(() => {
+    // TODO: Load suppliers from API
+    console.log('📦 Loading suppliers...');
+    setSuppliers([]);
+  }, []);
   
   // Supplier pack info
   const [packSize, setPackSize] = useState('');
@@ -111,7 +114,7 @@ export default function CreateIngredientScreen() {
         category: category || 'Other',
         preferred_unit: preferredUnit,
         conversion: equivalentQuantity && equivalentUnit ? {
-          base_quantity: 1,
+          base_quantity: parseFloat(baseQuantity) || 1,
           base_unit: preferredUnit,
           equivalent_quantity: parseFloat(equivalentQuantity),
           equivalent_unit: equivalentUnit,
@@ -250,11 +253,19 @@ export default function CreateIngredientScreen() {
         <View style={styles.conversionSection}>
           <Text style={styles.sectionTitle}>Unit Conversion (optional)</Text>
           <Text style={styles.helpText}>
-            Example: 1 egg = 50 grams
+            Example: 25 grams = 1 cup OR 1 egg = 50 grams
           </Text>
           
           <View style={styles.conversionRow}>
-            <Text style={styles.conversionLabel}>1 {preferredUnit || '...'} =</Text>
+            <TextInput
+              style={[styles.input, styles.conversionInputSmall]}
+              placeholder="1"
+              placeholderTextColor={COLORS.textMuted}
+              value={baseQuantity}
+              onChangeText={setBaseQuantity}
+              keyboardType="decimal-pad"
+            />
+            <Text style={styles.conversionLabel}>{preferredUnit || '...'} =</Text>
             <TextInput
               style={[styles.input, styles.conversionInput]}
               placeholder="50"
@@ -795,6 +806,10 @@ const styles = StyleSheet.create({
   },
   conversionInput: {
     flex: 1,
+  },
+  conversionInputSmall: {
+    width: 60,
+    textAlign: 'center',
   },
   supplierSection: {
     backgroundColor: COLORS.backgroundLight,

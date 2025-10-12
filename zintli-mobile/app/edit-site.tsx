@@ -5,6 +5,8 @@ import { useState, useEffect } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
 import { confirmDelete } from '../src/utils/confirmDelete';
+import { CountryRegionPicker } from '../src/components/CountryRegionPicker';
+import backendService from '../src/services/backend-api';
 
 export default function EditSiteScreen() {
   const router = useRouter();
@@ -13,23 +15,44 @@ export default function EditSiteScreen() {
   const [siteName, setSiteName] = useState(params.name as string || '');
   const [address, setAddress] = useState(params.address as string || '');
   const [city, setCity] = useState(params.city as string || '');
-  const [country, setCountry] = useState(params.country as string || '');
-  const [taxRegion, setTaxRegion] = useState(params.tax_region as string || '');
-  const [vatRate, setVatRate] = useState<'standard' | 'reduced' | 'zero' | 'none'>(
-    (params.vat_rate as any) || 'standard'
-  );
+  const [postalCode, setPostalCode] = useState(params.postal_code as string || '');
+  const [countryCode, setCountryCode] = useState(params.country_code as string || '');
+  const [regionCode, setRegionCode] = useState<string | undefined>(params.region_code as string || undefined);
+  const [phone, setPhone] = useState(params.phone as string || '');
+  const [email, setEmail] = useState(params.email as string || '');
   const [active, setActive] = useState(params.active === 'true' || params.active === true);
-  
-  const vatOptions = [
-    { value: 'standard', label: 'Standard VAT', description: 'Regular tax rate for most goods' },
-    { value: 'reduced', label: 'Reduced VAT', description: 'Lower rate for specific items' },
-    { value: 'zero', label: 'Zero VAT', description: 'Zero-rated but VAT registered' },
-    { value: 'none', label: 'No VAT', description: 'VAT exempt or not registered' },
-  ];
+  const [taxRates, setTaxRates] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (countryCode) {
+      loadTaxRatesForRegion();
+    }
+  }, [countryCode, regionCode]);
+
+  const loadTaxRatesForRegion = async () => {
+    try {
+      const allRates = await backendService.getTaxRates();
+      const regionRates = allRates.filter((rate: any) => {
+        const region = rate.taxRegion;
+        if (regionCode) {
+          return region.countryCode === countryCode && region.stateCode === regionCode;
+        }
+        return region.countryCode === countryCode && !region.state;
+      });
+      setTaxRates(regionRates);
+    } catch (error) {
+      console.error('Failed to load tax rates:', error);
+    }
+  };
 
   const handleSave = async () => {
     if (!siteName.trim()) {
       Alert.alert('Validation Error', 'Site name is required');
+      return;
+    }
+
+    if (!countryCode) {
+      Alert.alert('Validation Error', 'Country is required to assign tax rates');
       return;
     }
     
@@ -38,13 +61,16 @@ export default function EditSiteScreen() {
       name: siteName,
       address,
       city,
-      country,
-      tax_region: taxRegion || country,
-      vat_rate: vatRate,
+      postal_code: postalCode,
+      country_code: countryCode,
+      region_code: regionCode,
+      phone,
+      email,
       active,
     };
     
     console.log('Updating site:', siteData);
+    console.log('Tax rates automatically assigned from region:', { countryCode, regionCode });
     
     Alert.alert('Success', 'Site updated successfully', [
       { text: 'OK', onPress: () => router.back() }
@@ -119,74 +145,84 @@ export default function EditSiteScreen() {
               />
             </View>
             <View style={[styles.inputContainer, styles.flex1]}>
-              <Text style={styles.label}>Country</Text>
+              <Text style={styles.label}>Postal Code</Text>
               <TextInput
                 style={styles.input}
-                placeholder="USA"
+                placeholder="10001"
                 placeholderTextColor={COLORS.textMuted}
-                value={country}
-                onChangeText={setCountry}
+                value={postalCode}
+                onChangeText={setPostalCode}
               />
             </View>
           </View>
-        </View>
-
-        {/* Tax Settings */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Ionicons name="receipt" size={20} color={COLORS.accent} />
-            <Text style={styles.sectionTitle}>Tax & VAT Settings</Text>
-          </View>
-          <Text style={styles.helpText}>
-            Configure tax settings specific to this location
-          </Text>
 
           <View style={styles.inputContainer}>
-            <Text style={styles.label}>Tax Region</Text>
+            <Text style={styles.label}>Phone</Text>
             <TextInput
               style={styles.input}
-              placeholder="e.g., New York, EU, UK"
+              placeholder="+1 (555) 123-4567"
               placeholderTextColor={COLORS.textMuted}
-              value={taxRegion}
-              onChangeText={setTaxRegion}
+              value={phone}
+              onChangeText={setPhone}
+              keyboardType="phone-pad"
             />
-            <Text style={styles.fieldHelp}>
-              Tax region determines applicable rates
-            </Text>
           </View>
 
           <View style={styles.inputContainer}>
-            <Text style={styles.label}>VAT Rate Type</Text>
-            <View style={styles.vatGrid}>
-              {vatOptions.map((option) => (
-                <Pressable
-                  key={option.value}
-                  style={[
-                    styles.vatOption,
-                    vatRate === option.value && styles.vatOptionActive
-                  ]}
-                  onPress={() => setVatRate(option.value as any)}
-                >
-                  <View style={styles.vatRadio}>
-                    <Ionicons
-                      name={vatRate === option.value ? "radio-button-on" : "radio-button-off"}
-                      size={20}
-                      color={vatRate === option.value ? COLORS.primary : COLORS.textMuted}
-                    />
-                  </View>
-                  <View style={styles.vatInfo}>
-                    <Text style={[
-                      styles.vatLabel,
-                      vatRate === option.value && styles.vatLabelActive
-                    ]}>
-                      {option.label}
-                    </Text>
-                    <Text style={styles.vatDescription}>{option.description}</Text>
-                  </View>
-                </Pressable>
-              ))}
-            </View>
+            <Text style={styles.label}>Email</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="site@restaurant.com"
+              placeholderTextColor={COLORS.textMuted}
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+            />
           </View>
+        </View>
+
+        {/* Tax Region */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Ionicons name="calculator-outline" size={20} color={COLORS.accent} />
+            <Text style={styles.sectionTitle}>Tax Region</Text>
+          </View>
+          <Text style={styles.sectionSubtitle}>
+            Select country and region to automatically assign tax rates
+          </Text>
+
+          <CountryRegionPicker
+            label="Country/Region"
+            selectedCountry={countryCode}
+            selectedRegion={regionCode}
+            onCountryChange={setCountryCode}
+            onRegionChange={setRegionCode}
+            required={true}
+          />
+
+          {taxRates.length > 0 && (
+            <View style={styles.taxPreviewCard}>
+              <View style={styles.taxPreviewHeader}>
+                <Ionicons name="receipt-outline" size={18} color={COLORS.primary} />
+                <Text style={styles.taxPreviewTitle}>
+                  Active Tax Rates for This Site
+                </Text>
+              </View>
+              {taxRates.map((rate: any, index: number) => (
+                <View key={index} style={styles.taxPreviewRow}>
+                  <Text style={styles.taxPreviewLabel}>{rate.rateName}</Text>
+                  <Text style={styles.taxPreviewValue}>{rate.ratePercentage.toFixed(2)}%</Text>
+                </View>
+              ))}
+              <View style={styles.taxPreviewNote}>
+                <Ionicons name="information-circle" size={14} color={COLORS.accent} />
+                <Text style={styles.taxPreviewNoteText}>
+                  Rates are inherited from the region. To modify, go to Settings → Region Tax Management.
+                </Text>
+              </View>
+            </View>
+          )}
         </View>
 
         {/* Status */}
@@ -296,44 +332,61 @@ const styles = StyleSheet.create({
   flex1: {
     flex: 1,
   },
-  vatGrid: {
-    gap: 8,
+  sectionSubtitle: {
+    fontSize: 13,
+    color: COLORS.textMuted,
+    marginTop: -8,
   },
-  vatOption: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
+  taxPreviewCard: {
     backgroundColor: COLORS.backgroundLight,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 8,
+    borderRadius: 12,
+    padding: 16,
     borderWidth: 1,
     borderColor: COLORS.border,
+    gap: 10,
   },
-  vatOptionActive: {
-    backgroundColor: COLORS.primary + '15',
-    borderColor: COLORS.primary,
-    borderWidth: 2,
+  taxPreviewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
   },
-  vatRadio: {
-    paddingTop: 2,
-  },
-  vatInfo: {
-    flex: 1,
-  },
-  vatLabel: {
-    fontSize: 15,
+  taxPreviewTitle: {
+    fontSize: 14,
     fontWeight: '600',
+    color: COLORS.foreground,
+  },
+  taxPreviewRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  taxPreviewLabel: {
+    fontSize: 13,
     color: COLORS.textSecondary,
   },
-  vatLabelActive: {
-    color: COLORS.foreground,
+  taxPreviewValue: {
+    fontSize: 14,
     fontWeight: '700',
+    color: COLORS.primary,
   },
-  vatDescription: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-    marginTop: 2,
+  taxPreviewNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.accent + '15',
+    padding: 10,
+    borderRadius: 8,
+    marginTop: 6,
+  },
+  taxPreviewNoteText: {
+    flex: 1,
+    fontSize: 11,
+    color: COLORS.foreground,
+    lineHeight: 15,
   },
   toggleRow: {
     flexDirection: 'row',

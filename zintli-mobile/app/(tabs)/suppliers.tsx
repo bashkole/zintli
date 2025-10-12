@@ -1,38 +1,37 @@
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert, RefreshControl, Linking } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'expo-router';
 import COLORS from '../../src/constants/colors';
+import backendService from '../../src/services/backend-api';
 
 export default function SuppliersScreen() {
   const router = useRouter();
   const [refreshing, setRefreshing] = useState(false);
-  const [suppliers, setSuppliers] = useState<any[]>([
-    {
-      id: 1,
-      name: 'Fresh Foods Co.',
-      phone: '+1 (555) 123-4567',
-      email: 'orders@freshfoods.com',
-      accounts: 2,
-      products: 24,
-      first_account_barcode: '2000014829473',
-    },
-    {
-      id: 2,
-      name: 'Voormar Wholesale',
-      phone: '+1 (555) 987-6543',
-      email: 'sales@voormar.com',
-      accounts: 1,
-      products: 15,
-      first_account_barcode: '2000024830583',
-    },
-  ]);
+  const [suppliers, setSuppliers] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    loadSuppliers();
+  }, []);
+
+  const loadSuppliers = async () => {
+    setLoading(true);
+    try {
+      const suppliersData = await backendService.getSuppliers();
+      console.log('📦 Loaded suppliers:', suppliersData.length);
+      setSuppliers(suppliersData);
+    } catch (error) {
+      console.error('Failed to load suppliers:', error);
+      setSuppliers([]);
+    }
+    setLoading(false);
+  };
 
   const onRefresh = async () => {
     setRefreshing(true);
-    // TODO: Load from backend
-    console.log('📦 Loading suppliers...');
+    await loadSuppliers();
     setRefreshing(false);
   };
 

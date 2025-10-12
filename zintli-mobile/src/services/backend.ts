@@ -151,20 +151,8 @@ class BackendService {
       if (orgsData) {
         this.organizations = JSON.parse(orgsData);
       } else {
-        // Initialize with default org
-        this.organizations = [
-          {
-            id: 1,
-            name: 'Guekos House',
-            type: 'Restaurant',
-            created_at: new Date().toISOString(),
-            sites_count: 1,
-            users_count: 1,
-            recipes_count: 0,
-            vat_high: 21,
-            vat_low: 9,
-          }
-        ];
+        // Initialize with empty array - no mock data
+        this.organizations = [];
         await this.saveOrganizations();
       }
 
@@ -173,18 +161,8 @@ class BackendService {
       if (usersData) {
         this.users = JSON.parse(usersData);
       } else {
-        // Initialize with admin user
-        this.users = [
-          {
-            id: 1,
-            name: 'Admin User',
-            email: 'admin@zintli.app',
-            role: 'admin',
-            organization_id: 1,
-            password_changed: true,
-            created_at: new Date().toISOString(),
-          }
-        ];
+        // Initialize with empty array - no mock data
+        this.users = [];
         await this.saveUsers();
       }
 
@@ -424,97 +402,178 @@ class BackendService {
    * Create Ingredient with tax
    */
   async createIngredient(data: Omit<Ingredient, 'id' | 'created_at'>): Promise<Ingredient> {
-    await this.initialize();
-    
-    const newIngredient: Ingredient = {
-      id: Date.now(),
-      ...data,
-      created_at: new Date().toISOString(),
-    };
-    
-    this.ingredients.push(newIngredient);
-    await this.saveIngredients();
-    
-    console.log('✅ Ingredient created and saved:', newIngredient);
-    return newIngredient;
+    try {
+      console.log('🔨 Creating ingredient via API:', data.name);
+      
+      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.CREATE, {
+        method: 'POST',
+        body: {
+          name: data.name,
+          category: data.category,
+          // Map to Django Food model fields
+          // TODO: Add proper field mapping when Django model is updated
+        },
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to create ingredient');
+      }
+
+      console.log('✅ Ingredient created in database:', response.data);
+      return response.data;
+    } catch (error) {
+      console.error('❌ Failed to create ingredient:', error);
+      throw error;
+    }
   }
 
   /**
    * Get all ingredients
    */
   async getIngredients(): Promise<Ingredient[]> {
-    await this.initialize();
-    return this.ingredients;
+    try {
+      console.log('📖 Fetching ingredients from API...');
+      
+      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.LIST, {
+        method: 'GET',
+        cache: true,
+      });
+
+      if (!response.success) {
+        console.warn('⚠️ Failed to fetch ingredients from API, returning empty array');
+        return [];
+      }
+
+      console.log(`✅ Loaded ${response.data?.length || 0} ingredients from database`);
+      return response.data || [];
+    } catch (error) {
+      console.error('❌ Failed to fetch ingredients:', error);
+      return [];
+    }
   }
 
   /**
    * Create Recipe
    */
   async createRecipe(data: Omit<Recipe, 'id' | 'created_at'>): Promise<Recipe> {
-    await this.initialize();
-    
-    const newRecipe: Recipe = {
-      id: Date.now(),
-      ...data,
-      created_at: new Date().toISOString(),
-    };
-    
-    this.recipes.push(newRecipe);
-    await this.saveRecipes();
-    
-    console.log('✅ Recipe created and saved:', newRecipe);
-    return newRecipe;
+    try {
+      console.log('🔨 Creating recipe via API:', data.name);
+      
+      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.CREATE, {
+        method: 'POST',
+        body: {
+          name: data.name,
+          description: data.description,
+          servings: data.yield.quantity,
+          // TODO: Map all fields to Django Recipe model
+        },
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to create recipe');
+      }
+
+      console.log('✅ Recipe created in database:', response.data);
+      return response.data;
+    } catch (error) {
+      console.error('❌ Failed to create recipe:', error);
+      throw error;
+    }
   }
 
   /**
    * Get all recipes
    */
   async getRecipes(): Promise<Recipe[]> {
-    await this.initialize();
-    return this.recipes;
+    try {
+      console.log('📖 Fetching recipes from API...');
+      
+      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.LIST, {
+        method: 'GET',
+        cache: true,
+      });
+
+      if (!response.success) {
+        console.warn('⚠️ Failed to fetch recipes from API, returning empty array');
+        return [];
+      }
+
+      console.log(`✅ Loaded ${response.data?.length || 0} recipes from database`);
+      return response.data || [];
+    } catch (error) {
+      console.error('❌ Failed to fetch recipes:', error);
+      return [];
+    }
   }
 
   /**
    * Get recipe by ID
    */
   async getRecipe(id: number): Promise<Recipe | null> {
-    await this.initialize();
-    return this.recipes.find(r => r.id === id) || null;
+    try {
+      console.log(`📖 Fetching recipe ${id} from API...`);
+      
+      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.DETAIL(id), {
+        method: 'GET',
+      });
+
+      if (!response.success) {
+        console.warn(`⚠️ Recipe ${id} not found in database`);
+        return null;
+      }
+
+      console.log(`✅ Loaded recipe ${id} from database`);
+      return response.data;
+    } catch (error) {
+      console.error(`❌ Failed to fetch recipe ${id}:`, error);
+      return null;
+    }
   }
 
   /**
    * Update recipe
    */
   async updateRecipe(id: number, data: Partial<Recipe>): Promise<Recipe> {
-    await this.initialize();
-    
-    const recipeIndex = this.recipes.findIndex(r => r.id === id);
-    if (recipeIndex === -1) {
-      throw new Error('Recipe not found');
+    try {
+      console.log(`🔨 Updating recipe ${id} via API`);
+      
+      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.UPDATE(id), {
+        method: 'PUT',
+        body: data,
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to update recipe');
+      }
+
+      console.log(`✅ Recipe ${id} updated in database`);
+      return response.data;
+    } catch (error) {
+      console.error(`❌ Failed to update recipe ${id}:`, error);
+      throw error;
     }
-    
-    this.recipes[recipeIndex] = { ...this.recipes[recipeIndex], ...data };
-    await this.saveRecipes();
-    
-    console.log(`✅ Recipe ${id} updated`);
-    return this.recipes[recipeIndex];
   }
 
   /**
    * Delete recipe
    */
   async deleteRecipe(id: number): Promise<void> {
-    await this.initialize();
-    
-    const recipeIndex = this.recipes.findIndex(r => r.id === id);
-    if (recipeIndex === -1) {
-      throw new Error('Recipe not found');
+    try {
+      console.log(`🗑️ Deleting recipe ${id} via API`);
+      
+      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.DELETE(id), {
+        method: 'DELETE',
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to delete recipe');
+      }
+
+      console.log(`✅ Recipe ${id} deleted from database`);
+    } catch (error) {
+      console.error(`❌ Failed to delete recipe ${id}:`, error);
+      throw error;
     }
-    
-    this.recipes.splice(recipeIndex, 1);
-    await this.saveRecipes();
-    
-    console.log(`✅ Recipe ${id} deleted`);
   }
 
   /**
@@ -647,6 +706,25 @@ class BackendService {
   }
 
   /**
+   * Update Organization
+   */
+  async updateOrganization(id: number, data: Partial<Organization>): Promise<Organization> {
+    const orgIndex = this.organizations.findIndex(o => o.id === id);
+    if (orgIndex === -1) {
+      throw new Error('Organization not found');
+    }
+
+    this.organizations[orgIndex] = {
+      ...this.organizations[orgIndex],
+      ...data,
+    };
+
+    await this.saveOrganizations();
+    console.log('✅ Organization updated:', this.organizations[orgIndex].name);
+    return this.organizations[orgIndex];
+  }
+
+  /**
    * Test Backend Connection
    */
   async testConnection(): Promise<boolean> {
@@ -680,8 +758,7 @@ class BackendService {
       return response.data;
     } catch (error) {
       console.error('Failed to fetch cost summary:', error);
-      // Return mock data for development
-      return this.getMockCostSummary(params);
+      return { totalGross: 0, totalNet: 0, totalTax: 0, breakdown: [] };
     }
   }
 
@@ -703,7 +780,7 @@ class BackendService {
       return response.data;
     } catch (error) {
       console.error('Failed to fetch supplier performance:', error);
-      return this.getMockSupplierPerformance(params);
+      return [];
     }
   }
 
@@ -723,7 +800,7 @@ class BackendService {
       return response.data;
     } catch (error) {
       console.error('Failed to fetch production efficiency:', error);
-      return this.getMockProductionEfficiency(params);
+      return { grossCost: 0, netCost: 0, taxAmount: 0, taxRate: 0, budget: 0, variance: 0 };
     }
   }
 
@@ -745,7 +822,7 @@ class BackendService {
       return response.data;
     } catch (error) {
       console.error('Failed to fetch profit margin:', error);
-      return this.getMockProfitMargin(params);
+      return [];
     }
   }
 
@@ -767,7 +844,7 @@ class BackendService {
       return response.data;
     } catch (error) {
       console.error('Failed to fetch expense analytics:', error);
-      return this.getMockExpenseAnalytics(params);
+      return { grossTotal: 0, netTotal: 0, taxTotal: 0, categories: [] };
     }
   }
 
@@ -785,15 +862,20 @@ class BackendService {
       return response.data;
     } catch (error) {
       console.error('Failed to fetch expense trends:', error);
-      return this.getMockExpenseTrends(params);
+      return [];
     }
   }
 
   /**
-   * Mock data generators for development
+   * Mock data methods removed - see comment block at end of file
    */
 
   private getMockCostSummary(params: any) {
+    const grossCosts = 45000; // Cost without tax
+    const avgTaxRate = 9.5; // Average tax rate %
+    const taxAmount = grossCosts * (avgTaxRate / 100);
+    const netCosts = grossCosts + taxAmount;
+
     return {
       periodStart: params.startDate,
       periodEnd: params.endDate,
@@ -803,29 +885,26 @@ class BackendService {
         value: 125000,
         grossCost: 125000,
         netCost: 125000,
-        yieldLoss: 0,
-        trimLoss: 0,
-        cookLoss: 0,
+        taxAmount: 0,
+        taxRate: 0,
       },
       totalCosts: {
-        grossCost: 45000, // AP Cost
-        netCost: 52500,   // EP Cost (higher due to yield losses)
-        yieldLoss: 14.3,  // 14.3% total loss
-        trimLoss: 8.0,    // 8% trim loss
-        cookLoss: 6.3,    // 6.3% cook loss
+        grossCost: grossCosts,     // Cost without tax
+        netCost: netCosts,          // Cost with tax
+        taxAmount: taxAmount,       // Tax amount
+        taxRate: avgTaxRate,        // Average tax rate
       },
       profitMargin: {
-        gross: 64.0,  // (125000 - 45000) / 125000
-        net: 58.0,    // (125000 - 52500) / 125000
+        gross: ((125000 - grossCosts) / 125000) * 100,  // Without tax
+        net: ((125000 - netCosts) / 125000) * 100,      // With tax
       },
       orders: 342,
       averageOrderValue: {
         value: 365.5,
         grossCost: 131.6,
-        netCost: 153.5,
-        yieldLoss: 14.3,
-        trimLoss: 8.0,
-        cookLoss: 6.3,
+        netCost: 144.1,  // 131.6 + 9.5% tax
+        taxAmount: 12.5,
+        taxRate: avgTaxRate,
       },
     };
   }
@@ -840,10 +919,9 @@ class BackendService {
         siteId: params.siteId,
         totalSpend: {
           grossCost: 18500,
-          netCost: 21550,
-          yieldLoss: 14.2,
-          trimLoss: 8.5,
-          cookLoss: 5.7,
+          netCost: 20165,  // 18500 + 9% tax
+          taxAmount: 1665,
+          taxRate: 9.0,
         },
         onTimeDeliveryRate: 95.5,
         priceStabilityScore: 8.7,
@@ -852,10 +930,9 @@ class BackendService {
         averageOrderValue: {
           value: 411.1,
           grossCost: 411.1,
-          netCost: 478.9,
-          yieldLoss: 14.2,
-          trimLoss: 8.5,
-          cookLoss: 5.7,
+          netCost: 448.1,  // 411.1 + 9% tax
+          taxAmount: 37.0,
+          taxRate: 9.0,
         },
       },
       {
@@ -866,10 +943,9 @@ class BackendService {
         siteId: params.siteId,
         totalSpend: {
           grossCost: 26500,
-          netCost: 31000,
-          yieldLoss: 14.5,
-          trimLoss: 9.0,
-          cookLoss: 5.5,
+          netCost: 29015,  // 26500 + 9.5% tax
+          taxAmount: 2515,
+          taxRate: 9.5,
         },
         onTimeDeliveryRate: 88.2,
         priceStabilityScore: 7.2,
@@ -878,16 +954,19 @@ class BackendService {
         averageOrderValue: {
           value: 697.4,
           grossCost: 697.4,
-          netCost: 815.8,
-          yieldLoss: 14.5,
-          trimLoss: 9.0,
-          cookLoss: 5.5,
+          netCost: 763.7,  // 697.4 + 9.5% tax
+          taxAmount: 66.3,
+          taxRate: 9.5,
         },
       },
     ];
   }
 
   private getMockProductionEfficiency(params: any) {
+    const grossCost = 28500;
+    const taxRate = 9.0;
+    const taxAmount = grossCost * (taxRate / 100);
+
     return {
       periodStart: params.startDate,
       periodEnd: params.endDate,
@@ -898,11 +977,10 @@ class BackendService {
       plannedQuantity: 1850,
       actualQuantity: 1585,
       costs: {
-        grossCost: 28500,
-        netCost: 33250,
-        yieldLoss: 14.3,
-        trimLoss: 8.0,
-        cookLoss: 6.3,
+        grossCost: grossCost,
+        netCost: grossCost + taxAmount,
+        taxAmount: taxAmount,
+        taxRate: taxRate,
       },
       efficiency: 85.7,
     };
@@ -918,25 +996,23 @@ class BackendService {
         recipeName: 'Beef Bourguignon',
         salesPrice: 32.50,
         costs: {
-          grossCost: 9.20,  // AP Cost
-          netCost: 10.75,   // EP Cost
-          yieldLoss: 14.4,
-          trimLoss: 9.0,
-          cookLoss: 5.4,
+          grossCost: 9.20,      // Cost without tax
+          netCost: 10.03,       // Cost with tax (9.20 + 9%)
+          taxAmount: 0.83,
+          taxRate: 9.0,
         },
         profitMargin: {
-          gross: 71.7, // (32.50 - 9.20) / 32.50
-          net: 66.9,   // (32.50 - 10.75) / 32.50
+          gross: ((32.50 - 9.20) / 32.50) * 100,   // 71.7%
+          net: ((32.50 - 10.03) / 32.50) * 100,    // 69.1%
         },
         totalSold: 145,
         totalRevenue: 4712.50,
         totalProfit: {
           value: 3378.75,
           grossCost: 3378.75,
-          netCost: 3153.75,
-          yieldLoss: 14.4,
-          trimLoss: 9.0,
-          cookLoss: 5.4,
+          netCost: 3258.40,  // After tax
+          taxAmount: 120.35,
+          taxRate: 9.0,
         },
       },
       {
@@ -948,50 +1024,51 @@ class BackendService {
         salesPrice: 28.00,
         costs: {
           grossCost: 11.50,
-          netCost: 13.25,
-          yieldLoss: 13.2,
-          trimLoss: 8.0,
-          cookLoss: 5.2,
+          netCost: 12.54,    // 11.50 + 9% tax
+          taxAmount: 1.04,
+          taxRate: 9.0,
         },
         profitMargin: {
-          gross: 58.9,
-          net: 52.7,
+          gross: ((28.00 - 11.50) / 28.00) * 100,  // 58.9%
+          net: ((28.00 - 12.54) / 28.00) * 100,    // 55.2%
         },
         totalSold: 112,
         totalRevenue: 3136.00,
         totalProfit: {
           value: 1848.00,
           grossCost: 1848.00,
-          netCost: 1652.00,
-          yieldLoss: 13.2,
-          trimLoss: 8.0,
-          cookLoss: 5.2,
+          netCost: 1731.52,  // After tax
+          taxAmount: 116.48,
+          taxRate: 9.0,
         },
       },
     ];
   }
 
   private getMockExpenseAnalytics(params: any) {
+    const grossTotal = 45000;
+    const avgTaxRate = 9.5;
+    const taxTotal = grossTotal * (avgTaxRate / 100);
+    const netTotal = grossTotal + taxTotal;
+
     return {
       periodStart: params.startDate,
       periodEnd: params.endDate,
       siteId: params.siteId,
       supplierId: params.supplierId,
       totalSpend: {
-        grossCost: 45000,
-        netCost: 52500,
-        yieldLoss: 14.3,
-        trimLoss: 8.0,
-        cookLoss: 6.3,
+        grossCost: grossTotal,
+        netCost: netTotal,
+        taxAmount: taxTotal,
+        taxRate: avgTaxRate,
       },
       budgetAmount: 48000,
       varianceAmount: {
-        value: 4500,  // Over budget (net cost vs budget)
-        grossCost: -3000,  // Under budget on gross
-        netCost: 4500,     // Over budget on net
-        yieldLoss: 14.3,
-        trimLoss: 8.0,
-        cookLoss: 6.3,
+        value: netTotal - 48000,  // Variance based on net costs
+        grossCost: grossTotal - 48000,
+        netCost: netTotal - 48000,
+        taxAmount: taxTotal,
+        taxRate: avgTaxRate,
       },
       invoiceCount: 83,
       categories: [
@@ -999,10 +1076,9 @@ class BackendService {
           category: 'Proteins',
           spend: {
             grossCost: 18500,
-            netCost: 21550,
-            yieldLoss: 14.2,
-            trimLoss: 8.5,
-            cookLoss: 5.7,
+            netCost: 20165,  // 18500 + 9% tax
+            taxAmount: 1665,
+            taxRate: 9.0,
           },
           percentage: 41.1,
         },
@@ -1010,10 +1086,9 @@ class BackendService {
           category: 'Produce',
           spend: {
             grossCost: 12300,
-            netCost: 14000,
-            yieldLoss: 12.1,
-            trimLoss: 9.0,
-            cookLoss: 3.1,
+            netCost: 13407,  // 12300 + 9% tax
+            taxAmount: 1107,
+            taxRate: 9.0,
           },
           percentage: 27.3,
         },
@@ -1021,10 +1096,9 @@ class BackendService {
           category: 'Dairy',
           spend: {
             grossCost: 8200,
-            netCost: 9500,
-            yieldLoss: 13.7,
-            trimLoss: 5.5,
-            cookLoss: 8.2,
+            netCost: 8938,   // 8200 + 9% tax
+            taxAmount: 738,
+            taxRate: 9.0,
           },
           percentage: 18.2,
         },
@@ -1032,10 +1106,9 @@ class BackendService {
           category: 'Dry Goods',
           spend: {
             grossCost: 6000,
-            netCost: 7450,
-            yieldLoss: 19.5,
-            trimLoss: 12.0,
-            cookLoss: 7.5,
+            netCost: 12720,   // 6000 + 12% tax (higher rate)
+            taxAmount: 720,
+            taxRate: 12.0,
           },
           percentage: 13.4,
         },
@@ -1045,18 +1118,24 @@ class BackendService {
 
   private getMockExpenseTrends(params: any) {
     const months = ['2024-07', '2024-08', '2024-09', '2024-10'];
-    return months.map((month, index) => ({
-      period: month,
-      costs: {
-        grossCost: 42000 + (index * 1500),
-        netCost: 49000 + (index * 1750),
-        yieldLoss: 14.3 + (index * 0.2),
-        trimLoss: 8.0,
-        cookLoss: 6.3 + (index * 0.2),
-      },
-      budget: 48000,
-      variance: (49000 + (index * 1750)) - 48000,
-    }));
+    return months.map((month, index) => {
+      const grossCost = 42000 + (index * 1500);
+      const taxRate = 9.5;
+      const taxAmount = grossCost * (taxRate / 100);
+      const netCost = grossCost + taxAmount;
+
+      return {
+        period: month,
+        costs: {
+          grossCost: grossCost,
+          netCost: netCost,
+          taxAmount: taxAmount,
+          taxRate: taxRate,
+        },
+        budget: 48000,
+        variance: netCost - 48000,
+      };
+    });
   }
 
   /**
@@ -1069,7 +1148,7 @@ class BackendService {
       return response.data;
     } catch (error) {
       console.error('Failed to fetch tax regions:', error);
-      return this.getMockTaxRegions();
+      return [];
     }
   }
 
@@ -1080,7 +1159,7 @@ class BackendService {
       return response.data;
     } catch (error) {
       console.error('Failed to fetch tax rates:', error);
-      return this.getMockTaxRates();
+      return [];
     }
   }
 
@@ -1090,7 +1169,7 @@ class BackendService {
       return response.data;
     } catch (error) {
       console.error('Failed to fetch sites:', error);
-      return this.getMockSites();
+      return [];
     }
   }
 
@@ -1128,6 +1207,34 @@ class BackendService {
     } catch (error) {
       console.error('Failed to remove site tax override:', error);
       throw error;
+    }
+  }
+
+  /**
+   * Get tax rates for a specific site (inherited from region + overrides)
+   */
+  async getSiteTaxRates(siteId: string): Promise<any[]> {
+    try {
+      const response = await apiService.request(`/sites/${siteId}/tax-rates`);
+      return response.data;
+    } catch (error) {
+      console.error('Failed to fetch site tax rates:', error);
+      return [];
+    }
+  }
+
+  /**
+   * Get tax rate for a specific product at a specific site
+   */
+  async getProductTaxRate(productId: string, siteId: string): Promise<number> {
+    try {
+      const response = await apiService.request(
+        `/products/${productId}/tax-rate?site_id=${siteId}`
+      );
+      return response.data.rate;
+    } catch (error) {
+      console.error('Failed to fetch product tax rate:', error);
+      return 0;
     }
   }
 
@@ -1429,6 +1536,5 @@ class BackendService {
   }
 }
 
-export const backendService = new BackendService();
+const backendService = new BackendService();
 export default backendService;
-

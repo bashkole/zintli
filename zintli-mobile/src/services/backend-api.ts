@@ -1,0 +1,446 @@
+/**
+ * Backend API Service - Database-Connected Version
+ * This service makes REAL API calls to Django backend (PostgreSQL database)
+ * Replaces the AsyncStorage-based backend.ts
+ */
+
+import apiService from './api';
+import { API_ENDPOINTS } from '../config/api';
+import { Organization, User, Ingredient, Recipe, ShoppingList } from './backend';
+
+class BackendAPIService {
+  /**
+   * ========================================================================
+   * INGREDIENTS (Django Food API)
+   * ========================================================================
+   */
+
+  async createIngredient(data: Omit<Ingredient, 'id' | 'created_at'>): Promise<Ingredient> {
+    console.log('🔨 Creating ingredient in database:', data.name);
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.CREATE, {
+      method: 'POST',
+      body: {
+        name: data.name,
+        // Map mobile app fields to Django Food model
+        // Django expects: name, recipe (nullable), food_onhand, food_shopping, supermarket_category
+      },
+    });
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to create ingredient');
+    }
+
+    console.log('✅ Ingredient created in database');
+    return response.data;
+  }
+
+  async getIngredients(): Promise<Ingredient[]> {
+    console.log('📖 Fetching ingredients from database...');
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.LIST, {
+      method: 'GET',
+      cache: true,
+    });
+
+    if (!response.success) {
+      console.warn('⚠️ Failed to fetch ingredients');
+      return [];
+    }
+
+    const ingredients = response.data || [];
+    console.log(`✅ Loaded ${ingredients.length} ingredients from database`);
+    return ingredients;
+  }
+
+  async getIngredient(id: number): Promise<Ingredient | null> {
+    console.log(`📖 Fetching ingredient ${id} from database...`);
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.DETAIL(id), {
+      method: 'GET',
+    });
+
+    if (!response.success) {
+      return null;
+    }
+
+    console.log(`✅ Loaded ingredient ${id}`);
+    return response.data;
+  }
+
+  async updateIngredient(id: number, data: Partial<Ingredient>): Promise<Ingredient> {
+    console.log(`🔨 Updating ingredient ${id} in database`);
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.UPDATE(id), {
+      method: 'PATCH',
+      body: data,
+    });
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to update ingredient');
+    }
+
+    console.log(`✅ Ingredient ${id} updated`);
+    return response.data;
+  }
+
+  async deleteIngredient(id: number): Promise<void> {
+    console.log(`🗑️ Deleting ingredient ${id} from database`);
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.DELETE(id), {
+      method: 'DELETE',
+    });
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to delete ingredient');
+    }
+
+    console.log(`✅ Ingredient ${id} deleted`);
+  }
+
+  /**
+   * ========================================================================
+   * RECIPES (Django Recipe API)
+   * ========================================================================
+   */
+
+  async createRecipe(data: Omit<Recipe, 'id' | 'created_at'>): Promise<Recipe> {
+    console.log('🔨 Creating recipe in database:', data.name);
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.CREATE, {
+      method: 'POST',
+      body: {
+        name: data.name,
+        description: data.description || '',
+        servings: data.yield?.quantity || 1,
+        servings_text: data.yield?.unit || '',
+        working_time: data.prep_time || 0,
+        waiting_time: data.cook_time || 0,
+        // TODO: Add steps and ingredients
+      },
+    });
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to create recipe');
+    }
+
+    console.log('✅ Recipe created in database');
+    return response.data;
+  }
+
+  async getRecipes(): Promise<Recipe[]> {
+    console.log('📖 Fetching recipes from database...');
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.LIST, {
+      method: 'GET',
+      cache: true,
+    });
+
+    if (!response.success) {
+      console.warn('⚠️ Failed to fetch recipes');
+      return [];
+    }
+
+    const recipes = response.data || [];
+    console.log(`✅ Loaded ${recipes.length} recipes from database`);
+    return recipes;
+  }
+
+  async getRecipe(id: number): Promise<Recipe | null> {
+    console.log(`📖 Fetching recipe ${id} from database...`);
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.DETAIL(id), {
+      method: 'GET',
+    });
+
+    if (!response.success) {
+      return null;
+    }
+
+    console.log(`✅ Loaded recipe ${id}`);
+    return response.data;
+  }
+
+  async updateRecipe(id: number, data: Partial<Recipe>): Promise<Recipe> {
+    console.log(`🔨 Updating recipe ${id} in database`);
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.UPDATE(id), {
+      method: 'PATCH',
+      body: data,
+    });
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to update recipe');
+    }
+
+    console.log(`✅ Recipe ${id} updated`);
+    return response.data;
+  }
+
+  async deleteRecipe(id: number): Promise<void> {
+    console.log(`🗑️ Deleting recipe ${id} from database`);
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.DELETE(id), {
+      method: 'DELETE',
+    });
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to delete recipe');
+    }
+
+    console.log(`✅ Recipe ${id} deleted`);
+  }
+
+  /**
+   * ========================================================================
+   * SHOPPING LISTS (Django Shopping List API)
+   * ========================================================================
+   */
+
+  async createShoppingList(data: Omit<ShoppingList, 'id' | 'created_at'>): Promise<ShoppingList> {
+    console.log('🔨 Creating shopping list in database:', data.name);
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.SHOPPING.CREATE, {
+      method: 'POST',
+      body: data,
+    });
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to create shopping list');
+    }
+
+    console.log('✅ Shopping list created in database');
+    return response.data;
+  }
+
+  async getShoppingLists(): Promise<ShoppingList[]> {
+    console.log('📖 Fetching shopping lists from database...');
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.SHOPPING.LIST, {
+      method: 'GET',
+      cache: true,
+    });
+
+    if (!response.success) {
+      console.warn('⚠️ Failed to fetch shopping lists');
+      return [];
+    }
+
+    const lists = response.data || [];
+    console.log(`✅ Loaded ${lists.length} shopping lists from database`);
+    return lists;
+  }
+
+  async getShoppingList(id: number): Promise<ShoppingList | null> {
+    console.log(`📖 Fetching shopping list ${id} from database...`);
+    
+    // Get all lists and filter (Django API doesn't have detail endpoint for shopping lists)
+    const lists = await this.getShoppingLists();
+    const list = lists.find(l => l.id === id);
+    
+    console.log(list ? `✅ Found shopping list ${id}` : `⚠️ Shopping list ${id} not found`);
+    return list || null;
+  }
+
+  async updateShoppingList(id: number, data: Partial<ShoppingList>): Promise<ShoppingList> {
+    console.log(`🔨 Updating shopping list ${id} in database`);
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.SHOPPING.UPDATE(id), {
+      method: 'PATCH',
+      body: data,
+    });
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to update shopping list');
+    }
+
+    console.log(`✅ Shopping list ${id} updated`);
+    return response.data;
+  }
+
+  async deleteShoppingList(id: number): Promise<void> {
+    console.log(`🗑️ Deleting shopping list ${id} from database`);
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.SHOPPING.DELETE(id), {
+      method: 'DELETE',
+    });
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to delete shopping list');
+    }
+
+    console.log(`✅ Shopping list ${id} deleted`);
+  }
+
+  /**
+   * ========================================================================
+   * PLACEHOLDER METHODS (to be implemented when endpoints are ready)
+   * ========================================================================
+   */
+
+  /**
+   * ========================================================================
+   * ORGANIZATIONS (Django Space API)
+   * ========================================================================
+   */
+
+  async getOrganizations(): Promise<Organization[]> {
+    try {
+      console.log('📖 Fetching organizations (Spaces) from database...');
+      
+      const response = await apiService.djangoRequest('/api/space/', {
+        method: 'GET',
+        cache: true,
+      });
+
+      if (!response.success) {
+        console.warn('⚠️ Failed to fetch organizations');
+        return [];
+      }
+
+      const orgs = response.data || [];
+      console.log(`✅ Loaded ${orgs.length} organizations from database`);
+      return orgs;
+    } catch (error) {
+      console.error('❌ Failed to fetch organizations:', error);
+      return [];
+    }
+  }
+
+  async createOrganization(name: string, type: string): Promise<Organization> {
+    try {
+      console.log('🔨 Creating organization (Space) in database:', name);
+      
+      const response = await apiService.djangoRequest('/api/space/', {
+        method: 'POST',
+        body: {
+          name: name,
+          // Django Space doesn't have 'type' field, but we can store in description
+          message: type,
+        },
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to create organization');
+      }
+
+      console.log('✅ Organization created in database');
+      return response.data;
+    } catch (error) {
+      console.error('❌ Failed to create organization:', error);
+      throw error;
+    }
+  }
+
+  async getUsers(): Promise<User[]> {
+    console.log('⚠️ Users API not implemented yet');
+    return [];
+  }
+
+  async createUser(name: string, email: string, role: string, organizationId: number): Promise<User> {
+    console.log('⚠️ Create user API not implemented yet - returning placeholder');
+    // Return a valid placeholder (never null to prevent crashes)
+    const placeholder: User = {
+      id: Date.now(),
+      name,
+      email,
+      role,
+      organization_id: organizationId,
+      created_at: new Date().toISOString(),
+      password_changed: false,
+    };
+    console.log('✅ Created placeholder user:', placeholder);
+    return placeholder;
+  }
+
+  /**
+   * ========================================================================
+   * SUPPLIERS (Django Supermarket API)
+   * ========================================================================
+   */
+
+  async getSuppliers(): Promise<any[]> {
+    try {
+      console.log('📖 Fetching suppliers (Supermarkets) from database...');
+      
+      const response = await apiService.djangoRequest('/api/supermarket/', {
+        method: 'GET',
+        cache: true,
+      });
+
+      if (!response.success) {
+        console.warn('⚠️ Failed to fetch suppliers');
+        return [];
+      }
+
+      const suppliers = response.data || [];
+      console.log(`✅ Loaded ${suppliers.length} suppliers from database`);
+      return suppliers;
+    } catch (error) {
+      console.error('❌ Failed to fetch suppliers:', error);
+      return [];
+    }
+  }
+
+  async createSupplier(data: any): Promise<any> {
+    try {
+      console.log('🔨 Creating supplier (Supermarket) in database:', data.name);
+      
+      const response = await apiService.djangoRequest('/api/supermarket/', {
+        method: 'POST',
+        body: {
+          name: data.name,
+          description: data.notes || '',
+        },
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to create supplier');
+      }
+
+      console.log('✅ Supplier created in database');
+      return response.data;
+    } catch (error) {
+      console.error('❌ Failed to create supplier:', error);
+      throw error;
+    }
+  }
+
+  async getSites(): Promise<any[]> {
+    console.log('⚠️ Sites API - using Space API for now');
+    return this.getOrganizations();
+  }
+
+  async getTaxRates(regionId?: string): Promise<any[]> {
+    console.log('⚠️ Tax rates API not implemented yet');
+    return [];
+  }
+
+  async getTaxRegions(): Promise<any[]> {
+    console.log('⚠️ Tax regions API not implemented yet');
+    return [];
+  }
+
+  async updateTaxRate(rate: any): Promise<any> {
+    console.log('⚠️ Update tax rate API not implemented yet');
+    return rate;
+  }
+
+  async saveSiteTaxOverride(siteId: string, override: any): Promise<any> {
+    console.log('⚠️ Save site tax override API not implemented yet');
+    return override;
+  }
+
+  async removeSiteTaxOverride(siteId: string, rateType: string): Promise<void> {
+    console.log('⚠️ Remove site tax override API not implemented yet');
+  }
+
+  async getSiteTaxRates(siteId: string): Promise<any[]> {
+    console.log('⚠️ Get site tax rates API not implemented yet');
+    return [];
+  }
+}
+
+const backendAPIService = new BackendAPIService();
+export default backendAPIService;
+

@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'expo-router';
 import COLORS from '../src/constants/colors';
-import backendService from '../src/services/backend';
+import backendService from '../src/services/backend-api';
 
 interface ShoppingItem {
   ingredient_id?: number;
@@ -20,12 +20,14 @@ interface ShoppingItem {
 export default function ShoppingListNewScreen() {
   const router = useRouter();
   const [listName, setListName] = useState('');
-  const [suppliers, setSuppliers] = useState<any[]>([
-    { id: 1, name: 'Fresh Foods Co.' },
-    { id: 2, name: 'Voormar Wholesale' },
-    { id: 3, name: 'Bakery Supply' },
-  ]);
+  const [suppliers, setSuppliers] = useState<any[]>([]);
   const [selectedSupplierId, setSelectedSupplierId] = useState<number | null>(null);
+
+  useEffect(() => {
+    // TODO: Load suppliers from API
+    console.log('📦 Loading suppliers...');
+    setSuppliers([]);
+  }, []);
   const [items, setItems] = useState<ShoppingItem[]>([]);
   
   // Add item form

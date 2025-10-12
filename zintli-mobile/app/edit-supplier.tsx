@@ -15,6 +15,8 @@ export default function EditSupplierScreen() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [country, setCountry] = useState('');
+  const [region, setRegion] = useState('');
   const [orderCutTime, setOrderCutTime] = useState('14:00');
   const [notes, setNotes] = useState('');
 
@@ -23,6 +25,8 @@ export default function EditSupplierScreen() {
     if (params.email) setEmail(params.email as string);
     if (params.phone) setPhone(params.phone as string);
     if (params.address) setAddress(params.address as string);
+    if (params.country) setCountry(params.country as string);
+    if (params.region) setRegion(params.region as string);
     console.log('📝 Editing supplier:', supplierId, supplierNameParam);
   }, []);
 
@@ -32,13 +36,21 @@ export default function EditSupplierScreen() {
       return;
     }
 
+    if (!country.trim()) {
+      Alert.alert('Validation Error', 'Country is required for tax rate determination');
+      return;
+    }
+
     console.log('Updating supplier:', {
       id: params.id,
       name: supplierName,
       email,
       phone,
       address,
+      country,
+      region,
       order_cut_time: orderCutTime,
+      notes,
     });
 
     Alert.alert('Success', 'Supplier updated successfully', [
@@ -100,7 +112,37 @@ export default function EditSupplierScreen() {
               onChangeText={setAddress}
               multiline
               numberOfLines={3}
+              placeholder="123 Main St, City"
+              placeholderTextColor={COLORS.textMuted}
             />
+          </View>
+
+          <View style={styles.inputContainer}>
+            <Text style={styles.label}>Country *</Text>
+            <TextInput
+              style={styles.input}
+              value={country}
+              onChangeText={setCountry}
+              placeholder="e.g., Netherlands, United States, Canada"
+              placeholderTextColor={COLORS.textMuted}
+            />
+            <Text style={styles.helpText}>
+              Required for automatic tax rate assignment
+            </Text>
+          </View>
+
+          <View style={styles.inputContainer}>
+            <Text style={styles.label}>State/Province/Region</Text>
+            <TextInput
+              style={styles.input}
+              value={region}
+              onChangeText={setRegion}
+              placeholder="e.g., California, Ontario, New York"
+              placeholderTextColor={COLORS.textMuted}
+            />
+            <Text style={styles.helpText}>
+              Optional: For countries with state-specific tax rates (US, Canada)
+            </Text>
           </View>
 
           <View style={styles.inputContainer}>
@@ -182,6 +224,12 @@ const styles = StyleSheet.create({
     height: 80,
     paddingTop: 14,
     textAlignVertical: 'top',
+  },
+  helpText: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    fontStyle: 'italic',
+    marginTop: 4,
   },
   saveButton: {
     backgroundColor: COLORS.primary,

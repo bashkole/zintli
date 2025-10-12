@@ -6,7 +6,7 @@ import COLORS from '../../src/constants/colors';
 import { CostViewToggle } from '../../src/components/CostViewToggle';
 import { SiteFilter } from '../../src/components/SiteFilter';
 import { CostViewMode, Site } from '../../src/types';
-import backendService from '../../src/services/backend';
+import backendService from '../../src/services/backend-api';
 
 export default function ReportsScreen() {
   const [refreshing, setRefreshing] = useState(false);
@@ -146,8 +146,8 @@ export default function ReportsScreen() {
           <Ionicons name="information-circle" size={16} color={COLORS.primary} />
           <Text style={styles.infoBadgeText}>
             {viewMode === 'gross' 
-              ? 'Gross (AP Cost): As-purchased cost from suppliers'
-              : 'Net (EP Cost): Actual usable cost after yield losses'}
+              ? 'Gross: Costs without taxes'
+              : 'Net: Costs with taxes included'}
           </Text>
         </View>
 
@@ -197,38 +197,35 @@ export default function ReportsScreen() {
               </View>
             </View>
 
-            {/* Yield Loss Info (Net view only) */}
+            {/* Tax Analysis (Net view only) */}
             {viewMode === 'net' && costSummary.totalCosts && (
-              <View style={styles.yieldCard}>
-                <View style={styles.yieldHeader}>
-                  <Ionicons name="water-outline" size={20} color={COLORS.accent} />
-                  <Text style={styles.yieldTitle}>Yield Loss Analysis</Text>
+              <View style={styles.taxCard}>
+                <View style={styles.taxHeader}>
+                  <Ionicons name="calculator-outline" size={20} color={COLORS.accent} />
+                  <Text style={styles.taxTitle}>Tax Analysis</Text>
                 </View>
-                <View style={styles.yieldStats}>
-                  <View style={styles.yieldStat}>
-                    <Text style={styles.yieldStatLabel}>Total Loss</Text>
-                    <Text style={styles.yieldStatValue}>
-                      {formatPercentage(costSummary.totalCosts.yieldLoss)}
+                <View style={styles.taxStats}>
+                  <View style={styles.taxStat}>
+                    <Text style={styles.taxStatLabel}>Gross (No Tax)</Text>
+                    <Text style={styles.taxStatValue}>
+                      {formatCurrency(costSummary.totalCosts.grossCost)}
                     </Text>
                   </View>
-                  <View style={styles.yieldStat}>
-                    <Text style={styles.yieldStatLabel}>Trim Loss</Text>
-                    <Text style={styles.yieldStatValue}>
-                      {formatPercentage(costSummary.totalCosts.trimLoss)}
+                  <View style={styles.taxStat}>
+                    <Text style={styles.taxStatLabel}>Tax Amount</Text>
+                    <Text style={styles.taxStatValue}>
+                      {formatCurrency(costSummary.totalCosts.taxAmount)}
                     </Text>
                   </View>
-                  <View style={styles.yieldStat}>
-                    <Text style={styles.yieldStatLabel}>Cook Loss</Text>
-                    <Text style={styles.yieldStatValue}>
-                      {formatPercentage(costSummary.totalCosts.cookLoss)}
+                  <View style={styles.taxStat}>
+                    <Text style={styles.taxStatLabel}>Net (With Tax)</Text>
+                    <Text style={styles.taxStatValue}>
+                      {formatCurrency(costSummary.totalCosts.netCost)}
                     </Text>
                   </View>
                 </View>
-                <Text style={styles.yieldNote}>
-                  Net (EP) cost is {formatPercentage(
-                    ((costSummary.totalCosts.netCost - costSummary.totalCosts.grossCost) / 
-                    costSummary.totalCosts.grossCost) * 100
-                  )} higher than Gross (AP) cost due to yield losses
+                <Text style={styles.taxNote}>
+                  Average tax rate: {formatPercentage(costSummary.totalCosts.taxRate)}
                 </Text>
               </View>
             )}
@@ -398,7 +395,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.textSecondary,
   },
-  yieldCard: {
+  taxCard: {
     backgroundColor: COLORS.backgroundLight,
     borderRadius: 12,
     padding: 16,
@@ -406,36 +403,36 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     marginBottom: 8,
   },
-  yieldHeader: {
+  taxHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     marginBottom: 16,
   },
-  yieldTitle: {
+  taxTitle: {
     fontSize: 16,
     fontWeight: '700',
     color: COLORS.foreground,
   },
-  yieldStats: {
+  taxStats: {
     flexDirection: 'row',
     justifyContent: 'space-around',
     marginBottom: 12,
   },
-  yieldStat: {
+  taxStat: {
     alignItems: 'center',
   },
-  yieldStatLabel: {
+  taxStatLabel: {
     fontSize: 12,
     color: COLORS.textSecondary,
     marginBottom: 4,
   },
-  yieldStatValue: {
+  taxStatValue: {
     fontSize: 18,
     fontWeight: 'bold',
     color: COLORS.accent,
   },
-  yieldNote: {
+  taxNote: {
     fontSize: 12,
     color: COLORS.textMuted,
     textAlign: 'center',

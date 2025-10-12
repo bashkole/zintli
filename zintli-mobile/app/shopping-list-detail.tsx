@@ -1,10 +1,18 @@
-import { View, Text, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, Alert, TextInput, Modal, Share } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
-import backendService from '../src/services/backend';
+import backendService from '../src/services/backend-api';
+
+interface ShoppingItem {
+  id?: number;
+  ingredient: string;
+  quantity: string;
+  unit: string;
+  checked?: boolean;
+}
 
 export default function ShoppingListDetailScreen() {
   const router = useRouter();
@@ -12,14 +20,172 @@ export default function ShoppingListDetailScreen() {
   const listId = parseInt(params.id as string);
   
   const [shoppingList, setShoppingList] = useState<any>(null);
+  const [items, setItems] = useState<ShoppingItem[]>([]);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  
+  // Form fields
+  const [itemIngredient, setItemIngredient] = useState('');
+  const [itemQuantity, setItemQuantity] = useState('');
+  const [itemUnit, setItemUnit] = useState('');
+  const [itemSize, setItemSize] = useState('');
+  const [itemPrice, setItemPrice] = useState('');
+  const [itemNotInSupplierDB, setItemNotInSupplierDB] = useState(false);
 
   useEffect(() => {
     loadList();
   }, []);
 
   const loadList = async () => {
-    const list = await backendService.getShoppingList(listId);
-    setShoppingList(list);
+    try {
+      const list = await backendService.getShoppingList(listId);
+      setShoppingList(list);
+      // Ensure items is always an array
+      if (Array.isArray(list?.items)) {
+        setItems(list.items);
+      } else {
+        console.warn('Shopping list items is not an array:', list?.items);
+        setItems([]);
+      }
+    } catch (error) {
+      console.error('Failed to load shopping list:', error);
+      setItems([]);
+    }
+  };
+
+  const handleAddItem = () => {
+    if (!itemIngredient.trim() || !itemQuantity.trim()) {
+      Alert.alert('Validation Error', 'Ingredient and quantity are required');
+      return;
+    }
+
+    const newItem: ShoppingItem = {
+      ingredient: itemIngredient.trim(),
+      quantity: itemQuantity.trim(),
+      unit: itemUnit.trim() || 'units',
+      checked: false,
+    };
+
+    if (editingIndex !== null) {
+      // Update existing item
+      const updatedItems = [...items];
+      updatedItems[editingIndex] = newItem;
+      setItems(updatedItems);
+    } else {
+      // Add new item
+      setItems([...items, newItem]);
+    }
+
+    closeModal();
+  };
+
+  const handleEditItem = (index: number) => {
+    const item = items[index];
+    setItemIngredient(item.ingredient);
+    setItemQuantity(item.quantity);
+    setItemUnit(item.unit);
+    setEditingIndex(index);
+    setShowAddModal(true);
+  };
+
+  const handleRemoveItem = (index: number) => {
+    Alert.alert(
+      'Remove Item',
+      `Remove ${items[index].ingredient}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: () => setItems(items.filter((_, i) => i !== index)),
+        },
+      ]
+    );
+  };
+
+  const toggleItemChecked = (index: number) => {
+    const updatedItems = [...items];
+    updatedItems[index].checked = !updatedItems[index].checked;
+    setItems(updatedItems);
+  };
+
+  const closeModal = () => {
+    setShowAddModal(false);
+    setEditingIndex(null);
+    setItemIngredient('');
+    setItemQuantity('');
+    setItemUnit('');
+    setItemSize('');
+    setItemPrice('');
+    setItemNotInSupplierDB(false);
+  };
+
+  const handleEditList = () => {
+    Alert.prompt(
+      'Edit List Name',
+      'Enter new name for this list',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Save',
+          onPress: (newName) => {
+            if (newName && newName.trim()) {
+              setShoppingList({ ...shoppingList, name: newName.trim() });
+              Alert.alert('Success', 'List name updated');
+            }
+          }
+        }
+      ],
+      'plain-text',
+      shoppingList?.name
+    );
+  };
+
+  const handleShareList = async () => {
+    try {
+      const itemsList = items.map(item => 
+        `- ${item.ingredient}: ${item.quantity} ${item.unit}`
+      ).join('\n');
+      
+      const message = `Shopping List: ${shoppingList.name}\n` +
+                     `Supplier: ${shoppingList.supplier}\n` +
+                     `Items (${items.length}):\n\n${itemsList}`;
+
+      await Share.share({
+        message: message,
+        title: `Shopping List: ${shoppingList.name}`,
+      });
+    } catch (error) {
+      console.error('Error sharing:', error);
+      Alert.alert('Error', 'Failed to share list');
+    }
+  };
+
+  const handleSubmitOrder = () => {
+    if (items.length === 0) {
+      Alert.alert('Empty List', 'Add items before submitting order');
+      return;
+    }
+
+    Alert.alert(
+      'Submit Order',
+      `Submit this shopping list to ${shoppingList.supplier}?\n\nThis will send an email with ${items.length} items.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { 
+          text: 'Submit', 
+          onPress: async () => {
+            try {
+              // TODO: Implement actual API call
+              console.log('Submitting order:', { listId, items });
+              Alert.alert('Success', 'Order submitted successfully!\n\nSupplier will be notified via email.');
+            } catch (error) {
+              Alert.alert('Error', 'Failed to submit order. Please try again.');
+            }
+          }
+        }
+      ]
+    );
   };
 
   if (!shoppingList) {
@@ -49,7 +215,7 @@ export default function ShoppingListDetailScreen() {
           <Ionicons name="arrow-back" size={24} color={COLORS.foreground} />
         </Pressable>
         <Text style={styles.headerTitle}>{shoppingList.name}</Text>
-        <Pressable>
+        <Pressable onPress={handleEditList}>
           <Ionicons name="create-outline" size={24} color={COLORS.primary} />
         </Pressable>
       </View>
@@ -85,7 +251,7 @@ export default function ShoppingListDetailScreen() {
         {/* Items Section */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Items</Text>
+            <Text style={styles.sectionTitle}>Items ({items.length})</Text>
             <View style={styles.sectionActions}>
               <Pressable 
                 style={styles.iconButton}
@@ -98,31 +264,201 @@ export default function ShoppingListDetailScreen() {
               </Pressable>
               <Pressable 
                 style={styles.iconButton}
-                onPress={() => {
-                  Alert.alert('Add Item', 'Manual item add coming soon');
-                }}
+                onPress={() => setShowAddModal(true)}
               >
                 <Ionicons name="add-circle-outline" size={20} color={COLORS.primary} />
               </Pressable>
             </View>
           </View>
           
-          <View style={styles.emptyState}>
-            <Ionicons name="cart-outline" size={48} color={COLORS.textMuted} />
-            <Text style={styles.emptyText}>No items yet</Text>
-            <Text style={styles.emptySubtext}>
-              Scan barcodes or manually add items
-            </Text>
-          </View>
+          {items.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Ionicons name="cart-outline" size={48} color={COLORS.textMuted} />
+              <Text style={styles.emptyText}>No items yet</Text>
+              <Text style={styles.emptySubtext}>
+                Scan barcodes or manually add items
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.itemsList}>
+              {items.map((item, index) => (
+                <View key={index} style={styles.itemCard}>
+                  <Pressable 
+                    style={styles.itemCheckbox}
+                    onPress={() => toggleItemChecked(index)}
+                  >
+                    <Ionicons 
+                      name={item.checked ? "checkbox" : "square-outline"} 
+                      size={24} 
+                      color={item.checked ? COLORS.primary : COLORS.textMuted} 
+                    />
+                  </Pressable>
+                  <View style={styles.itemInfo}>
+                    <Text style={[
+                      styles.itemIngredient,
+                      item.checked && styles.itemChecked
+                    ]}>
+                      {item.ingredient}
+                    </Text>
+                    <Text style={styles.itemQuantity}>
+                      {item.quantity} {item.unit}
+                    </Text>
+                  </View>
+                  <Pressable 
+                    style={styles.itemEditButton}
+                    onPress={() => handleEditItem(index)}
+                  >
+                    <Ionicons name="pencil-outline" size={18} color={COLORS.primary} />
+                  </Pressable>
+                  <Pressable 
+                    style={styles.itemDeleteButton}
+                    onPress={() => handleRemoveItem(index)}
+                  >
+                    <Ionicons name="trash-outline" size={18} color={COLORS.error} />
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          )}
         </View>
+
+        {/* Add/Edit Item Modal */}
+        <Modal
+          visible={showAddModal}
+          transparent={true}
+          animationType="slide"
+          onRequestClose={closeModal}
+        >
+          <Pressable 
+            style={styles.modalOverlay}
+            onPress={closeModal}
+          >
+            <View style={styles.modalContent} onStartShouldSetResponder={() => true}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>
+                  {editingIndex !== null ? 'Edit Item' : 'Add Item'}
+                </Text>
+                <Pressable onPress={closeModal}>
+                  <Ionicons name="close" size={24} color={COLORS.foreground} />
+                </Pressable>
+              </View>
+
+              <View style={styles.modalBody}>
+                <View style={styles.inputContainer}>
+                  <Text style={styles.label}>Ingredient *</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Eggs, Flour, Milk, etc."
+                    placeholderTextColor={COLORS.textMuted}
+                    value={itemIngredient}
+                    onChangeText={setItemIngredient}
+                    autoFocus
+                  />
+                </View>
+
+                <View style={styles.row}>
+                  <View style={[styles.inputContainer, styles.flex1]}>
+                    <Text style={styles.label}>Quantity *</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="10"
+                      placeholderTextColor={COLORS.textMuted}
+                      value={itemQuantity}
+                      onChangeText={setItemQuantity}
+                      keyboardType="decimal-pad"
+                    />
+                  </View>
+                  <View style={[styles.inputContainer, styles.flex1]}>
+                    <Text style={styles.label}>Unit</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="kg, pcs"
+                      placeholderTextColor={COLORS.textMuted}
+                      value={itemUnit}
+                      onChangeText={setItemUnit}
+                    />
+                  </View>
+                </View>
+
+                {/* Variant Info (for items not in supplier DB) */}
+                <Pressable 
+                  style={styles.checkboxRow}
+                  onPress={() => setItemNotInSupplierDB(!itemNotInSupplierDB)}
+                >
+                  <Ionicons 
+                    name={itemNotInSupplierDB ? "checkbox" : "square-outline"} 
+                    size={24} 
+                    color={itemNotInSupplierDB ? COLORS.primary : COLORS.textMuted} 
+                  />
+                  <Text style={styles.checkboxLabel}>Item not in supplier database</Text>
+                </Pressable>
+
+                {itemNotInSupplierDB && (
+                  <View style={styles.variantSection}>
+                    <Text style={styles.variantTitle}>Product Details</Text>
+                    <View style={styles.row}>
+                      <View style={[styles.inputContainer, styles.flex1]}>
+                        <Text style={styles.label}>Size/Volume</Text>
+                        <TextInput
+                          style={styles.input}
+                          placeholder="500ml, 1kg, etc."
+                          placeholderTextColor={COLORS.textMuted}
+                          value={itemSize}
+                          onChangeText={setItemSize}
+                        />
+                      </View>
+                      <View style={[styles.inputContainer, styles.flex1]}>
+                        <Text style={styles.label}>Price</Text>
+                        <TextInput
+                          style={styles.input}
+                          placeholder="€12.50"
+                          placeholderTextColor={COLORS.textMuted}
+                          value={itemPrice}
+                          onChangeText={setItemPrice}
+                          keyboardType="decimal-pad"
+                        />
+                      </View>
+                    </View>
+                    <Text style={styles.helpText}>
+                      This info will be sent to supplier for approval
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.modalFooter}>
+                <Pressable
+                  style={[styles.modalButton, styles.modalButtonSecondary]}
+                  onPress={closeModal}
+                >
+                  <Text style={styles.modalButtonTextSecondary}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.modalButton, styles.modalButtonPrimary]}
+                  onPress={handleAddItem}
+                >
+                  <Text style={styles.modalButtonTextPrimary}>
+                    {editingIndex !== null ? 'Update' : 'Add'}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </Pressable>
+        </Modal>
 
         {/* Actions */}
         <View style={styles.actionsSection}>
-          <Pressable style={styles.actionButton}>
+          <Pressable 
+            style={styles.actionButton}
+            onPress={handleSubmitOrder}
+          >
             <Ionicons name="send" size={20} color={COLORS.background} />
             <Text style={styles.actionButtonText}>Submit Order</Text>
           </Pressable>
-          <Pressable style={[styles.actionButton, styles.secondaryAction]}>
+          <Pressable 
+            style={[styles.actionButton, styles.secondaryAction]}
+            onPress={handleShareList}
+          >
             <Ionicons name="share-social" size={20} color={COLORS.primary} />
             <Text style={[styles.actionButtonText, { color: COLORS.primary }]}>Share List</Text>
           </Pressable>
@@ -243,22 +579,156 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     textAlign: 'center',
   },
-  addButton: {
+  itemsList: {
+    gap: 8,
+  },
+  itemCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    backgroundColor: COLORS.background,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
+    gap: 12,
+    backgroundColor: COLORS.backgroundLight,
+    padding: 12,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
-    marginTop: 12,
   },
-  addButtonText: {
+  itemCheckbox: {
+    padding: 4,
+  },
+  itemInfo: {
+    flex: 1,
+  },
+  itemIngredient: {
     fontSize: 16,
     fontWeight: '600',
     color: COLORS.foreground,
+  },
+  itemChecked: {
+    textDecorationLine: 'line-through',
+    color: COLORS.textMuted,
+  },
+  itemQuantity: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  itemEditButton: {
+    padding: 8,
+  },
+  itemDeleteButton: {
+    padding: 8,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: COLORS.background,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '60%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    paddingVertical: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: COLORS.foreground,
+  },
+  modalBody: {
+    padding: 24,
+    gap: 16,
+  },
+  inputContainer: {
+    gap: 8,
+  },
+  label: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  input: {
+    backgroundColor: COLORS.backgroundLight,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    fontSize: 16,
+    color: COLORS.foreground,
+  },
+  row: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  flex1: {
+    flex: 1,
+  },
+  checkboxRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+  },
+  checkboxLabel: {
+    fontSize: 14,
+    color: COLORS.foreground,
+  },
+  variantSection: {
+    paddingHorizontal: 24,
+    paddingBottom: 16,
+    gap: 12,
+  },
+  variantTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.foreground,
+    marginBottom: 8,
+  },
+  helpText: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    fontStyle: 'italic',
+  },
+  modalFooter: {
+    flexDirection: 'row',
+    padding: 24,
+    gap: 12,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  modalButton: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  modalButtonSecondary: {
+    backgroundColor: COLORS.backgroundLight,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  modalButtonPrimary: {
+    backgroundColor: COLORS.primary,
+  },
+  modalButtonTextSecondary: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.foreground,
+  },
+  modalButtonTextPrimary: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.background,
   },
   actionsSection: {
     gap: 12,

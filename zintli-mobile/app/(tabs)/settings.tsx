@@ -164,6 +164,35 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
 
+        {/* Tax Management */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Tax Management</Text>
+          
+          <Pressable style={styles.settingItem} onPress={() => router.push('/region-tax-management')}>
+            <View style={styles.settingLeft}>
+              <Ionicons name="calculator" size={24} color={COLORS.primary} />
+              <Text style={styles.settingText}>Region Tax Settings</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} />
+          </Pressable>
+
+          <View style={styles.infoCard}>
+            <Ionicons name="information-circle" size={18} color={COLORS.primary} />
+            <View style={styles.infoContent}>
+              <Text style={styles.infoTitle}>How Tax Rates Work</Text>
+              <Text style={styles.infoText}>
+                Configure tax rates by country and region. Sites automatically inherit rates from their location.
+              </Text>
+              <Text style={styles.infoText} style={{ marginTop: 8, fontWeight: '600' }}>
+                • National Tax: One set of rates for entire country
+              </Text>
+              <Text style={styles.infoText}>
+                • Regional Tax: Different rates per state/province (US, Canada)
+              </Text>
+            </View>
+          </View>
+        </View>
+
         {/* About */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>About</Text>
@@ -198,27 +227,29 @@ export default function SettingsScreen() {
                 style: 'destructive', 
                 onPress: async () => {
                   try {
-                    // Clear tokens from AsyncStorage
+                    console.log('🚪 Starting logout...');
+                    
+                    // Import AsyncStorage
                     const AsyncStorage = await import('@react-native-async-storage/async-storage');
-                    await AsyncStorage.default.multiRemove([
-                      'access_token',
-                      'refresh_token',
-                      'user',
-                      'token_expires',
-                      'dark_mode',
-                      'offline_mode'
-                    ]);
-                    console.log('✅ Logged out - tokens cleared');
+                    
+                    // Clear ALL AsyncStorage data
+                    console.log('📦 Clearing all storage...');
+                    await AsyncStorage.default.clear();
                     
                     // Clear API token
                     const apiService = await import('../../src/services/api');
-                    apiService.default.setToken('');
+                    apiService.default.clearToken();
                     
-                    // Navigate to welcome/login
+                    console.log('✅ All data cleared');
+                    console.log('🔄 Navigating to welcome screen...');
+                    
+                    // Navigate to root (welcome screen)
                     router.replace('/');
+                    
+                    console.log('✅ Logout complete');
                   } catch (error) {
-                    console.error('Logout error:', error);
-                    Alert.alert('Error', 'Failed to logout properly');
+                    console.error('❌ Logout error:', error);
+                    Alert.alert('Error', 'Failed to logout. Please restart the app.');
                   }
                 }
               }
@@ -292,6 +323,31 @@ const styles = StyleSheet.create({
   settingValue: {
     fontSize: 14,
     color: COLORS.textSecondary,
+  },
+  infoCard: {
+    flexDirection: 'row',
+    gap: 12,
+    backgroundColor: COLORS.primary + '10',
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.primary + '30',
+    marginTop: 8,
+  },
+  infoContent: {
+    flex: 1,
+  },
+  infoTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.foreground,
+    marginBottom: 8,
+  },
+  infoText: {
+    fontSize: 13,
+    color: COLORS.foreground,
+    lineHeight: 19,
+    marginBottom: 4,
   },
   logoutButton: {
     flexDirection: 'row',

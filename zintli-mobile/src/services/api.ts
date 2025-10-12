@@ -62,10 +62,17 @@ class ApiService {
       cache = false,
     } = options;
 
+    // Log API request
+    console.log(`🌐 API Request: ${method} ${url}`);
+    if (body) {
+      console.log(`📦 Request body:`, body);
+    }
+
     // Check cache for GET requests
     if (method === 'GET' && cache) {
       const cached = this.getFromCache(url);
       if (cached) {
+        console.log(`💾 Cache hit: ${url}`);
         return {
           data: cached,
           status: 200,
@@ -94,18 +101,26 @@ class ApiService {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), timeout);
 
+      const startTime = Date.now();
       const response = await fetch(url, {
         ...requestOptions,
         signal: controller.signal,
       });
 
       clearTimeout(timeoutId);
+      const duration = Date.now() - startTime;
 
       const responseData = await response.json().catch(() => ({}));
 
       if (!response.ok) {
+        console.error(`❌ API Error: ${method} ${url}`);
+        console.error(`❌ Status: ${response.status}`);
+        console.error(`❌ Response:`, responseData);
+        console.error(`❌ Duration: ${duration}ms`);
+        
         // Retry logic
         if (retries > 0 && response.status >= 500) {
+          console.log(`🔄 Retrying (${retries} attempts left)...`);
           await this.delay(API_CONFIG.RETRY_DELAY);
           return this.request<T>(url, { ...options, retries: retries - 1 });
         }
@@ -115,6 +130,14 @@ class ApiService {
           status: response.status,
           success: false,
         };
+      }
+
+      // Log success
+      console.log(`✅ API Success: ${method} ${url}`);
+      console.log(`✅ Status: ${response.status}`);
+      console.log(`✅ Duration: ${duration}ms`);
+      if (responseData) {
+        console.log(`✅ Response:`, typeof responseData === 'object' ? JSON.stringify(responseData).substring(0, 200) : responseData);
       }
 
       // Cache successful GET requests
@@ -128,8 +151,12 @@ class ApiService {
         success: true,
       };
     } catch (error: any) {
+      console.error(`❌ Network Error: ${method} ${url}`);
+      console.error(`❌ Error:`, error.message);
+      
       // Retry on network errors
       if (retries > 0) {
+        console.log(`🔄 Retrying (${retries} attempts left)...`);
         await this.delay(API_CONFIG.RETRY_DELAY);
         return this.request<T>(url, { ...options, retries: retries - 1 });
       }

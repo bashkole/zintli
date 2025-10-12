@@ -1,9 +1,11 @@
-import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
+import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert, Image } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
 import COLORS from '../src/constants/colors';
+import backendService from '../src/services/backend-api';
 
 export default function CreateSupplierScreen() {
   const router = useRouter();
@@ -11,8 +13,39 @@ export default function CreateSupplierScreen() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [country, setCountry] = useState('');
+  const [region, setRegion] = useState('');
   const [orderCutTime, setOrderCutTime] = useState('14:00');
   const [notes, setNotes] = useState('');
+  const [logoUri, setLogoUri] = useState<string | null>(null);
+
+const handlePickLogo = async () => {
+    try {
+      // Request permission
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      
+      if (status !== 'granted') {
+        Alert.alert('Permission Denied', 'We need camera roll permissions to upload a logo');
+        return;
+      }
+
+      // Launch image picker
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        setLogoUri(result.assets[0].uri);
+        console.log('✅ Logo selected:', result.assets[0].uri);
+      }
+    } catch (error) {
+      console.error('Error picking logo:', error);
+      Alert.alert('Error', 'Failed to pick image');
+    }
+  };
 
   const handleCreate = async () => {
     if (!supplierName.trim()) {
@@ -20,23 +53,27 @@ export default function CreateSupplierScreen() {
       return;
     }
 
-    const supplierData = {
-      name: supplierName,
-      email,
-      phone,
-      address,
-      order_cut_time: orderCutTime,
-      notes,
-      created_at: new Date().toISOString(),
-    };
+    try {
+      const supplierData = {
+        name: supplierName,
+        notes: `Email: ${email}, Phone: ${phone}, Address: ${address}, Country: ${country}, Region: ${region}, Order Cut Time: ${orderCutTime}`,
+        logo_uri: logoUri,
+      };
 
-    console.log('Creating supplier:', supplierData);
+      console.log('Creating supplier:', supplierData);
 
-    Alert.alert(
-      'Supplier Created!',
-      `"${supplierName}" has been added to your suppliers`,
-      [{ text: 'OK', onPress: () => router.back() }]
-    );
+      const result = await backendService.createSupplier(supplierData);
+      console.log('✅ Supplier created:', result);
+
+      Alert.alert(
+        'Supplier Created!',
+        `"${supplierName}" has been saved to the database`,
+        [{ text: 'OK', onPress: () => router.back() }]
+      );
+    } catch (error: any) {
+      console.error('❌ Failed to create supplier:', error);
+      Alert.alert('Error', error.message || 'Failed to create supplier');
+    }
   };
 
   return (
@@ -56,10 +93,24 @@ export default function CreateSupplierScreen() {
       <ScrollView style={styles.content}>
         <View style={styles.form}>
           <View style={styles.logoSection}>
-            <View style={styles.logoPlaceholder}>
-              <Ionicons name="camera" size={32} color={COLORS.textMuted} />
-              <Text style={styles.logoText}>Tap to add logo</Text>
-            </View>
+            <Pressable style={styles.logoPlaceholder} onPress={handlePickLogo}>
+              {logoUri ? (
+                <Image source={{ uri: logoUri }} style={styles.logoImage} />
+              ) : (
+                <>
+                  <Ionicons name="camera" size={32} color={COLORS.textMuted} />
+                  <Text style={styles.logoText}>Tap to add logo</Text>
+                </>
+              )}
+            </Pressable>
+            {logoUri && (
+              <Pressable 
+                style={styles.removeLogoButton}
+                onPress={() => setLogoUri(null)}
+              >
+                <Ionicons name="close-circle" size={24} color={COLORS.error} />
+              </Pressable>
+            )}
           </View>
 
           <View style={styles.inputContainer}>
@@ -102,13 +153,41 @@ export default function CreateSupplierScreen() {
             <Text style={styles.label}>Address</Text>
             <TextInput
               style={[styles.input, styles.textArea]}
-              placeholder="123 Main St, City, Country"
+              placeholder="123 Main St, City"
               placeholderTextColor={COLORS.textMuted}
               value={address}
               onChangeText={setAddress}
               multiline
               numberOfLines={3}
             />
+          </View>
+
+          <View style={styles.inputContainer}>
+            <Text style={styles.label}>Country *</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g., Netherlands, United States, Canada"
+              placeholderTextColor={COLORS.textMuted}
+              value={country}
+              onChangeText={setCountry}
+            />
+            <Text style={styles.helpText}>
+              Required for automatic tax rate assignment
+            </Text>
+          </View>
+
+          <View style={styles.inputContainer}>
+            <Text style={styles.label}>State/Province/Region</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g., California, Ontario, New York"
+              placeholderTextColor={COLORS.textMuted}
+              value={region}
+              onChangeText={setRegion}
+            />
+            <Text style={styles.helpText}>
+              Optional: For countries with state-specific tax rates (US, Canada)
+            </Text>
           </View>
 
           <View style={styles.inputContainer}>
@@ -194,6 +273,20 @@ const styles = StyleSheet.create({
   logoText: {
     fontSize: 12,
     color: COLORS.textMuted,
+  },
+  logoImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 60,
+  },
+  removeLogoButton: {
+    position: 'absolute',
+    top: 0,
+    right: '50%',
+    marginRight: -60,
+    backgroundColor: COLORS.background,
+    borderRadius: 15,
+    padding: 2,
   },
   inputContainer: {
     gap: 8,

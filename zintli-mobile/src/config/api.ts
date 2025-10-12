@@ -119,7 +119,8 @@ export const getDefaultHeaders = (token?: string) => {
   };
   
   if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+    // Django REST Framework uses Token authentication, not Bearer
+    headers['Authorization'] = `Token ${token}`;
   }
   
   return headers;

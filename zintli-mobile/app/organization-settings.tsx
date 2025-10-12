@@ -4,14 +4,18 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'expo-router';
 import COLORS from '../src/constants/colors';
-import backendService from '../src/services/backend';
+import backendService from '../src/services/backend-api';
 
 export default function OrganizationSettingsScreen() {
   const router = useRouter();
   const [organizations, setOrganizations] = useState<any[]>([]);
-  const [selectedOrgId, setSelectedOrgId] = useState<number | null>(null);
-  const [vatHigh, setVatHigh] = useState('21');
-  const [vatLow, setVatLow] = useState('9');
+  const [selectedOrg, setSelectedOrg] = useState<any | null>(null);
+  
+  // Form fields
+  const [orgName, setOrgName] = useState('');
+  const [orgType, setOrgType] = useState('Restaurant');
+  const [country, setCountry] = useState('');
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     loadOrganizations();
@@ -21,43 +25,59 @@ export default function OrganizationSettingsScreen() {
     const orgs = await backendService.getOrganizations();
     setOrganizations(orgs);
     if (orgs.length > 0) {
-      setSelectedOrgId(orgs[0].id!);
-      // Load VAT settings for this org
-      // TODO: Load from backend when connected
+      selectOrganization(orgs[0]);
     }
   };
 
+  const selectOrganization = (org: any) => {
+    setSelectedOrg(org);
+    setOrgName(org.name || '');
+    setOrgType(org.type || 'Restaurant');
+    setCountry(org.country || '');
+  };
+
   const handleSave = async () => {
-    if (!selectedOrgId) {
+    if (!selectedOrg) {
       Alert.alert('Error', 'Please select an organization');
       return;
     }
 
-    const vatHighNum = parseFloat(vatHigh);
-    const vatLowNum = parseFloat(vatLow);
-
-    if (isNaN(vatHighNum) || isNaN(vatLowNum)) {
-      Alert.alert('Validation Error', 'Please enter valid tax percentages');
+    if (!orgName.trim()) {
+      Alert.alert('Validation Error', 'Organization name is required');
       return;
     }
 
-    if (vatHighNum < 0 || vatHighNum > 100 || vatLowNum < 0 || vatLowNum > 100) {
-      Alert.alert('Validation Error', 'Tax percentages must be between 0 and 100');
+    if (!country.trim()) {
+      Alert.alert('Validation Error', 'Country is required');
       return;
     }
 
-    console.log('Saving organization settings:', {
-      organization_id: selectedOrgId,
-      vat_high: vatHighNum,
-      vat_low: vatLowNum,
-    });
+    setLoading(true);
 
-    Alert.alert(
-      'Settings Saved',
-      `VAT rates updated:\nHigh: ${vatHighNum}%\nLow: ${vatLowNum}%`,
-      [{ text: 'OK' }]
-    );
+    try {
+      const updatedOrg = {
+        ...selectedOrg,
+        name: orgName.trim(),
+        type: orgType,
+        country: country.trim(),
+      };
+
+      await backendService.updateOrganization(selectedOrg.id, updatedOrg);
+
+      Alert.alert(
+        'Settings Saved',
+        'Organization details updated successfully',
+        [{ text: 'OK', onPress: () => loadOrganizations() }]
+      );
+    } catch (error) {
+      console.error('Failed to update organization:', error);
+      Alert.alert('Error', 'Failed to save organization settings');
+    } finally {
+      setLoading(false);
+    }
   };
+
+  const orgTypes = ['Restaurant', 'Hotel', 'Catering', 'Multi-site'];
 
   return (
     <View style={styles.container}>
@@ -76,119 +96,128 @@ export default function OrganizationSettingsScreen() {
       <ScrollView style={styles.content}>
         <View style={styles.form}>
           {/* Organization Selector */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Organization</Text>
-            <View style={styles.orgSelector}>
-              {organizations.map((org) => (
-                <Pressable
-                  key={org.id}
-                  style={[
-                    styles.orgOption,
-                    selectedOrgId === org.id && styles.orgOptionActive
-                  ]}
-                  onPress={() => setSelectedOrgId(org.id!)}
-                >
-                  <Ionicons 
-                    name={selectedOrgId === org.id ? "radio-button-on" : "radio-button-off"} 
-                    size={20} 
-                    color={selectedOrgId === org.id ? COLORS.primary : COLORS.textMuted} 
-                  />
-                  <Text style={[
-                    styles.orgOptionText,
-                    selectedOrgId === org.id && styles.orgOptionTextActive
-                  ]}>
-                    {org.name}
-                  </Text>
-                </Pressable>
-              ))}
+          {organizations.length > 1 && (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Select Organization</Text>
+              <View style={styles.orgSelector}>
+                {organizations.map((org) => (
+                  <Pressable
+                    key={org.id}
+                    style={[
+                      styles.orgOption,
+                      selectedOrg?.id === org.id && styles.orgOptionActive
+                    ]}
+                    onPress={() => selectOrganization(org)}
+                  >
+                    <Ionicons 
+                      name={selectedOrg?.id === org.id ? "radio-button-on" : "radio-button-off"} 
+                      size={20} 
+                      color={selectedOrg?.id === org.id ? COLORS.primary : COLORS.textMuted} 
+                    />
+                    <Text style={[
+                      styles.orgOptionText,
+                      selectedOrg?.id === org.id && styles.orgOptionTextActive
+                    ]}>
+                      {org.name}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
             </View>
-          </View>
+          )}
 
-          {/* VAT Settings */}
+          {/* Organization Details */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>VAT / Tax Settings</Text>
+            <Text style={styles.sectionTitle}>Organization Details</Text>
             <Text style={styles.sectionSubtitle}>
-              Set default VAT rates for your organization
+              Edit your organization information
             </Text>
 
-            <View style={styles.vatCard}>
-              <View style={styles.vatHeader}>
-                <Ionicons name="calculator" size={24} color={COLORS.primary} />
-                <Text style={styles.vatCardTitle}>Standard VAT Rates</Text>
-              </View>
+            <View style={styles.inputContainer}>
+              <Text style={styles.label}>Organization Name *</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Enter organization name"
+                placeholderTextColor={COLORS.textMuted}
+                value={orgName}
+                onChangeText={setOrgName}
+              />
+            </View>
 
-              <View style={styles.inputContainer}>
-                <Text style={styles.label}>VAT High (Standard Rate) *</Text>
-                <View style={styles.percentageInput}>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="21"
-                    placeholderTextColor={COLORS.textMuted}
-                    value={vatHigh}
-                    onChangeText={setVatHigh}
-                    keyboardType="decimal-pad"
-                  />
-                  <Text style={styles.percentSymbol}>%</Text>
-                </View>
-                <Text style={styles.helpText}>
-                  Applied to most goods and services (default: 21%)
-                </Text>
+            <View style={styles.inputContainer}>
+              <Text style={styles.label}>Organization Type *</Text>
+              <View style={styles.typeSelector}>
+                {orgTypes.map((type) => (
+                  <Pressable
+                    key={type}
+                    style={[
+                      styles.typeOption,
+                      orgType === type && styles.typeOptionActive
+                    ]}
+                    onPress={() => setOrgType(type)}
+                  >
+                    <Text style={[
+                      styles.typeOptionText,
+                      orgType === type && styles.typeOptionTextActive
+                    ]}>
+                      {type}
+                    </Text>
+                  </Pressable>
+                ))}
               </View>
+            </View>
 
-              <View style={styles.inputContainer}>
-                <Text style={styles.label}>VAT Low (Reduced Rate) *</Text>
-                <View style={styles.percentageInput}>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="9"
-                    placeholderTextColor={COLORS.textMuted}
-                    value={vatLow}
-                    onChangeText={setVatLow}
-                    keyboardType="decimal-pad"
-                  />
-                  <Text style={styles.percentSymbol}>%</Text>
-                </View>
-                <Text style={styles.helpText}>
-                  Applied to basic necessities like food (default: 9%)
-                </Text>
-              </View>
-
-              <View style={styles.infoBox}>
-                <Ionicons name="information-circle" size={20} color={COLORS.accent} />
-                <Text style={styles.infoText}>
-                  These rates will be used when calculating ingredient costs and recipe pricing
-                </Text>
-              </View>
+            <View style={styles.inputContainer}>
+              <Text style={styles.label}>Country *</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="e.g., Netherlands, United States"
+                placeholderTextColor={COLORS.textMuted}
+                value={country}
+                onChangeText={setCountry}
+              />
+              <Text style={styles.helpText}>
+                This determines the default tax region for your sites
+              </Text>
             </View>
           </View>
 
-          {/* Example Calculations */}
+          {/* Sites Summary */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Example Calculations</Text>
-            
-            <View style={styles.exampleCard}>
-              <Text style={styles.exampleTitle}>Ingredient: €10.00 + VAT High</Text>
-              <Text style={styles.exampleCalc}>
-                €10.00 × {vatHigh}% = €{(10 * (parseFloat(vatHigh) || 0) / 100).toFixed(2)} VAT
-              </Text>
-              <Text style={styles.exampleTotal}>
-                Total: €{(10 + 10 * (parseFloat(vatHigh) || 0) / 100).toFixed(2)}
-              </Text>
+            <Text style={styles.sectionTitle}>Sites</Text>
+            <View style={styles.statsCard}>
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>{selectedOrg?.sites_count || 0}</Text>
+                <Text style={styles.statLabel}>Total Sites</Text>
+              </View>
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>{selectedOrg?.users_count || 0}</Text>
+                <Text style={styles.statLabel}>Total Users</Text>
+              </View>
+              <View style={styles.statItem}>
+                <Text style={styles.statValue}>{selectedOrg?.recipes_count || 0}</Text>
+                <Text style={styles.statLabel}>Total Recipes</Text>
+              </View>
             </View>
 
-            <View style={styles.exampleCard}>
-              <Text style={styles.exampleTitle}>Ingredient: €10.00 + VAT Low</Text>
-              <Text style={styles.exampleCalc}>
-                €10.00 × {vatLow}% = €{(10 * (parseFloat(vatLow) || 0) / 100).toFixed(2)} VAT
-              </Text>
-              <Text style={styles.exampleTotal}>
-                Total: €{(10 + 10 * (parseFloat(vatLow) || 0) / 100).toFixed(2)}
-              </Text>
-            </View>
+            <Pressable 
+              style={styles.manageSitesButton}
+              onPress={() => router.push('/(auth)/sites')}
+            >
+              <Ionicons name="location-outline" size={20} color={COLORS.primary} />
+              <Text style={styles.manageSitesText}>Manage Sites</Text>
+              <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} />
+            </Pressable>
           </View>
 
-          <Pressable style={styles.saveButton} onPress={handleSave}>
-            <Text style={styles.saveButtonText}>Save Settings</Text>
+          <Pressable 
+            style={[styles.saveButton, loading && styles.saveButtonDisabled]} 
+            onPress={handleSave}
+            disabled={loading}
+          >
+            <Text style={styles.saveButtonText}>
+              {loading ? 'Saving...' : 'Save Changes'}
+            </Text>
           </Pressable>
         </View>
       </ScrollView>
@@ -268,27 +297,6 @@ const styles = StyleSheet.create({
     color: COLORS.foreground,
     fontWeight: '600',
   },
-  vatCard: {
-    backgroundColor: COLORS.backgroundLight,
-    borderRadius: 12,
-    padding: 16,
-    gap: 16,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  vatHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  vatCardTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: COLORS.foreground,
-  },
   inputContainer: {
     gap: 6,
   },
@@ -297,14 +305,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textSecondary,
   },
-  percentageInput: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
   input: {
-    flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.backgroundLight,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 8,
@@ -313,53 +315,74 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: COLORS.foreground,
   },
-  percentSymbol: {
-    fontSize: 18,
-    fontWeight: '700',
+  typeSelector: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  typeOption: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.backgroundLight,
+  },
+  typeOptionActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primary + '15',
+  },
+  typeOptionText: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+  },
+  typeOptionTextActive: {
     color: COLORS.primary,
-    width: 30,
   },
   helpText: {
     fontSize: 12,
     color: COLORS.textMuted,
     fontStyle: 'italic',
   },
-  infoBox: {
+  statsCard: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    backgroundColor: COLORS.accent + '20',
-    padding: 12,
-    borderRadius: 8,
-  },
-  infoText: {
-    flex: 1,
-    fontSize: 13,
-    color: COLORS.foreground,
-    lineHeight: 18,
-  },
-  exampleCard: {
     backgroundColor: COLORS.backgroundLight,
-    padding: 12,
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 12,
+  },
+  statItem: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  statValue: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: COLORS.primary,
+    marginBottom: 4,
+  },
+  statLabel: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+  },
+  manageSitesButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: COLORS.backgroundLight,
+    padding: 14,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: COLORS.border,
-    gap: 6,
   },
-  exampleTitle: {
-    fontSize: 14,
+  manageSitesText: {
+    flex: 1,
+    fontSize: 15,
     fontWeight: '600',
     color: COLORS.foreground,
-  },
-  exampleCalc: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-  },
-  exampleTotal: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: COLORS.primary,
-    marginTop: 4,
   },
   saveButton: {
     backgroundColor: COLORS.primary,
@@ -367,6 +390,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     marginTop: 12,
+  },
+  saveButtonDisabled: {
+    opacity: 0.6,
   },
   saveButtonText: {
     color: COLORS.background,

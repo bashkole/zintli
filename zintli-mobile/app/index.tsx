@@ -18,6 +18,8 @@ export default function IndexScreen() {
       const token = await AsyncStorage.default.getItem('access_token');
       const expires = await AsyncStorage.default.getItem('token_expires');
       
+      console.log('🔐 Checking for existing token...');
+      
       if (token && expires) {
         // Check if token is expired
         const expiryDate = new Date(expires);
@@ -25,17 +27,24 @@ export default function IndexScreen() {
         
         if (expiryDate > now) {
           console.log('✅ Found valid token, auto-login');
+          console.log('🔑 Token:', token.substring(0, 20) + '...');
+          
+          // CRITICAL: Set token in API service BEFORE navigating
           const apiService = await import('../src/services/api');
           apiService.default.setToken(token);
+          console.log('✅ Token set in API service');
+          
           router.replace('/(tabs)');
           return;
         } else {
           console.log('⚠️ Token expired, clearing');
           await AsyncStorage.default.multiRemove(['access_token', 'refresh_token', 'user', 'token_expires']);
         }
+      } else {
+        console.log('ℹ️ No existing token found');
       }
     } catch (error) {
-      console.log('No existing token found');
+      console.log('❌ Error checking token:', error);
     }
     setChecking(false);
   };

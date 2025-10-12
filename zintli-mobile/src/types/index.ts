@@ -493,14 +493,13 @@ export interface ShoppingListState {
 }
 
 // Report Types
-export type CostViewMode = 'gross' | 'net'; // Gross = AP (As Purchased), Net = EP (Edible Portion)
+export type CostViewMode = 'gross' | 'net'; // Gross = Without Tax, Net = With Tax
 
 export interface CostBreakdown {
-  grossCost: number;  // AP Cost - As purchased from supplier
-  netCost: number;    // EP Cost - After yield losses (trim/cook)
-  yieldLoss: number;  // Total loss percentage
-  trimLoss: number;   // Trim/preparation loss %
-  cookLoss: number;   // Cooking loss %
+  grossCost: number;  // Cost without tax
+  netCost: number;    // Cost with tax included
+  taxAmount: number;  // Total tax amount
+  taxRate: number;    // Average tax rate percentage
 }
 
 export interface CostSummaryReport {

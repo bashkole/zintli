@@ -5,7 +5,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import COLORS from '../../src/constants/colors';
-import backendService from '../../src/services/backend';
+import backendService from '../../src/services/backend-api';
 
 export default function OrganizationsScreen() {
   const router = useRouter();
@@ -55,6 +55,11 @@ export default function OrganizationsScreen() {
       console.log('Creating organization:', { name: orgName, type: orgType });
       const result = await backendService.createOrganization(orgName, orgType);
       console.log('✅ Organization created successfully:', result);
+      
+      // Check if result is valid
+      if (!result) {
+        throw new Error('Organization creation returned null');
+      }
       
       Alert.alert(
         'Success',

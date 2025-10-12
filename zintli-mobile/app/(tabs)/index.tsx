@@ -1,36 +1,62 @@
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Modal } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import COLORS from '../../src/constants/colors';
 import { useRouter } from 'expo-router';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function HomeScreen() {
   const router = useRouter();
 
-  // Mock data - will come from backend
-  const organizationName = "Guekos House";
-  const userName = "Admin User";
-  const userRole = "Admin";
-  const activeShoppingLists = 3;
-  const monthlySpending = [
-    { month: 'Jan', amount: 12500 },
-    { month: 'Feb', amount: 13200 },
-    { month: 'Mar', amount: 11800 },
-    { month: 'Apr', amount: 14100 },
-  ];
+  // Load from API/storage - no hardcoded data
+  const [organizationName, setOrganizationName] = useState<string>('Loading...');
+  const [userName, setUserName] = useState<string>('');
+  const [userRole, setUserRole] = useState<string>('');
+  const [activeShoppingLists, setActiveShoppingLists] = useState<number>(0);
+  const [monthlySpending, setMonthlySpending] = useState<Array<{month: string; amount: number}>>([]);
 
   // Site selector
-  const [sites, setSites] = useState([
-    { id: 1, name: 'Main Kitchen', address: 'Downtown Location', active: true },
-    { id: 2, name: 'Branch Kitchen', address: 'Uptown Location', active: false },
-    { id: 3, name: 'Catering Unit', address: 'Event Center', active: false },
-  ]);
-  const [activeSite, setActiveSite] = useState(sites.find(s => s.active) || sites[0]);
+  const [sites, setSites] = useState<Array<{id: number; name: string; address: string; active: boolean}>>([]);
+  const [activeSite, setActiveSite] = useState<any>(null);
+
+  useEffect(() => {
+    loadDashboardData();
+  }, []);
+
+  const loadDashboardData = async () => {
+    try {
+      // Load user info from storage
+      const userStr = await AsyncStorage.getItem('user');
+      if (userStr) {
+        const user = JSON.parse(userStr);
+        setUserName(user.name || '');
+        setUserRole(user.role || '');
+      }
+
+      // Load organization from storage (set during login)
+      const orgStr = await AsyncStorage.getItem('organization');
+      if (orgStr) {
+        const org = JSON.parse(orgStr);
+        setOrganizationName(org.name || 'No Organization');
+      } else {
+        setOrganizationName('No Organization');
+      }
+
+      // TODO: Load real data from API
+      setActiveShoppingLists(0);
+      setMonthlySpending([]);
+      setSites([]);
+    } catch (error) {
+      console.error('Failed to load dashboard data:', error);
+    }
+  };
   const [showSiteSelector, setShowSiteSelector] = useState(false);
 
   const handleSiteChange = (site: typeof activeSite) => {
+    if (!site) return;
+    
     setActiveSite(site);
     setSites(sites.map(s => ({ ...s, active: s.id === site.id })));
     setShowSiteSelector(false);
@@ -40,12 +66,17 @@ export default function HomeScreen() {
 
   // Calculate trend
   const calculateTrend = () => {
-    if (monthlySpending.length < 2) return null;
+    if (!monthlySpending || monthlySpending.length < 2) return null;
     
-    const current = monthlySpending[monthlySpending.length - 1].amount;
-    const previous = monthlySpending[monthlySpending.length - 2].amount;
-    const change = current - previous;
-    const percentChange = (change / previous) * 100;
+    const current = monthlySpending[monthlySpending.length - 1];
+    const previous = monthlySpending[monthlySpending.length - 2];
+    
+    if (!current || !previous || typeof current.amount === 'undefined' || typeof previous.amount === 'undefined') {
+      return null;
+    }
+    
+    const change = current.amount - previous.amount;
+    const percentChange = previous.amount !== 0 ? (change / previous.amount) * 100 : 0;
     
     return {
       amount: change,
@@ -55,7 +86,9 @@ export default function HomeScreen() {
   };
 
   const trend = calculateTrend();
-  const average = monthlySpending.reduce((sum, m) => sum + m.amount, 0) / monthlySpending.length;
+  const average = (monthlySpending && monthlySpending.length > 0)
+    ? monthlySpending.reduce((sum, m) => sum + (m?.amount || 0), 0) / monthlySpending.length 
+    : 0;
 
   return (
     <View style={styles.container}>
@@ -103,8 +136,8 @@ export default function HomeScreen() {
             <Ionicons name="location" size={24} color={COLORS.accent} />
             <View style={styles.infoContent}>
               <Text style={styles.infoLabel}>Active Site</Text>
-              <Text style={styles.infoValue}>{activeSite.name}</Text>
-              <Text style={styles.siteAddress}>{activeSite.address}</Text>
+              <Text style={styles.infoValue}>{activeSite?.name || 'No Site Selected'}</Text>
+              <Text style={styles.siteAddress}>{activeSite?.address || 'Configure sites in settings'}</Text>
             </View>
             <Ionicons name="chevron-down" size={20} color={COLORS.textMuted} />
           </View>
@@ -189,37 +222,50 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          <View style={styles.chartContainer}>
-            {monthlySpending.map((item, index) => {
-              const maxAmount = Math.max(...monthlySpending.map(m => m.amount));
-              const heightPercent = (item.amount / maxAmount) * 100;
-              
-              return (
-                <View key={index} style={styles.chartBar}>
-                  <View style={styles.barContainer}>
-                    <View style={[styles.bar, { height: `${heightPercent}%` }]} />
-                  </View>
-                  <Text style={styles.barLabel}>{item.month}</Text>
-                  <Text style={styles.barValue}>${(item.amount / 1000).toFixed(1)}k</Text>
-                </View>
-              );
-            })}
-          </View>
+          {monthlySpending && monthlySpending.length > 0 ? (
+            <>
+              <View style={styles.chartContainer}>
+                {monthlySpending.map((item, index) => {
+                  if (!item || typeof item.amount === 'undefined') return null;
+                  
+                  const amounts = monthlySpending.map(m => m?.amount || 0).filter(a => a > 0);
+                  const maxAmount = amounts.length > 0 ? Math.max(...amounts) : 1;
+                  const heightPercent = maxAmount > 0 ? (item.amount / maxAmount) * 100 : 0;
+                  
+                  return (
+                    <View key={index} style={styles.chartBar}>
+                      <View style={styles.barContainer}>
+                        <View style={[styles.bar, { height: `${heightPercent}%` }]} />
+                      </View>
+                      <Text style={styles.barLabel}>{item.month}</Text>
+                      <Text style={styles.barValue}>${(item.amount / 1000).toFixed(1)}k</Text>
+                    </View>
+                  );
+                })}
+              </View>
 
-          <View style={styles.chartSummary}>
-            <View style={styles.summaryItem}>
-              <Text style={styles.summaryLabel}>Average</Text>
-              <Text style={styles.summaryValue}>
-                ${(average / 1000).toFixed(1)}k
-              </Text>
+              <View style={styles.chartSummary}>
+                <View style={styles.summaryItem}>
+                  <Text style={styles.summaryLabel}>Average</Text>
+                  <Text style={styles.summaryValue}>
+                    ${(average / 1000).toFixed(1)}k
+                  </Text>
+                </View>
+                <View style={styles.summaryItem}>
+                  <Text style={styles.summaryLabel}>This Month</Text>
+                  <Text style={styles.summaryValue}>
+                    ${((monthlySpending[monthlySpending.length - 1]?.amount || 0) / 1000).toFixed(1)}k
+                  </Text>
+                </View>
+              </View>
+            </>
+          ) : (
+            <View style={styles.emptyChart}>
+              <Ionicons name="bar-chart-outline" size={48} color={COLORS.textMuted} />
+              <Text style={styles.emptyText}>No spending data yet</Text>
+              <Text style={styles.emptySubtext}>Data will appear once you start tracking expenses</Text>
             </View>
-            <View style={styles.summaryItem}>
-              <Text style={styles.summaryLabel}>This Month</Text>
-              <Text style={styles.summaryValue}>
-                ${(monthlySpending[monthlySpending.length - 1].amount / 1000).toFixed(1)}k
-              </Text>
-            </View>
-          </View>
+          )}
 
           {/* Insight Message */}
           {trend && (
@@ -439,6 +485,19 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: COLORS.textSecondary,
     marginTop: 2,
+  },
+  siteCard: {
+    backgroundColor: COLORS.backgroundLight,
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 16,
+  },
+  siteAddress: {
+    fontSize: 13,
+    color: COLORS.textMuted,
+    marginTop: 4,
   },
   card: {
     backgroundColor: COLORS.backgroundLight,
@@ -705,6 +764,22 @@ const styles = StyleSheet.create({
   },
   summaryItem: {
     alignItems: 'center',
+  },
+  emptyChart: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 40,
+    gap: 8,
+  },
+  emptyText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  emptySubtext: {
+    fontSize: 13,
+    color: COLORS.textMuted,
+    textAlign: 'center',
   },
   summaryLabel: {
     fontSize: 12,

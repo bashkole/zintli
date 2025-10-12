@@ -37,7 +37,7 @@ export function CostViewToggle({ value, onChange, style }: CostViewToggleProps) 
             styles.optionSubtext,
             value === 'gross' && styles.optionSubtextActive,
           ]}>
-            AP Cost
+            No Tax
           </Text>
         </View>
       </Pressable>
@@ -67,7 +67,7 @@ export function CostViewToggle({ value, onChange, style }: CostViewToggleProps) 
             styles.optionSubtext,
             value === 'net' && styles.optionSubtextActive,
           ]}>
-            EP Cost
+            With Tax
           </Text>
         </View>
       </Pressable>

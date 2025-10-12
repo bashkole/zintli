@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
-import backendService from '../src/services/backend';
+import backendService from '../src/services/backend-api';
 import { confirmDelete } from '../src/utils/confirmDelete';
 
 export default function EditUserScreen() {

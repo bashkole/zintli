@@ -4,7 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'expo-router';
 import COLORS from '../src/constants/colors';
-import backendService from '../src/services/backend';
+import backendService from '../src/services/backend-api';
+import { CountryRegionPicker } from '../src/components/CountryRegionPicker';
 
 export default function CreateSiteScreen() {
   const router = useRouter();
@@ -12,25 +13,25 @@ export default function CreateSiteScreen() {
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
   const [postalCode, setPostalCode] = useState('');
-  const [country, setCountry] = useState('');
+  const [countryCode, setCountryCode] = useState('');
+  const [regionCode, setRegionCode] = useState<string | undefined>(undefined);
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [timezone, setTimezone] = useState('');
+  const [currency, setCurrency] = useState('USD');
   const [organizations, setOrganizations] = useState<any[]>([]);
   const [selectedOrgId, setSelectedOrgId] = useState<number | null>(null);
-  
-  // Tax/VAT settings
-  const [taxRegion, setTaxRegion] = useState('');
-  const [vatRate, setVatRate] = useState<'standard' | 'reduced' | 'zero' | 'none'>('standard');
-  
-  const vatOptions = [
-    { value: 'standard', label: 'Standard VAT', description: 'Regular tax rate for most goods' },
-    { value: 'reduced', label: 'Reduced VAT', description: 'Lower rate for specific items' },
-    { value: 'zero', label: 'Zero VAT', description: 'Zero-rated but VAT registered' },
-    { value: 'none', label: 'No VAT', description: 'VAT exempt or not registered' },
-  ];
+  const [taxRates, setTaxRates] = useState<any[]>([]);
 
   useEffect(() => {
     loadOrganizations();
   }, []);
+
+  useEffect(() => {
+    if (countryCode) {
+      loadTaxRatesForRegion();
+    }
+  }, [countryCode, regionCode]);
 
   const loadOrganizations = async () => {
     const orgs = await backendService.getOrganizations();
@@ -40,9 +41,31 @@ export default function CreateSiteScreen() {
     }
   };
 
+  const loadTaxRatesForRegion = async () => {
+    try {
+      const allRates = await backendService.getTaxRates();
+      const regionRates = allRates.filter((rate: any) => {
+        const region = rate.taxRegion;
+        if (regionCode) {
+          return region.countryCode === countryCode && region.stateCode === regionCode;
+        }
+        return region.countryCode === countryCode && !region.state;
+      });
+      setTaxRates(regionRates);
+      console.log('📊 Loaded tax rates for region:', regionRates.length);
+    } catch (error) {
+      console.error('Failed to load tax rates:', error);
+    }
+  };
+
   const handleCreate = async () => {
     if (!siteName.trim() || !selectedOrgId) {
       Alert.alert('Validation Error', 'Site name and organization are required');
+      return;
+    }
+
+    if (!countryCode) {
+      Alert.alert('Validation Error', 'Country is required to assign tax rates');
       return;
     }
     
@@ -52,13 +75,16 @@ export default function CreateSiteScreen() {
       address,
       city,
       postal_code: postalCode,
-      country,
+      country_code: countryCode,
+      region_code: regionCode,
       phone,
-      tax_region: taxRegion || country,
-      vat_rate: vatRate,
+      email,
+      timezone,
+      currency,
     };
     
     console.log('Creating site:', siteData);
+    console.log('Tax rates will be automatically assigned from region:', { countryCode, regionCode });
     
     Alert.alert(
       'Site Created!',
@@ -172,15 +198,44 @@ export default function CreateSiteScreen() {
                 </View>
               </View>
 
-              <View style={styles.inputContainer}>
-                <Text style={styles.label}>Country</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="USA"
-                  placeholderTextColor={COLORS.textMuted}
-                  value={country}
-                  onChangeText={setCountry}
+              {/* Location & Tax Region */}
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Location & Tax Region</Text>
+                <Text style={styles.sectionSubtitle}>
+                  Select country and region to automatically assign tax rates
+                </Text>
+
+                <CountryRegionPicker
+                  label="Country/Region"
+                  selectedCountry={countryCode}
+                  selectedRegion={regionCode}
+                  onCountryChange={setCountryCode}
+                  onRegionChange={setRegionCode}
+                  required={true}
                 />
+
+                {taxRates.length > 0 && (
+                  <View style={styles.taxPreviewCard}>
+                    <View style={styles.taxPreviewHeader}>
+                      <Ionicons name="calculator-outline" size={20} color={COLORS.primary} />
+                      <Text style={styles.taxPreviewTitle}>
+                        Tax Rates for This Location
+                      </Text>
+                    </View>
+                    {taxRates.map((rate: any, index: number) => (
+                      <View key={index} style={styles.taxPreviewRow}>
+                        <Text style={styles.taxPreviewLabel}>{rate.rateName}</Text>
+                        <Text style={styles.taxPreviewValue}>{rate.ratePercentage.toFixed(2)}%</Text>
+                      </View>
+                    ))}
+                    <View style={styles.taxPreviewNote}>
+                      <Ionicons name="information-circle" size={14} color={COLORS.accent} />
+                      <Text style={styles.taxPreviewNoteText}>
+                        These rates are automatically assigned from the selected region
+                      </Text>
+                    </View>
+                  </View>
+                )}
               </View>
 
               <View style={styles.inputContainer}>
@@ -192,6 +247,19 @@ export default function CreateSiteScreen() {
                   value={phone}
                   onChangeText={setPhone}
                   keyboardType="phone-pad"
+                />
+              </View>
+
+              <View style={styles.inputContainer}>
+                <Text style={styles.label}>Email</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="site@restaurant.com"
+                  placeholderTextColor={COLORS.textMuted}
+                  value={email}
+                  onChangeText={setEmail}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
                 />
               </View>
 
@@ -288,6 +356,70 @@ const styles = StyleSheet.create({
   orgOptionTextActive: {
     color: COLORS.foreground,
     fontWeight: '600',
+  },
+  section: {
+    gap: 12,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.foreground,
+  },
+  sectionSubtitle: {
+    fontSize: 13,
+    color: COLORS.textMuted,
+    marginTop: -8,
+  },
+  taxPreviewCard: {
+    backgroundColor: COLORS.backgroundLight,
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 12,
+  },
+  taxPreviewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  taxPreviewTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.foreground,
+  },
+  taxPreviewRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  taxPreviewLabel: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+  },
+  taxPreviewValue: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  taxPreviewNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.accent + '15',
+    padding: 10,
+    borderRadius: 8,
+    marginTop: 4,
+  },
+  taxPreviewNoteText: {
+    flex: 1,
+    fontSize: 11,
+    color: COLORS.foreground,
+    lineHeight: 16,
   },
   warningCard: {
     backgroundColor: COLORS.accent + '20',

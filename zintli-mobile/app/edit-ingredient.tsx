@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
-import backendService from '../src/services/backend';
+import backendService from '../src/services/backend-api';
 import { confirmDelete } from '../src/utils/confirmDelete';
 
 export default function EditIngredientScreen() {
@@ -15,6 +15,7 @@ export default function EditIngredientScreen() {
   const [ingredientName, setIngredientName] = useState('');
   const [category, setCategory] = useState('');
   const [preferredUnit, setPreferredUnit] = useState('');
+  const [baseQuantity, setBaseQuantity] = useState('1');
   const [equivalentQuantity, setEquivalentQuantity] = useState('');
   const [equivalentUnit, setEquivalentUnit] = useState('');
   const [packSize, setPackSize] = useState('');
@@ -25,13 +26,15 @@ export default function EditIngredientScreen() {
   const [carbs, setCarbs] = useState('');
   const [fat, setFat] = useState('');
   
-  // Preferred supplier
-  const [suppliers, setSuppliers] = useState<any[]>([
-    { id: 1, name: 'Fresh Foods Co.' },
-    { id: 2, name: 'Voormar Wholesale' },
-    { id: 3, name: 'Bakery Supply' },
-  ]);
+  // Preferred supplier - load from API
+  const [suppliers, setSuppliers] = useState<any[]>([]);
   const [preferredSupplierId, setPreferredSupplierId] = useState<number | null>(null);
+
+  useEffect(() => {
+    // TODO: Load suppliers from API
+    console.log('📦 Loading suppliers...');
+    setSuppliers([]);
+  }, []);
   
   // Barcode variants
   const [variants, setVariants] = useState<Array<{barcode: string; size: string; price: string}>>([]);
@@ -221,8 +224,19 @@ export default function EditIngredientScreen() {
 
         <View style={styles.conversionSection}>
           <Text style={styles.sectionTitle}>Unit Conversion</Text>
+          <Text style={styles.helpText}>
+            Example: 25 grams = 1 cup OR 1 egg = 50 grams
+          </Text>
           <View style={styles.conversionRow}>
-            <Text style={styles.conversionLabel}>1 {preferredUnit || '...'} =</Text>
+            <TextInput
+              style={[styles.input, styles.conversionInputSmall]}
+              placeholder="1"
+              placeholderTextColor={COLORS.textMuted}
+              value={baseQuantity}
+              onChangeText={setBaseQuantity}
+              keyboardType="decimal-pad"
+            />
+            <Text style={styles.conversionLabel}>{preferredUnit || '...'} =</Text>
             <TextInput
               style={[styles.input, styles.conversionInput]}
               placeholder="50"
@@ -601,6 +615,10 @@ const styles = StyleSheet.create({
   },
   conversionInput: {
     flex: 1,
+  },
+  conversionInputSmall: {
+    width: 60,
+    textAlign: 'center',
   },
   nutritionSection: {
     backgroundColor: COLORS.backgroundLight,

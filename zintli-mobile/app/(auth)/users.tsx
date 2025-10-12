@@ -5,7 +5,7 @@ import { useState, useEffect } from 'react';
 import React from 'react';
 import { useRouter, useFocusEffect } from 'expo-router';
 import COLORS from '../../src/constants/colors';
-import backendService from '../../src/services/backend';
+import backendService from '../../src/services/backend-api';
 import { SkeletonCard } from '../../src/components/SkeletonCard';
 
 export default function UsersScreen() {
