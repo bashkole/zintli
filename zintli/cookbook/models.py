@@ -797,6 +797,25 @@ class Food(ExportModelOperationsMixin('food'), TreeModel, PermissionModelMixin):
     preferred_shopping_unit = models.ForeignKey(Unit, on_delete=models.SET_NULL, null=True, blank=True, default=None, related_name='preferred_shopping_unit')
     fdc_id = models.IntegerField(null=True, default=None, blank=True)
 
+    # Task 1.3: Barcode and supplier fields for mobile app
+    barcode = models.CharField(max_length=50, null=True, blank=True, db_index=True)
+    upc = models.CharField(max_length=50, null=True, blank=True, db_index=True)
+    tax_type = models.CharField(
+        max_length=20,
+        choices=[
+            ('high', 'High Tax Rate'),
+            ('low', 'Low Tax Rate'),
+            ('none', 'No Tax / Exempt'),
+        ],
+        default='low',
+        blank=True
+    )
+    # Supplier and cost fields
+    pack_size = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, help_text='Size of supplier pack (e.g., 2.5 for 2.5kg bag)')
+    pack_unit = models.ForeignKey(Unit, on_delete=models.SET_NULL, null=True, blank=True, related_name='pack_unit_foods', help_text='Unit for pack size')
+    cost_per_pack = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, help_text='Cost per pack from supplier')
+    unit_cost = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True, help_text='Cost per preferred unit (auto-calculated)')
+
     open_data_slug = models.CharField(max_length=128, null=True, blank=True, default=None)
     space = models.ForeignKey(Space, on_delete=models.CASCADE)
     objects = ScopedManager(space='space', _manager_class=TreeManager)

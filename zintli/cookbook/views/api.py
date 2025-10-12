@@ -1267,6 +1267,64 @@ class FoodViewSet(LoggingMixin, TreeMixin, DeleteRelationMixing):
 
         return Response(serializer.errors, 400)
 
+    @decorators.action(detail=False, methods=['GET'])
+    def search(self, request):
+        """
+        GET /api/food/search/?q={query}
+        Search ingredients by name, barcode, or UPC - Task 1.3
+        """
+        query = request.query_params.get('q', '').strip()
+        
+        if not query:
+            return Response([])
+        
+        # Search by name, barcode, or UPC
+        foods = Food.objects.filter(space=request.space).filter(
+            Q(name__icontains=query) |
+            Q(barcode__iexact=query) |
+            Q(upc__iexact=query)
+        ).select_related('preferred_unit', 'preferred_shopping_unit', 'pack_unit')[:20]  # Limit to 20 results
+        
+        serializer = self.get_serializer(foods, many=True)
+        return Response(serializer.data)
+    
+    @decorators.action(detail=False, methods=['POST'])
+    def scan(self, request):
+        """
+        POST /api/food/scan/
+        Look up ingredient by barcode or UPC - Task 1.3
+        
+        Body: {"barcode": "1234567890123"} OR {"upc": "123456789012"}
+        """
+        barcode = request.data.get('barcode')
+        upc = request.data.get('upc')
+        
+        if not barcode and not upc:
+            return Response(
+                {'error': 'barcode or upc required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        try:
+            if barcode:
+                food = Food.objects.get(space=request.space, barcode=barcode)
+            else:
+                food = Food.objects.get(space=request.space, upc=upc)
+            
+            serializer = self.get_serializer(food)
+            return Response(serializer.data)
+        
+        except Food.DoesNotExist:
+            return Response(
+                {
+                    'error': 'Product not found',
+                    'barcode': barcode,
+                    'upc': upc,
+                    'suggestion': 'Create new ingredient with this barcode'
+                },
+                status=status.HTTP_404_NOT_FOUND
+            )
+
 
 @extend_schema_view(list=extend_schema(parameters=[
     OpenApiParameter(name='order_field', description='Field to order recipe books on', type=str,
