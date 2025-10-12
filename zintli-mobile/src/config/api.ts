@@ -43,10 +43,10 @@ export const API_ENDPOINTS = {
   DJANGO: {
     BASE: API_CONFIG.DJANGO_BASE_URL,
     AUTH: {
-      LOGIN: '/api-token-auth/',
-      LOGOUT: '/api-auth/logout/',
-      REFRESH: '/api-token-auth/refresh/',
-      ME: '/api/user/me/',
+      LOGIN: '/api/auth/login/',  // Updated to use Phase 1 mobile auth endpoint
+      LOGOUT: '/api/auth/logout/',
+      REFRESH: '/api/auth/refresh/',
+      PROFILE: '/api/auth/profile/',
     },
     RECIPES: {
       LIST: '/api/recipe/',

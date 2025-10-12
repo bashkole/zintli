@@ -23,14 +23,14 @@ export default function LoginScreen() {
       // Import API service
       const { default: apiService } = await import('../../src/services/api');
       
-      // Call Django token endpoint
-      // Django accepts "username" field but it can be username OR email
+      // Call Django mobile auth endpoint (Phase 1 - Task 1.1)
+      // Accepts either 'email' or 'username' field
       const response = await apiService.djangoRequest(
-        '/api-token-auth/',
+        '/api/auth/login/',
         {
           method: 'POST',
           body: {
-            username: email.trim(),  // Can be username OR email
+            email: email.trim(),  // Use email field (or username)
             password: password,
           }
         }
