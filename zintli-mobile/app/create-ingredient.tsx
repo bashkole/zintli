@@ -1,7 +1,7 @@
 import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'expo-router';
 import COLORS from '../src/constants/colors';
 
@@ -23,10 +23,21 @@ export default function CreateIngredientScreen() {
   const [preferredSupplierId, setPreferredSupplierId] = useState<number | null>(null);
 
   useEffect(() => {
-    // TODO: Load suppliers from API
-    console.log('📦 Loading suppliers...');
-    setSuppliers([]);
+    loadSuppliers();
   }, []);
+
+  const loadSuppliers = async () => {
+    try {
+      console.log('📦 Loading suppliers from database...');
+      const backendService = await import('../src/services/backend-api');
+      const allSuppliers = await backendService.default.getSuppliers();
+      console.log('✅ Loaded suppliers:', allSuppliers.length);
+      setSuppliers(allSuppliers);
+    } catch (error) {
+      console.error('❌ Failed to load suppliers:', error);
+      setSuppliers([]);
+    }
+  };
   
   // Supplier pack info
   const [packSize, setPackSize] = useState('');

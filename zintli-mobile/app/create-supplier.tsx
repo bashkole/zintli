@@ -6,6 +6,7 @@ import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import COLORS from '../src/constants/colors';
 import backendService from '../src/services/backend-api';
+import { CountryRegionPicker } from '../src/components/CountryRegionPicker';
 
 export default function CreateSupplierScreen() {
   const router = useRouter();
@@ -13,8 +14,8 @@ export default function CreateSupplierScreen() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
-  const [country, setCountry] = useState('');
-  const [region, setRegion] = useState('');
+  const [countryCode, setCountryCode] = useState('');
+  const [regionCode, setRegionCode] = useState<string | undefined>(undefined);
   const [orderCutTime, setOrderCutTime] = useState('14:00');
   const [notes, setNotes] = useState('');
   const [logoUri, setLogoUri] = useState<string | null>(null);
@@ -54,9 +55,22 @@ const handlePickLogo = async () => {
     }
 
     try {
+      // Get full country name from code
+      const countries = {
+        'NL': 'Netherlands',
+        'US': 'United States',
+        'CA': 'Canada',
+        'GB': 'United Kingdom',
+        'DE': 'Germany',
+        'FR': 'France',
+        'ES': 'Spain',
+        'IT': 'Italy',
+      };
+      const countryName = countries[countryCode as keyof typeof countries] || countryCode;
+      
       const supplierData = {
         name: supplierName,
-        notes: `Email: ${email}, Phone: ${phone}, Address: ${address}, Country: ${country}, Region: ${region}, Order Cut Time: ${orderCutTime}`,
+        notes: `Email: ${email}, Phone: ${phone}, Address: ${address}, Country: ${countryName}, Region: ${regionCode || ''}, Order Cut Time: ${orderCutTime}, Notes: ${notes}`,
         logo_uri: logoUri,
       };
 
@@ -162,33 +176,14 @@ const handlePickLogo = async () => {
             />
           </View>
 
-          <View style={styles.inputContainer}>
-            <Text style={styles.label}>Country *</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g., Netherlands, United States, Canada"
-              placeholderTextColor={COLORS.textMuted}
-              value={country}
-              onChangeText={setCountry}
-            />
-            <Text style={styles.helpText}>
-              Required for automatic tax rate assignment
-            </Text>
-          </View>
-
-          <View style={styles.inputContainer}>
-            <Text style={styles.label}>State/Province/Region</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g., California, Ontario, New York"
-              placeholderTextColor={COLORS.textMuted}
-              value={region}
-              onChangeText={setRegion}
-            />
-            <Text style={styles.helpText}>
-              Optional: For countries with state-specific tax rates (US, Canada)
-            </Text>
-          </View>
+          <CountryRegionPicker
+            label="Country"
+            selectedCountry={countryCode}
+            selectedRegion={regionCode}
+            onCountryChange={setCountryCode}
+            onRegionChange={setRegionCode}
+            required={true}
+          />
 
           <View style={styles.inputContainer}>
             <Text style={styles.label}>Order Cut-off Time</Text>

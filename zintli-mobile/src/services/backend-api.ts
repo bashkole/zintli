@@ -10,12 +10,38 @@ import { Organization, User, Ingredient, Recipe, ShoppingList } from './backend'
 
 class BackendAPIService {
   /**
+   * Ensure token is loaded from AsyncStorage before API calls
+   */
+  private async ensureToken(): Promise<void> {
+    // Check if token is already set in apiService
+    if (apiService.getToken()) {
+      return; // Token already loaded
+    }
+    
+    // Load token from AsyncStorage
+    try {
+      const AsyncStorage = await import('@react-native-async-storage/async-storage');
+      const token = await AsyncStorage.default.getItem('access_token');
+      
+      if (token) {
+        apiService.setToken(token);
+        console.log('🔑 Token loaded from storage');
+      } else {
+        console.warn('⚠️ No token found in storage');
+      }
+    } catch (error) {
+      console.error('❌ Failed to load token from storage:', error);
+    }
+  }
+
+  /**
    * ========================================================================
    * INGREDIENTS (Django Food API)
    * ========================================================================
    */
 
   async createIngredient(data: Omit<Ingredient, 'id' | 'created_at'>): Promise<Ingredient> {
+    await this.ensureToken(); // Load token before API call
     console.log('🔨 Creating ingredient in database:', data.name);
     
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.CREATE, {
@@ -36,6 +62,7 @@ class BackendAPIService {
   }
 
   async getIngredients(): Promise<Ingredient[]> {
+    await this.ensureToken();
     console.log('📖 Fetching ingredients from database...');
     
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.LIST, {
@@ -54,6 +81,7 @@ class BackendAPIService {
   }
 
   async getIngredient(id: number): Promise<Ingredient | null> {
+    await this.ensureToken();
     console.log(`📖 Fetching ingredient ${id} from database...`);
     
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.DETAIL(id), {
@@ -69,6 +97,7 @@ class BackendAPIService {
   }
 
   async updateIngredient(id: number, data: Partial<Ingredient>): Promise<Ingredient> {
+    await this.ensureToken();
     console.log(`🔨 Updating ingredient ${id} in database`);
     
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.UPDATE(id), {
@@ -85,6 +114,7 @@ class BackendAPIService {
   }
 
   async deleteIngredient(id: number): Promise<void> {
+    await this.ensureToken();
     console.log(`🗑️ Deleting ingredient ${id} from database`);
     
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.DELETE(id), {
@@ -105,6 +135,7 @@ class BackendAPIService {
    */
 
   async createRecipe(data: Omit<Recipe, 'id' | 'created_at'>): Promise<Recipe> {
+    await this.ensureToken();
     console.log('🔨 Creating recipe in database:', data.name);
     
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.CREATE, {
@@ -129,6 +160,7 @@ class BackendAPIService {
   }
 
   async getRecipes(): Promise<Recipe[]> {
+    await this.ensureToken();
     console.log('📖 Fetching recipes from database...');
     
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.LIST, {
@@ -147,6 +179,7 @@ class BackendAPIService {
   }
 
   async getRecipe(id: number): Promise<Recipe | null> {
+    await this.ensureToken();
     console.log(`📖 Fetching recipe ${id} from database...`);
     
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.DETAIL(id), {
@@ -162,6 +195,7 @@ class BackendAPIService {
   }
 
   async updateRecipe(id: number, data: Partial<Recipe>): Promise<Recipe> {
+    await this.ensureToken();
     console.log(`🔨 Updating recipe ${id} in database`);
     
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.UPDATE(id), {
@@ -178,6 +212,7 @@ class BackendAPIService {
   }
 
   async deleteRecipe(id: number): Promise<void> {
+    await this.ensureToken();
     console.log(`🗑️ Deleting recipe ${id} from database`);
     
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.DELETE(id), {
@@ -198,6 +233,7 @@ class BackendAPIService {
    */
 
   async createShoppingList(data: Omit<ShoppingList, 'id' | 'created_at'>): Promise<ShoppingList> {
+    await this.ensureToken();
     console.log('🔨 Creating shopping list in database:', data.name);
     
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.SHOPPING.CREATE, {
@@ -214,6 +250,7 @@ class BackendAPIService {
   }
 
   async getShoppingLists(): Promise<ShoppingList[]> {
+    await this.ensureToken();
     console.log('📖 Fetching shopping lists from database...');
     
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.SHOPPING.LIST, {
@@ -243,6 +280,7 @@ class BackendAPIService {
   }
 
   async updateShoppingList(id: number, data: Partial<ShoppingList>): Promise<ShoppingList> {
+    await this.ensureToken();
     console.log(`🔨 Updating shopping list ${id} in database`);
     
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.SHOPPING.UPDATE(id), {
@@ -259,6 +297,7 @@ class BackendAPIService {
   }
 
   async deleteShoppingList(id: number): Promise<void> {
+    await this.ensureToken();
     console.log(`🗑️ Deleting shopping list ${id} from database`);
     
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.SHOPPING.DELETE(id), {
@@ -286,6 +325,7 @@ class BackendAPIService {
 
   async getOrganizations(): Promise<Organization[]> {
     try {
+      await this.ensureToken();
       console.log('📖 Fetching organizations (Spaces) from database...');
       
       const response = await apiService.djangoRequest('/api/space/', {
@@ -309,6 +349,7 @@ class BackendAPIService {
 
   async createOrganization(name: string, type: string): Promise<Organization> {
     try {
+      await this.ensureToken();
       console.log('🔨 Creating organization (Space) in database:', name);
       
       const response = await apiService.djangoRequest('/api/space/', {
@@ -361,6 +402,7 @@ class BackendAPIService {
 
   async getSuppliers(): Promise<any[]> {
     try {
+      await this.ensureToken();
       console.log('📖 Fetching suppliers (Supermarkets) from database...');
       
       const response = await apiService.djangoRequest('/api/supermarket/', {
@@ -384,6 +426,7 @@ class BackendAPIService {
 
   async createSupplier(data: any): Promise<any> {
     try {
+      await this.ensureToken();
       console.log('🔨 Creating supplier (Supermarket) in database:', data.name);
       
       const response = await apiService.djangoRequest('/api/supermarket/', {
