@@ -20,11 +20,12 @@ export default function OrganizationsScreen() {
   const loadOrganizations = async () => {
     try {
       const orgs = await backendService.getOrganizations();
-      console.log('📋 Loaded organizations:', orgs.length, orgs);
-      setOrganizations(orgs);
+      console.log('📋 Loaded organizations:', orgs?.length || 0, orgs);
+      // Ensure orgs is always an array
+      setOrganizations(Array.isArray(orgs) ? orgs : []);
     } catch (error) {
       console.error('Error loading organizations:', error);
-      Alert.alert('Error', 'Failed to load organizations');
+      setOrganizations([]); // Set empty array on error
     }
   };
 

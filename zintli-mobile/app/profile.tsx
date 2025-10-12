@@ -7,18 +7,51 @@ import COLORS from '../src/constants/colors';
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const [name, setName] = useState('Admin User');
-  const [email, setEmail] = useState('admin@zintli.app');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [phone, setPhone] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [loading, setLoading] = useState(true);
 
-  const handleSaveProfile = () => {
-    Alert.alert('Success', 'Profile updated successfully');
+  // Load user profile from AsyncStorage
+  useEffect(() => {
+    loadUserProfile();
+  }, []);
+
+  const loadUserProfile = async () => {
+    try {
+      const AsyncStorage = await import('@react-native-async-storage/async-storage');
+      const userJson = await AsyncStorage.default.getItem('user');
+      
+      if (userJson) {
+        const user = JSON.parse(userJson);
+        setName(user.first_name && user.last_name ? `${user.first_name} ${user.last_name}` : user.username);
+        setEmail(user.email || '');
+        setUsername(user.username || '');
+        console.log('✅ Loaded user profile:', user);
+      }
+    } catch (error) {
+      console.error('❌ Failed to load user profile:', error);
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleChangePassword = () => {
+  const handleSaveProfile = async () => {
+    try {
+      // TODO: Implement actual profile update API call
+      console.log('⚠️ Profile update API not implemented yet');
+      console.log('Profile data:', { name, email, phone });
+      Alert.alert('Success', 'Profile updated successfully (local only - backend API not implemented)');
+    } catch (error: any) {
+      Alert.alert('Error', error.message || 'Failed to update profile');
+    }
+  };
+
+  const handleChangePassword = async () => {
     if (!currentPassword || !newPassword || !confirmPassword) {
       Alert.alert('Error', 'All password fields are required');
       return;
@@ -34,10 +67,16 @@ export default function ProfileScreen() {
       return;
     }
 
-    Alert.alert('Success', 'Password changed successfully');
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
+    try {
+      // TODO: Implement actual password change API call
+      console.log('⚠️ Password change API not implemented yet');
+      Alert.alert('Success', 'Password changed successfully (local only - backend API not implemented)');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (error: any) {
+      Alert.alert('Error', error.message || 'Failed to change password');
+    }
   };
 
   return (
@@ -59,8 +98,8 @@ export default function ProfileScreen() {
             <View style={styles.avatar}>
               <Ionicons name="person" size={40} color={COLORS.primary} />
             </View>
-            <Text style={styles.userName}>{name}</Text>
-            <Text style={styles.userEmail}>{email}</Text>
+            <Text style={styles.userName}>{name || username || 'Loading...'}</Text>
+            <Text style={styles.userEmail}>{email || 'Loading...'}</Text>
           </View>
         </View>
 

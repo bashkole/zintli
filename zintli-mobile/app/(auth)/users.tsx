@@ -37,14 +37,16 @@ export default function UsersScreen() {
   const loadOrganizations = async () => {
     try {
       const orgs = await backendService.getOrganizations();
-      console.log('📋 Loaded organizations for users:', orgs.length);
-      setOrganizations(orgs);
-      if (orgs.length > 0 && !selectedOrgId) {
-        setSelectedOrgId(orgs[0].id!);
+      console.log('📋 Loaded organizations for users:', orgs?.length || 0, orgs);
+      // Ensure orgs is always an array
+      const orgArray = Array.isArray(orgs) ? orgs : [];
+      setOrganizations(orgArray);
+      if (orgArray.length > 0 && !selectedOrgId) {
+        setSelectedOrgId(orgArray[0].id!);
       }
     } catch (error) {
       console.error('Error loading organizations:', error);
-      Alert.alert('Error', 'Failed to load organizations');
+      setOrganizations([]); // Set empty array on error
     }
   };
 
@@ -52,11 +54,12 @@ export default function UsersScreen() {
     setLoading(true);
     try {
       const allUsers = await backendService.getUsers();
-      console.log('👥 Loaded users:', allUsers.length, allUsers);
-      setUsers(allUsers);
+      console.log('👥 Loaded users:', allUsers?.length || 0, allUsers);
+      // Ensure users is always an array
+      setUsers(Array.isArray(allUsers) ? allUsers : []);
     } catch (error) {
       console.error('Error loading users:', error);
-      Alert.alert('Error', 'Failed to load users');
+      setUsers([]); // Set empty array on error
     } finally {
       setLoading(false);
     }
@@ -135,7 +138,7 @@ export default function UsersScreen() {
           <View style={styles.formCard}>
             <Text style={styles.formTitle}>Add New User</Text>
             
-            {organizations.length === 0 && (
+            {(organizations || []).length === 0 && (
               <View style={styles.warningBox}>
                 <Ionicons name="warning" size={20} color={COLORS.accent} />
                 <Text style={styles.warningText}>
@@ -150,12 +153,12 @@ export default function UsersScreen() {
               </View>
             )}
             
-            {organizations.length > 0 && (
+            {(organizations || []).length > 0 && (
               <>
                 <View style={styles.inputContainer}>
                   <Text style={styles.label}>Organization *</Text>
                   <View style={styles.orgSelector}>
-                    {organizations.map((org) => (
+                    {(organizations || []).map((org) => (
                       <Pressable
                         key={org.id}
                         style={[

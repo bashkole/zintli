@@ -75,9 +75,10 @@ class BackendAPIService {
       return [];
     }
 
-    const ingredients = response.data || [];
+    // Django returns paginated results: { count, results: [...] }
+    const ingredients = response.data?.results || response.data || [];
     console.log(`✅ Loaded ${ingredients.length} ingredients from database`);
-    return ingredients;
+    return Array.isArray(ingredients) ? ingredients : [];
   }
 
   async getIngredient(id: number): Promise<Ingredient | null> {
@@ -173,9 +174,10 @@ class BackendAPIService {
       return [];
     }
 
-    const recipes = response.data || [];
+    // Django returns paginated results: { count, results: [...] }
+    const recipes = response.data?.results || response.data || [];
     console.log(`✅ Loaded ${recipes.length} recipes from database`);
-    return recipes;
+    return Array.isArray(recipes) ? recipes : [];
   }
 
   async getRecipe(id: number): Promise<Recipe | null> {
@@ -263,9 +265,10 @@ class BackendAPIService {
       return [];
     }
 
-    const lists = response.data || [];
+    // Django returns paginated results: { count, results: [...] }
+    const lists = response.data?.results || response.data || [];
     console.log(`✅ Loaded ${lists.length} shopping lists from database`);
-    return lists;
+    return Array.isArray(lists) ? lists : [];
   }
 
   async getShoppingList(id: number): Promise<ShoppingList | null> {
@@ -338,9 +341,10 @@ class BackendAPIService {
         return [];
       }
 
-      const orgs = response.data || [];
+      // Django returns paginated results: { count, results: [...] }
+      const orgs = response.data?.results || response.data || [];
       console.log(`✅ Loaded ${orgs.length} organizations from database`);
-      return orgs;
+      return Array.isArray(orgs) ? orgs : [];
     } catch (error) {
       console.error('❌ Failed to fetch organizations:', error);
       return [];
@@ -415,9 +419,10 @@ class BackendAPIService {
         return [];
       }
 
-      const suppliers = response.data || [];
+      // Django returns paginated results: { count, results: [...] }
+      const suppliers = response.data?.results || response.data || [];
       console.log(`✅ Loaded ${suppliers.length} suppliers from database`);
-      return suppliers;
+      return Array.isArray(suppliers) ? suppliers : [];
     } catch (error) {
       console.error('❌ Failed to fetch suppliers:', error);
       return [];
