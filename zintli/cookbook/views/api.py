@@ -1391,11 +1391,13 @@ class InvoiceLineItemViewSet(LoggingMixin, viewsets.ModelViewSet):
 class SpaceViewSet(LoggingMixin, viewsets.ModelViewSet):
     queryset = Space.objects
     serializer_class = SpaceSerializer
-    permission_classes = [((IsReadOnlyDRF | IsCreateDRF) & CustomIsGuest) | CustomIsOwner & CustomIsAdmin & CustomTokenHasReadWriteScope]
+    # Simplified permissions for mobile app compatibility - same as OrganizationViewSet
+    permission_classes = [CustomIsUser]
     pagination_class = DefaultPagination
     http_method_names = ['get', 'post', 'put', 'patch']
 
     def get_queryset(self):
+        # Return spaces user has access to via UserSpace
         return self.queryset.filter(
             id__in=UserSpace.objects.filter(user=self.request.user).values_list('space_id', flat=True))
 
