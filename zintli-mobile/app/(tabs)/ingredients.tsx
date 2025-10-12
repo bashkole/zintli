@@ -28,12 +28,19 @@ export default function IngredientsScreen() {
 
   const loadIngredients = async () => {
     setLoading(true);
-    console.log('🥬 Loading ingredients...');
-    const backendService = await import('../../src/services/backend');
-    const allIngredients = await backendService.default.getIngredients();
-    console.log('📦 Loaded ingredients:', allIngredients.length);
-    setIngredients(allIngredients);
-    setLoading(false);
+    try {
+      console.log('🥬 Loading ingredients...');
+      const backendService = await import('../../src/services/backend');
+      const allIngredients = await backendService.default.getIngredients();
+      console.log('📦 Loaded ingredients:', allIngredients?.length || 0);
+      // Ensure ingredients is always an array
+      setIngredients(Array.isArray(allIngredients) ? allIngredients : []);
+    } catch (error) {
+      console.error('❌ Failed to load ingredients:', error);
+      setIngredients([]); // Set empty array on error
+    } finally {
+      setLoading(false);
+    }
   };
 
   const onRefresh = async () => {
@@ -42,33 +49,33 @@ export default function IngredientsScreen() {
     setRefreshing(false);
   };
 
-  // Filter ingredients by search query
-  const searchFiltered = ingredients.filter((ingredient) => {
+  // Filter ingredients by search query (with safety check)
+  const searchFiltered = (ingredients || []).filter((ingredient) => {
     if (!searchQuery.trim()) return true;
     
     const query = searchQuery.toLowerCase();
-    const name = ingredient.name.toLowerCase();
-    const category = ingredient.category.toLowerCase();
-    const supplier = ingredient.supplier?.name.toLowerCase() || '';
+    const name = ingredient?.name?.toLowerCase() || '';
+    const category = ingredient?.category?.toLowerCase() || '';
+    const supplier = ingredient?.supplier?.name?.toLowerCase() || '';
     
     return name.includes(query) || 
            category.includes(query) || 
            supplier.includes(query);
   });
 
-  // Filter by category
-  const filteredIngredients = searchFiltered.filter((ingredient) => {
+  // Filter by category (with safety check)
+  const filteredIngredients = (searchFiltered || []).filter((ingredient) => {
     if (selectedFilter === 'all') return true;
-    return ingredient.category.toLowerCase() === selectedFilter;
+    return ingredient?.category?.toLowerCase() === selectedFilter;
   });
 
-  // Calculate category counts
+  // Calculate category counts (with safety check)
   const categoryCounts = {
-    all: ingredients.length,
-    vegetables: ingredients.filter(i => i.category.toLowerCase() === 'vegetables').length,
-    meat: ingredients.filter(i => i.category.toLowerCase() === 'meat').length,
-    dairy: ingredients.filter(i => i.category.toLowerCase() === 'dairy').length,
-    grains: ingredients.filter(i => i.category.toLowerCase() === 'grains').length,
+    all: (ingredients || []).length,
+    vegetables: (ingredients || []).filter(i => i?.category?.toLowerCase() === 'vegetables').length,
+    meat: (ingredients || []).filter(i => i?.category?.toLowerCase() === 'meat').length,
+    dairy: (ingredients || []).filter(i => i?.category?.toLowerCase() === 'dairy').length,
+    grains: (ingredients || []).filter(i => i?.category?.toLowerCase() === 'grains').length,
   };
 
   return (

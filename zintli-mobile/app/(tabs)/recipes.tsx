@@ -27,12 +27,19 @@ export default function RecipesScreen() {
 
   const loadRecipes = async () => {
     setLoading(true);
-    console.log('📖 Loading recipes...');
-    const backendService = await import('../../src/services/backend');
-    const allRecipes = await backendService.default.getRecipes();
-    console.log('📦 Loaded recipes:', allRecipes.length);
-    setRecipes(allRecipes);
-    setLoading(false);
+    try {
+      console.log('📖 Loading recipes...');
+      const backendService = await import('../../src/services/backend');
+      const allRecipes = await backendService.default.getRecipes();
+      console.log('📦 Loaded recipes:', allRecipes?.length || 0);
+      // Ensure recipes is always an array
+      setRecipes(Array.isArray(allRecipes) ? allRecipes : []);
+    } catch (error) {
+      console.error('❌ Failed to load recipes:', error);
+      setRecipes([]); // Set empty array on error
+    } finally {
+      setLoading(false);
+    }
   };
 
   const onRefresh = async () => {
@@ -41,13 +48,13 @@ export default function RecipesScreen() {
     setRefreshing(false);
   };
 
-  // Filter recipes by search query
-  const filteredRecipes = recipes.filter((recipe) => {
+  // Filter recipes by search query (with safety check)
+  const filteredRecipes = (recipes || []).filter((recipe) => {
     if (!searchQuery.trim()) return true;
     
     const query = searchQuery.toLowerCase();
-    const name = recipe.name?.toLowerCase() || '';
-    const description = recipe.description?.toLowerCase() || '';
+    const name = recipe?.name?.toLowerCase() || '';
+    const description = recipe?.description?.toLowerCase() || '';
     
     return name.includes(query) || description.includes(query);
   });
