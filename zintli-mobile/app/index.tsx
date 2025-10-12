@@ -17,8 +17,17 @@ export default function IndexScreen() {
       const AsyncStorage = await import('@react-native-async-storage/async-storage');
       const token = await AsyncStorage.default.getItem('access_token');
       const expires = await AsyncStorage.default.getItem('token_expires');
+      const authVersion = await AsyncStorage.default.getItem('auth_version');
       
       console.log('🔐 Checking for existing token...');
+      
+      // Check auth version - if old OAuth2 tokens, clear them
+      if (authVersion !== 'v2_token_auth') {
+        console.log('⚠️ Old authentication version detected, clearing storage...');
+        await AsyncStorage.default.clear();
+        setChecking(false);
+        return;
+      }
       
       if (token && expires) {
         // Check if token is expired
@@ -38,7 +47,7 @@ export default function IndexScreen() {
           return;
         } else {
           console.log('⚠️ Token expired, clearing');
-          await AsyncStorage.default.multiRemove(['access_token', 'refresh_token', 'user', 'token_expires']);
+          await AsyncStorage.default.multiRemove(['access_token', 'refresh_token', 'user', 'token_expires', 'auth_version']);
         }
       } else {
         console.log('ℹ️ No existing token found');

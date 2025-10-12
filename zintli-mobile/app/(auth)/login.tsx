@@ -45,11 +45,21 @@ export default function LoginScreen() {
         // Store tokens in AsyncStorage for persistence
         try {
           const AsyncStorage = await import('@react-native-async-storage/async-storage');
+          // Clear old data first
+          await AsyncStorage.default.clear();
+          
+          // Store new token data with version marker
+          await AsyncStorage.default.setItem('auth_version', 'v2_token_auth');
           await AsyncStorage.default.setItem('access_token', response.data.token);
-          await AsyncStorage.default.setItem('refresh_token', response.data.refresh_token || '');
           await AsyncStorage.default.setItem('user', JSON.stringify(response.data.user));
-          await AsyncStorage.default.setItem('token_expires', response.data.expires || '');
-          console.log('✅ Tokens saved to AsyncStorage');
+          
+          // Calculate expiry (DRF tokens don't expire by default, set to 180 days)
+          const expiryDate = new Date();
+          expiryDate.setDate(expiryDate.getDate() + 180);
+          await AsyncStorage.default.setItem('token_expires', expiryDate.toISOString());
+          
+          console.log('✅ DRF Token saved to AsyncStorage');
+          console.log('🔑 Token (first 20):', response.data.token.substring(0, 20) + '...');
         } catch (storageError) {
           console.warn('Failed to save tokens:', storageError);
         }
