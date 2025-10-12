@@ -856,12 +856,24 @@ class InvoiceViewSet(LoggingMixin, viewsets.ModelViewSet):
     """
     ViewSet for Invoice model
     Task 5.1: Phase 5 - Invoice Management
+    Task 6.1 & 6.2: Phase 6 - Analytics & Reporting
+    
     GET /api/invoice/ - List all invoices
     POST /api/invoice/ - Create new invoice
     GET /api/invoice/{id}/ - Get invoice with line items
     PUT /api/invoice/{id}/ - Update invoice
     PATCH /api/invoice/{id}/ - Partial update
     DELETE /api/invoice/{id}/ - Delete invoice
+    
+    Analytics Actions:
+    GET /api/invoice/analytics/revenue/ - Revenue by period
+    GET /api/invoice/analytics/tax_collected/ - Tax collected by region
+    GET /api/invoice/analytics/overdue/ - Overdue invoice analytics
+    GET /api/invoice/analytics/customer_summary/ - Customer payment summary
+    GET /api/invoice/reports/sales/ - Sales report
+    GET /api/invoice/reports/tax/ - Tax report for filing
+    GET /api/invoice/reports/aging/ - Aging report
+    GET /api/invoice/reports/customer_statement/ - Customer statement
     """
     queryset = Invoice.objects
     serializer_class = InvoiceSerializer
@@ -932,6 +944,404 @@ class InvoiceViewSet(LoggingMixin, viewsets.ModelViewSet):
         invoice.save()
         serializer = self.serializer_class(invoice, context={'request': request})
         return Response(serializer.data)
+    
+    # ==================== ANALYTICS ENDPOINTS (Task 6.1) ====================
+    
+    @decorators.action(detail=False, methods=['GET'], url_path='analytics/revenue')
+    def analytics_revenue(self, request):
+        """
+        Revenue analytics by organization/site and time period
+        Query params: organization, site, period (month/quarter/year), year, month
+        """
+        from django.db.models import Sum, Count
+        from django.db.models.functions import TruncMonth, TruncQuarter, TruncYear
+        
+        qs = self.queryset.filter(status__in=['sent', 'paid'])
+        
+        # Filters
+        org_id = request.query_params.get('organization')
+        if org_id:
+            qs = qs.filter(organization_id=org_id)
+        
+        site_id = request.query_params.get('site')
+        if site_id:
+            qs = qs.filter(site_id=site_id)
+        
+        year = request.query_params.get('year')
+        if year:
+            qs = qs.filter(invoice_date__year=year)
+        
+        month = request.query_params.get('month')
+        if month and year:
+            qs = qs.filter(invoice_date__year=year, invoice_date__month=month)
+        
+        period = request.query_params.get('period', 'month')
+        
+        # Group by period
+        if period == 'month':
+            qs = qs.annotate(period=TruncMonth('invoice_date'))
+        elif period == 'quarter':
+            qs = qs.annotate(period=TruncQuarter('invoice_date'))
+        elif period == 'year':
+            qs = qs.annotate(period=TruncYear('invoice_date'))
+        
+        # Aggregate
+        results = qs.values('period').annotate(
+            total_revenue=Sum('total'),
+            total_tax=Sum('tax_amount'),
+            invoice_count=Count('id'),
+            avg_invoice_value=Sum('total') / Count('id')
+        ).order_by('-period')
+        
+        return Response({
+            'period_type': period,
+            'results': list(results)
+        })
+    
+    @decorators.action(detail=False, methods=['GET'], url_path='analytics/tax_collected')
+    def analytics_tax_collected(self, request):
+        """
+        Tax collected by region and period
+        Query params: tax_region, year, month, period
+        """
+        from django.db.models import Sum, Count
+        from django.db.models.functions import TruncMonth
+        
+        qs = self.queryset.filter(status__in=['sent', 'paid']).exclude(tax_region__isnull=True)
+        
+        # Filters
+        tax_region_id = request.query_params.get('tax_region')
+        if tax_region_id:
+            qs = qs.filter(tax_region_id=tax_region_id)
+        
+        year = request.query_params.get('year')
+        if year:
+            qs = qs.filter(invoice_date__year=year)
+        
+        month = request.query_params.get('month')
+        if month and year:
+            qs = qs.filter(invoice_date__month=month)
+        
+        # Group by tax region and period
+        results = qs.values(
+            'tax_region__name',
+            'tax_region__country',
+            'tax_region__region'
+        ).annotate(
+            total_tax_collected=Sum('tax_amount'),
+            total_revenue=Sum('subtotal'),
+            invoice_count=Count('id')
+        ).order_by('-total_tax_collected')
+        
+        return Response({
+            'tax_summary': list(results),
+            'grand_total_tax': sum(r['total_tax_collected'] or 0 for r in results)
+        })
+    
+    @decorators.action(detail=False, methods=['GET'], url_path='analytics/overdue')
+    def analytics_overdue(self, request):
+        """
+        Overdue invoice analytics
+        Query params: organization, site
+        """
+        from django.db.models import Sum, Count, Q
+        from django.utils import timezone
+        from datetime import timedelta
+        
+        today = timezone.now().date()
+        
+        qs = self.queryset.filter(
+            status__in=['sent', 'overdue']
+        ).exclude(due_date__isnull=True).filter(due_date__lt=today)
+        
+        # Filters
+        org_id = request.query_params.get('organization')
+        if org_id:
+            qs = qs.filter(organization_id=org_id)
+        
+        site_id = request.query_params.get('site')
+        if site_id:
+            qs = qs.filter(site_id=site_id)
+        
+        # Aging buckets
+        aging_30 = qs.filter(due_date__gte=today - timedelta(days=30))
+        aging_60 = qs.filter(due_date__lt=today - timedelta(days=30), due_date__gte=today - timedelta(days=60))
+        aging_90 = qs.filter(due_date__lt=today - timedelta(days=60), due_date__gte=today - timedelta(days=90))
+        aging_90_plus = qs.filter(due_date__lt=today - timedelta(days=90))
+        
+        return Response({
+            'total_overdue': {
+                'count': qs.count(),
+                'amount': qs.aggregate(total=Sum('total'))['total'] or 0
+            },
+            'aging_0_30_days': {
+                'count': aging_30.count(),
+                'amount': aging_30.aggregate(total=Sum('total'))['total'] or 0
+            },
+            'aging_31_60_days': {
+                'count': aging_60.count(),
+                'amount': aging_60.aggregate(total=Sum('total'))['total'] or 0
+            },
+            'aging_61_90_days': {
+                'count': aging_90.count(),
+                'amount': aging_90.aggregate(total=Sum('total'))['total'] or 0
+            },
+            'aging_over_90_days': {
+                'count': aging_90_plus.count(),
+                'amount': aging_90_plus.aggregate(total=Sum('total'))['total'] or 0
+            }
+        })
+    
+    @decorators.action(detail=False, methods=['GET'], url_path='analytics/customer_summary')
+    def analytics_customer_summary(self, request):
+        """
+        Customer payment summary
+        Query params: customer (filter by name), organization
+        """
+        from django.db.models import Sum, Count, Avg, Q
+        
+        qs = self.queryset.all()
+        
+        # Filters
+        org_id = request.query_params.get('organization')
+        if org_id:
+            qs = qs.filter(organization_id=org_id)
+        
+        customer = request.query_params.get('customer')
+        if customer:
+            qs = qs.filter(customer_name__icontains=customer)
+        
+        # Group by customer
+        results = qs.values('customer_name', 'customer_email').annotate(
+            total_invoices=Count('id'),
+            total_amount=Sum('total'),
+            paid_invoices=Count('id', filter=Q(status='paid')),
+            paid_amount=Sum('total', filter=Q(status='paid')),
+            outstanding_invoices=Count('id', filter=Q(status__in=['sent', 'overdue'])),
+            outstanding_amount=Sum('total', filter=Q(status__in=['sent', 'overdue'])),
+            avg_invoice_value=Avg('total')
+        ).order_by('-total_amount')[:50]  # Top 50 customers
+        
+        return Response({
+            'customers': list(results)
+        })
+    
+    # ==================== REPORT ENDPOINTS (Task 6.2) ====================
+    
+    @decorators.action(detail=False, methods=['GET'], url_path='reports/sales')
+    def report_sales(self, request):
+        """
+        Sales report with detailed breakdown
+        Query params: date_from, date_to, organization, site, group_by (customer/site/organization)
+        """
+        from django.db.models import Sum, Count, Avg
+        
+        qs = self.queryset.filter(status__in=['sent', 'paid'])
+        
+        # Date range
+        date_from = request.query_params.get('date_from')
+        date_to = request.query_params.get('date_to')
+        if date_from:
+            qs = qs.filter(invoice_date__gte=date_from)
+        if date_to:
+            qs = qs.filter(invoice_date__lte=date_to)
+        
+        # Filters
+        org_id = request.query_params.get('organization')
+        if org_id:
+            qs = qs.filter(organization_id=org_id)
+        
+        site_id = request.query_params.get('site')
+        if site_id:
+            qs = qs.filter(site_id=site_id)
+        
+        group_by = request.query_params.get('group_by', 'customer')
+        
+        # Group by specified dimension
+        if group_by == 'customer':
+            grouping = ['customer_name']
+        elif group_by == 'site':
+            grouping = ['site__name', 'site_id']
+        elif group_by == 'organization':
+            grouping = ['organization__name', 'organization_id']
+        else:
+            grouping = ['customer_name']
+        
+        results = qs.values(*grouping).annotate(
+            invoice_count=Count('id'),
+            total_subtotal=Sum('subtotal'),
+            total_tax=Sum('tax_amount'),
+            total_amount=Sum('total'),
+            avg_invoice=Avg('total')
+        ).order_by('-total_amount')
+        
+        # Overall totals
+        totals = qs.aggregate(
+            total_invoices=Count('id'),
+            total_subtotal=Sum('subtotal'),
+            total_tax=Sum('tax_amount'),
+            total_amount=Sum('total')
+        )
+        
+        return Response({
+            'date_from': date_from,
+            'date_to': date_to,
+            'group_by': group_by,
+            'details': list(results),
+            'totals': totals
+        })
+    
+    @decorators.action(detail=False, methods=['GET'], url_path='reports/tax')
+    def report_tax(self, request):
+        """
+        Tax report for VAT/tax filing
+        Query params: date_from, date_to, tax_region, organization
+        """
+        from django.db.models import Sum, Count
+        
+        qs = self.queryset.filter(status__in=['sent', 'paid'])
+        
+        # Date range (required for tax reporting)
+        date_from = request.query_params.get('date_from')
+        date_to = request.query_params.get('date_to')
+        if date_from:
+            qs = qs.filter(invoice_date__gte=date_from)
+        if date_to:
+            qs = qs.filter(invoice_date__lte=date_to)
+        
+        # Filters
+        tax_region_id = request.query_params.get('tax_region')
+        if tax_region_id:
+            qs = qs.filter(tax_region_id=tax_region_id)
+        
+        org_id = request.query_params.get('organization')
+        if org_id:
+            qs = qs.filter(organization_id=org_id)
+        
+        # Group by tax region
+        by_region = qs.exclude(tax_region__isnull=True).values(
+            'tax_region__name',
+            'tax_region__country',
+            'tax_region__tax_id_format'
+        ).annotate(
+            invoice_count=Count('id'),
+            taxable_amount=Sum('subtotal'),
+            tax_collected=Sum('tax_amount'),
+            gross_amount=Sum('total')
+        ).order_by('tax_region__country')
+        
+        # Grand totals
+        totals = qs.aggregate(
+            total_invoices=Count('id'),
+            total_taxable=Sum('subtotal'),
+            total_tax=Sum('tax_amount'),
+            total_gross=Sum('total')
+        )
+        
+        return Response({
+            'reporting_period': {
+                'from': date_from,
+                'to': date_to
+            },
+            'by_tax_region': list(by_region),
+            'totals': totals
+        })
+    
+    @decorators.action(detail=False, methods=['GET'], url_path='reports/aging')
+    def report_aging(self, request):
+        """
+        Aging report showing outstanding invoices by age
+        Query params: organization, site, as_of_date
+        """
+        from django.db.models import Sum, Count, Q
+        from django.utils import timezone
+        from datetime import timedelta
+        
+        as_of_date = request.query_params.get('as_of_date')
+        if as_of_date:
+            from datetime import datetime
+            today = datetime.strptime(as_of_date, '%Y-%m-%d').date()
+        else:
+            today = timezone.now().date()
+        
+        qs = self.queryset.filter(
+            status__in=['sent', 'overdue']
+        )
+        
+        # Filters
+        org_id = request.query_params.get('organization')
+        if org_id:
+            qs = qs.filter(organization_id=org_id)
+        
+        site_id = request.query_params.get('site')
+        if site_id:
+            qs = qs.filter(site_id=site_id)
+        
+        # Group by customer with aging buckets
+        customers = qs.values('customer_name', 'customer_email').annotate(
+            current=Sum('total', filter=Q(due_date__gte=today) | Q(due_date__isnull=True)),
+            days_1_30=Sum('total', filter=Q(due_date__lt=today, due_date__gte=today - timedelta(days=30))),
+            days_31_60=Sum('total', filter=Q(due_date__lt=today - timedelta(days=30), due_date__gte=today - timedelta(days=60))),
+            days_61_90=Sum('total', filter=Q(due_date__lt=today - timedelta(days=60), due_date__gte=today - timedelta(days=90))),
+            days_over_90=Sum('total', filter=Q(due_date__lt=today - timedelta(days=90))),
+            total_outstanding=Sum('total')
+        ).order_by('-total_outstanding')
+        
+        return Response({
+            'as_of_date': today.isoformat(),
+            'customers': list(customers)
+        })
+    
+    @decorators.action(detail=False, methods=['GET'], url_path='reports/customer_statement')
+    def report_customer_statement(self, request):
+        """
+        Customer statement showing all invoices for a customer
+        Query params: customer_name (required), date_from, date_to
+        """
+        customer_name = request.query_params.get('customer_name')
+        if not customer_name:
+            return Response(
+                {'error': 'customer_name parameter is required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        qs = self.queryset.filter(customer_name__icontains=customer_name)
+        
+        # Date range
+        date_from = request.query_params.get('date_from')
+        date_to = request.query_params.get('date_to')
+        if date_from:
+            qs = qs.filter(invoice_date__gte=date_from)
+        if date_to:
+            qs = qs.filter(invoice_date__lte=date_to)
+        
+        invoices = qs.values(
+            'invoice_number',
+            'invoice_date',
+            'due_date',
+            'status',
+            'total',
+            'paid_date'
+        ).order_by('invoice_date')
+        
+        # Summary
+        from django.db.models import Sum, Count, Q
+        summary = qs.aggregate(
+            total_invoices=Count('id'),
+            total_amount=Sum('total'),
+            paid_amount=Sum('total', filter=Q(status='paid')),
+            outstanding_amount=Sum('total', filter=Q(status__in=['sent', 'overdue']))
+        )
+        
+        return Response({
+            'customer_name': customer_name,
+            'statement_period': {
+                'from': date_from,
+                'to': date_to
+            },
+            'invoices': list(invoices),
+            'summary': summary
+        })
 
 
 class InvoiceLineItemViewSet(LoggingMixin, viewsets.ModelViewSet):
