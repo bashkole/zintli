@@ -418,24 +418,78 @@ class BackendAPIService {
   }
 
   async getUsers(): Promise<User[]> {
-    console.log('⚠️ Users API not implemented yet');
-    return [];
+    try {
+      await this.ensureToken();
+      console.log('📖 Fetching users from database...');
+      
+      const response = await apiService.djangoRequest('/api/user/', {
+        method: 'GET',
+        cache: true,
+      });
+
+      if (!response.success) {
+        console.warn('⚠️ Failed to fetch users');
+        return [];
+      }
+
+      // Users API doesn't use pagination
+      const users = response.data || [];
+      console.log(`✅ Loaded ${users.length} users from database`);
+      
+      // Transform to expected format
+      return users.map((u: any) => ({
+        id: u.id,
+        name: u.display_name || u.username,
+        email: u.email,
+        role: 'user', // Default, can be enhanced
+        organization_id: 1, // Will be from UserSpace
+        created_at: u.date_joined || new Date().toISOString(),
+        password_changed: false,
+      }));
+    } catch (error) {
+      console.error('❌ Failed to fetch users:', error);
+      return [];
+    }
   }
 
   async createUser(name: string, email: string, role: string, organizationId: number): Promise<User> {
-    console.log('⚠️ Create user API not implemented yet - returning placeholder');
-    // Return a valid placeholder (never null to prevent crashes)
-    const placeholder: User = {
-      id: Date.now(),
-      name,
-      email,
-      role,
-      organization_id: organizationId,
-      created_at: new Date().toISOString(),
-      password_changed: false,
-    };
-    console.log('✅ Created placeholder user:', placeholder);
-    return placeholder;
+    try {
+      await this.ensureToken();
+      console.log('🔨 Creating user in database:', name, email, role);
+      
+      const response = await apiService.djangoRequest('/api/user/create_user/', {
+        method: 'POST',
+        body: {
+          name,
+          email,
+          role,
+          space_id: organizationId,
+        },
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to create user');
+      }
+
+      // CRITICAL: Clear cache so next GET returns fresh data
+      apiService.clearCache();
+      console.log('✅ User created in database, cache cleared');
+      console.log('🔑 Temporary password:', response.data.temp_password);
+      
+      return {
+        id: response.data.id,
+        name: response.data.name,
+        email: response.data.email,
+        role: response.data.role,
+        organization_id: organizationId,
+        created_at: new Date().toISOString(),
+        password_changed: false,
+        temp_password: response.data.temp_password,
+      };
+    } catch (error: any) {
+      console.error('❌ Failed to create user:', error);
+      throw error;
+    }
   }
 
   /**

@@ -669,7 +669,86 @@ class UserViewSet(LoggingMixin, viewsets.ModelViewSet):
     serializer_class = UserSerializer
     permission_classes = [CustomUserPermission & CustomTokenHasReadWriteScope]
     pagination_disabled = True
-    http_method_names = ['get', 'patch']
+    http_method_names = ['get', 'post', 'patch']
+    
+    @decorators.action(detail=False, methods=['POST'])
+    def create_user(self, request):
+        """
+        Create new user and link to space
+        Expected fields: name, email, role, space_id
+        """
+        name = request.data.get('name', '')
+        email = request.data.get('email', '')
+        role = request.data.get('role', 'chef')
+        space_id = request.data.get('space_id') or request.data.get('organization_id')
+        
+        # Validation
+        if not name or not email:
+            return Response({'error': 'Name and email are required'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        if User.objects.filter(email=email).exists():
+            return Response({'error': 'Email already exists'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Create username from email
+        username = email.split('@')[0]
+        base_username = username
+        counter = 1
+        while User.objects.filter(username=username).exists():
+            username = f'{base_username}{counter}'
+            counter += 1
+        
+        # Generate temporary password
+        import secrets
+        import string
+        alphabet = string.ascii_letters + string.digits
+        temp_password = ''.join(secrets.choice(alphabet) for i in range(12))
+        
+        # Create user
+        from django_scopes import scopes_disabled
+        with scopes_disabled():
+            user = User.objects.create_user(
+                username=username,
+                email=email,
+                password=temp_password,
+                first_name=name.split()[0] if name else '',
+                last_name=' '.join(name.split()[1:]) if len(name.split()) > 1 else '',
+            )
+            
+            # Link to space
+            if space_id:
+                space = Space.objects.get(id=space_id)
+                
+                # Map role to group
+                group_name = {
+                    'admin': 'admin',
+                    'manager': 'admin',
+                    'chef': 'user',
+                    'sous_chef': 'user',
+                }.get(role, 'user')
+                
+                group = Group.objects.get(name=group_name)
+                
+                # Create UserSpace
+                user_space = UserSpace.objects.create(
+                    user=user,
+                    space=space,
+                    active=False
+                )
+                user_space.groups.add(group)
+                
+                print(f'✅ Created user {username} and linked to space {space.name}')
+            
+            # TODO: Send invitation email with temp_password
+            
+            return Response({
+                'id': user.id,
+                'username': user.username,
+                'email': user.email,
+                'name': name,
+                'role': role,
+                'temp_password': temp_password,  # Return this so admin can share it
+                'created': True
+            }, status=status.HTTP_201_CREATED)
 
     def get_queryset(self):
         queryset = self.queryset.filter(userspace__space=self.request.space)
