@@ -364,8 +364,12 @@ class CustomUserPermission(permissions.BasePermission):
     def has_object_permission(self, request, view, obj):  # object write permissions are only available for user
         if request.method in SAFE_METHODS and 'pk' in view.kwargs and has_group_permission(request.user, ['guest']) and request.space in obj.userspace_set.all():
             return True
-        elif request.user == obj:
+        elif request.user == obj:  # Users can always edit themselves
             return True
+        elif has_group_permission(request.user, ['admin']):  # Admins can edit any user in their space
+            # Check if the target user belongs to the same space
+            target_user_spaces = obj.userspace_set.filter(space=request.space)
+            return target_user_spaces.exists()
         else:
             return False
 
