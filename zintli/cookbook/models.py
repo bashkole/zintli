@@ -1118,6 +1118,13 @@ class Food(ExportModelOperationsMixin('food'), TreeModel, PermissionModelMixin):
     pack_unit = models.ForeignKey(Unit, on_delete=models.SET_NULL, null=True, blank=True, related_name='pack_unit_foods', help_text='Unit for pack size')
     cost_per_pack = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, help_text='Cost per pack from supplier')
     unit_cost = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True, help_text='Cost per preferred unit (auto-calculated)')
+    
+    # Package variants (multiple sizes/prices per supplier)
+    package_variants = models.JSONField(
+        null=True, 
+        blank=True,
+        help_text='Array of package options: [{"supplier_id": 1, "size": 12, "unit": "units", "price": 4.50, "barcode": "123456"}]'
+    )
 
     open_data_slug = models.CharField(max_length=128, null=True, blank=True, default=None)
     space = models.ForeignKey(Space, on_delete=models.CASCADE)

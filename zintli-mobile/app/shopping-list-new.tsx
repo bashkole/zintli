@@ -49,6 +49,8 @@ export default function ShoppingListNewScreen() {
   const [showAddForm, setShowAddForm] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIngredient, setSelectedIngredient] = useState<any>(null);
+  const [selectedPackage, setSelectedPackage] = useState<any>(null);
+  const [showPackageOptions, setShowPackageOptions] = useState(false);
   const [itemQuantity, setItemQuantity] = useState('');
   const [itemPrice, setItemPrice] = useState('');
   const [itemSize, setItemSize] = useState('');
@@ -81,16 +83,18 @@ export default function ShoppingListNewScreen() {
     const newItem: ShoppingItem = {
       ingredient_name: selectedIngredient.name,
       quantity: itemQuantity,
-      unit: selectedIngredient.unit || 'units',
-      price: itemPrice,
-      variant_size: itemSize,
+      unit: selectedPackage?.unit || selectedIngredient.unit || 'units',
+      price: selectedPackage?.price || itemPrice,
+      variant_size: selectedPackage?.size_label || itemSize,
       in_supplier_catalog: selectedIngredient.in_catalog || false,
-      barcode: selectedIngredient.barcode,
+      barcode: selectedPackage?.barcode || selectedIngredient.barcode,
     };
 
     setItems([...items, newItem]);
     setShowAddForm(false);
     setSelectedIngredient(null);
+    setSelectedPackage(null);
+    setShowPackageOptions(false);
     setItemQuantity('');
     setItemPrice('');
     setItemSize('');
@@ -294,18 +298,32 @@ export default function ShoppingListNewScreen() {
                         key={ingredient.id}
                         style={styles.productOption}
                         onPress={() => {
-                          setSelectedIngredient({
+                          const ingData = {
+                            ...ingredient,
                             name: ingredient.name,
                             unit: ingredient.preferred_unit || 'units',
                             in_catalog: true,
-                          });
+                          };
+                          setSelectedIngredient(ingData);
                           setSearchQuery('');
+                          
+                          // If ingredient has package variants, show them
+                          if (ingredient.package_variants && ingredient.package_variants.length > 0) {
+                            setShowPackageOptions(true);
+                          } else if (ingredient.cost_per_pack) {
+                            // Use single package info
+                            setItemPrice(ingredient.cost_per_pack.toString());
+                            setItemSize(`${ingredient.pack_size} ${ingredient.pack_unit || ingredient.preferred_unit || 'units'}`);
+                          }
                         }}
                       >
                         <Ionicons name="nutrition" size={16} color={COLORS.primary} />
                         <View style={styles.productInfo}>
                           <Text style={styles.productName}>{ingredient.name}</Text>
-                          <Text style={styles.productDetails}>{ingredient.preferred_unit || 'units'}</Text>
+                          <Text style={styles.productDetails}>
+                            {ingredient.preferred_unit || 'units'}
+                            {ingredient.package_variants && ` • ${ingredient.package_variants.length} package options`}
+                          </Text>
                         </View>
                       </Pressable>
                     ))}
@@ -353,6 +371,35 @@ export default function ShoppingListNewScreen() {
                     </Text>
                   </View>
 
+                  {/* Package Options (if multiple variants available) */}
+                  {showPackageOptions && selectedIngredient.package_variants && (
+                    <View style={styles.packageOptionsContainer}>
+                      <Text style={styles.label}>Select Package Size *</Text>
+                      {selectedIngredient.package_variants.map((pkg: any, index: number) => (
+                        <Pressable
+                          key={index}
+                          style={[
+                            styles.packageOption,
+                            selectedPackage === pkg && styles.packageOptionActive
+                          ]}
+                          onPress={() => {
+                            setSelectedPackage(pkg);
+                            setItemPrice(pkg.price.toString());
+                            setItemSize(`${pkg.size} ${pkg.unit}`);
+                          }}
+                        >
+                          <View style={styles.packageInfo}>
+                            <Text style={styles.packageSize}>{pkg.size} {pkg.unit}</Text>
+                            {pkg.supplier_name && (
+                              <Text style={styles.packageSupplier}>from {pkg.supplier_name}</Text>
+                            )}
+                          </View>
+                          <Text style={styles.packagePrice}>${pkg.price}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  )}
+
                   <View style={styles.row}>
                     <View style={[styles.inputContainer, styles.flex1]}>
                       <Text style={styles.label}>Quantity *</Text>
@@ -367,7 +414,7 @@ export default function ShoppingListNewScreen() {
                     </View>
 
                     <View style={[styles.inputContainer, styles.flex1]}>
-                      <Text style={styles.label}>Price</Text>
+                      <Text style={styles.label}>Price {selectedPackage && '(auto-filled)'}</Text>
                       <TextInput
                         style={styles.input}
                         placeholder="0.00"
@@ -375,6 +422,7 @@ export default function ShoppingListNewScreen() {
                         value={itemPrice}
                         onChangeText={setItemPrice}
                         keyboardType="decimal-pad"
+                        editable={!selectedPackage}
                       />
                     </View>
                   </View>
