@@ -24,10 +24,25 @@ export default function ShoppingListNewScreen() {
   const [selectedSupplierId, setSelectedSupplierId] = useState<number | null>(null);
 
   useEffect(() => {
-    // TODO: Load suppliers from API
-    console.log('📦 Loading suppliers...');
-    setSuppliers([]);
+    loadSuppliers();
   }, []);
+
+  const loadSuppliers = async () => {
+    try {
+      console.log('📦 Loading suppliers...');
+      const allSuppliers = await backendService.getSuppliers();
+      setSuppliers(Array.isArray(allSuppliers) ? allSuppliers : []);
+      console.log(`✅ Loaded ${allSuppliers.length} suppliers`);
+      
+      // Auto-select first supplier if available
+      if (allSuppliers.length > 0) {
+        setSelectedSupplierId(allSuppliers[0].id);
+      }
+    } catch (error) {
+      console.error('Failed to load suppliers:', error);
+      setSuppliers([]);
+    }
+  };
   const [items, setItems] = useState<ShoppingItem[]>([]);
   
   // Add item form
@@ -37,18 +52,25 @@ export default function ShoppingListNewScreen() {
   const [itemQuantity, setItemQuantity] = useState('');
   const [itemPrice, setItemPrice] = useState('');
   const [itemSize, setItemSize] = useState('');
-
-  const supplierProducts = [
-    { id: 1, name: 'Eggs', size: '12 units', price: '4.50', barcode: '123456789012', in_catalog: true },
-    { id: 2, name: 'Milk', size: '1L', price: '2.50', barcode: '123456789013', in_catalog: true },
-    { id: 3, name: 'Flour', size: '1kg', price: '1.80', barcode: '123456789014', in_catalog: true },
-  ];
+  
+  // Load ingredients (not hardcoded products!)
+  const [ingredients, setIngredients] = useState<any[]>([]);
 
   useEffect(() => {
-    if (suppliers.length > 0) {
-      setSelectedSupplierId(suppliers[0].id);
-    }
+    loadIngredients();
   }, []);
+
+  const loadIngredients = async () => {
+    try {
+      console.log('📦 Loading ingredients...');
+      const allIngredients = await backendService.getIngredients();
+      setIngredients(Array.isArray(allIngredients) ? allIngredients : []);
+      console.log(`✅ Loaded ${allIngredients.length} ingredients`);
+    } catch (error) {
+      console.error('Failed to load ingredients:', error);
+      setIngredients([]);
+    }
+  };
 
   const addItem = () => {
     if (!selectedIngredient || !itemQuantity) {
@@ -92,22 +114,20 @@ export default function ShoppingListNewScreen() {
       return;
     }
 
-    if (!selectedSupplierId) {
-      Alert.alert('Error', 'Please select a supplier');
-      return;
-    }
-
+    // Supplier is optional - can create list without supplier
     if (items.length === 0) {
       Alert.alert('Error', 'Please add at least one item');
       return;
     }
 
     try {
-      const supplierName = suppliers.find(s => s.id === selectedSupplierId)?.name || 'Unknown';
+      const supplierName = selectedSupplierId 
+        ? suppliers.find(s => s.id === selectedSupplierId)?.name 
+        : 'General';
       
       const listData = {
         name: listName,
-        supplier: supplierName,
+        supplier: supplierName || 'General',
         items: items.length,
         status: 'draft' as const,
       };
@@ -121,7 +141,7 @@ export default function ShoppingListNewScreen() {
 
       Alert.alert(
         'Shopping List Created!',
-        `"${listName}"\n\nSupplier: ${supplierName}\nItems: ${items.length}`,
+        `"${listName}"\n\nSupplier: ${supplierName || 'General'}\nItems: ${items.length}`,
         [{ text: 'OK', onPress: () => router.back() }]
       );
     } catch (error: any) {
@@ -159,11 +179,37 @@ export default function ShoppingListNewScreen() {
 
         {/* Supplier Selection - DROPDOWN/RADIO */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Select Supplier *</Text>
+          <Text style={styles.sectionTitle}>Select Supplier (optional)</Text>
           <Text style={styles.helpText}>
-            All products will be ordered from this supplier
+            Choose a supplier or leave as General
           </Text>
+          {suppliers.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Ionicons name="information-circle" size={20} color={COLORS.textMuted} />
+              <Text style={styles.emptyText}>No suppliers yet. Proceed without one.</Text>
+            </View>
+          ) : (
           <View style={styles.supplierGrid}>
+            <Pressable
+              style={[
+                styles.supplierOption,
+                selectedSupplierId === null && styles.supplierOptionActive
+              ]}
+              onPress={() => setSelectedSupplierId(null)}
+            >
+              <Ionicons 
+                name={selectedSupplierId === null ? "radio-button-on" : "radio-button-off"} 
+                size={20} 
+                color={selectedSupplierId === null ? COLORS.primary : COLORS.textMuted} 
+              />
+              <Text style={[
+                styles.supplierText,
+                selectedSupplierId === null && styles.supplierTextActive
+              ]}>
+                General
+              </Text>
+            </Pressable>
+            
             {suppliers.map((supplier) => (
               <Pressable
                 key={supplier.id}
@@ -187,6 +233,7 @@ export default function ShoppingListNewScreen() {
               </Pressable>
             ))}
           </View>
+          )}
         </View>
 
         {/* Items Section */}
@@ -239,25 +286,33 @@ export default function ShoppingListNewScreen() {
 
               {searchQuery && (
                 <View style={styles.searchResults}>
-                  {supplierProducts
-                    .filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase()))
-                    .map((product) => (
+                  {ingredients
+                    .filter(ing => ing?.name?.toLowerCase().includes(searchQuery.toLowerCase()))
+                    .slice(0, 10)
+                    .map((ingredient) => (
                       <Pressable
-                        key={product.id}
+                        key={ingredient.id}
                         style={styles.productOption}
                         onPress={() => {
-                          setSelectedIngredient(product);
-                          setItemPrice(product.price);
-                          setItemSize(product.size);
+                          setSelectedIngredient({
+                            name: ingredient.name,
+                            unit: ingredient.preferred_unit || 'units',
+                            in_catalog: true,
+                          });
+                          setSearchQuery('');
                         }}
                       >
-                        <Ionicons name="cube" size={16} color={COLORS.primary} />
+                        <Ionicons name="nutrition" size={16} color={COLORS.primary} />
                         <View style={styles.productInfo}>
-                          <Text style={styles.productName}>{product.name}</Text>
-                          <Text style={styles.productDetails}>{product.size} • ${product.price}</Text>
+                          <Text style={styles.productName}>{ingredient.name}</Text>
+                          <Text style={styles.productDetails}>{ingredient.preferred_unit || 'units'}</Text>
                         </View>
                       </Pressable>
                     ))}
+                    
+                  {ingredients.filter(ing => ing?.name?.toLowerCase().includes(searchQuery.toLowerCase())).length === 0 && (
+                    <Text style={styles.noResults}>No ingredients found</Text>
+                  )}
                   
                   <Pressable
                     style={styles.createNewOption}
