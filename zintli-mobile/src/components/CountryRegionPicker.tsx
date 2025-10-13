@@ -187,6 +187,9 @@ export function CountryRegionPicker({
     country.code.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  console.log('🔍 Search query:', searchQuery);
+  console.log('📋 Filtered countries:', filteredCountries.length);
+
   const handleCountrySelect = (countryCode: string) => {
     console.log('✅ Country selected:', countryCode);
     onCountryChange(countryCode);
@@ -276,22 +279,34 @@ export function CountryRegionPicker({
             </View>
 
             <ScrollView style={styles.optionsList}>
-              {filteredCountries.map((country) => (
-                <Pressable
-                  key={country.code}
-                  style={[
-                    styles.option,
-                    selectedCountry === country.code && styles.optionActive,
-                  ]}
-                  onPress={() => handleCountrySelect(country.code)}
-                >
-                  <Text style={styles.optionText}>{country.name}</Text>
-                  <Text style={styles.optionSubtext}>{country.code}</Text>
-                  {selectedCountry === country.code && (
-                    <Ionicons name="checkmark" size={20} color={COLORS.primary} />
-                  )}
-                </Pressable>
-              ))}
+              {filteredCountries.length === 0 ? (
+                <View style={styles.emptyState}>
+                  <Text style={styles.emptyText}>No countries found</Text>
+                  <Text style={styles.emptySubtext}>Try a different search term</Text>
+                </View>
+              ) : (
+                filteredCountries.map((country, index) => {
+                  if (index === 0) {
+                    console.log('🗺️ Rendering first country:', country.name);
+                  }
+                  return (
+                    <Pressable
+                      key={country.code}
+                      style={[
+                        styles.option,
+                        selectedCountry === country.code && styles.optionActive,
+                      ]}
+                      onPress={() => handleCountrySelect(country.code)}
+                    >
+                      <Text style={styles.optionText}>{country.name}</Text>
+                      <Text style={styles.optionSubtext}>{country.code}</Text>
+                      {selectedCountry === country.code && (
+                        <Ionicons name="checkmark" size={20} color={COLORS.primary} />
+                      )}
+                    </Pressable>
+                  );
+                })
+              )}
             </ScrollView>
           </View>
         </Pressable>
