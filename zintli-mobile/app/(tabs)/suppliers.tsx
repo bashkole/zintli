@@ -27,6 +27,7 @@ export default function SuppliersScreen() {
       // Load supplier accounts for barcode display
       const accountsData = await backendAPIService.default.getSupplierAccounts();
       console.log('📋 Loaded accounts:', accountsData?.length || 0);
+      console.log('📋 Account data:', accountsData);
       
       // Parse description field to extract structured data
       const parsedSuppliers = suppliersData.map(supplier => {
@@ -34,6 +35,11 @@ export default function SuppliersScreen() {
         
         // Find account barcode for this supplier
         const supplierAccount = accountsData?.find(account => account.supermarket_id === supplier.id);
+        console.log(`🔍 Supplier ${supplier.id} (${supplier.name}):`, {
+          accounts_count: supplier.accounts_count,
+          found_account: supplierAccount,
+          barcode: supplierAccount?.account_barcode
+        });
         
         return {
           ...supplier,
@@ -204,15 +210,25 @@ export default function SuppliersScreen() {
             </View>
 
             {/* Barcode Display */}
-            {supplier.account_barcode && (
-              <View style={styles.barcodeSection}>
-                <View style={styles.barcodeContainer}>
-                  <Ionicons name="barcode" size={16} color={COLORS.accent} />
-                  <Text style={styles.barcodeText}>{supplier.account_barcode}</Text>
-                </View>
-                <Text style={styles.barcodeLabel}>Scan at store</Text>
-              </View>
-            )}
+            <View style={styles.barcodeSection}>
+              {supplier.account_barcode ? (
+                <>
+                  <View style={styles.barcodeContainer}>
+                    <Ionicons name="barcode" size={16} color={COLORS.accent} />
+                    <Text style={styles.barcodeText}>{supplier.account_barcode}</Text>
+                  </View>
+                  <Text style={styles.barcodeLabel}>Scan at store</Text>
+                </>
+              ) : (
+                <>
+                  <View style={styles.barcodeContainer}>
+                    <Ionicons name="barcode" size={16} color={COLORS.textMuted} />
+                    <Text style={[styles.barcodeText, { color: COLORS.textMuted }]}>No barcode</Text>
+                  </View>
+                  <Text style={styles.barcodeLabel}>Add account to generate</Text>
+                </>
+              )}
+            </View>
 
             <View style={styles.actionRow}>
               <Pressable 

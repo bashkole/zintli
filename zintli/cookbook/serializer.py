@@ -196,16 +196,40 @@ class SpaceFilterSerializer(serializers.ListSerializer):
 
 class UserSerializer(WritableNestedModelSerializer):
     display_name = serializers.SerializerMethodField('get_user_label')
+    name = serializers.SerializerMethodField('get_full_name')
+    role = serializers.SerializerMethodField('get_user_role')
 
     @extend_schema_field(str)
     def get_user_label(self, obj):
         return obj.get_user_display_name()
+    
+    @extend_schema_field(str)
+    def get_full_name(self, obj):
+        """Return full name for frontend compatibility"""
+        if obj.first_name and obj.last_name:
+            return f"{obj.first_name} {obj.last_name}".strip()
+        elif obj.first_name:
+            return obj.first_name
+        elif obj.last_name:
+            return obj.last_name
+        else:
+            return obj.username
+    
+    @extend_schema_field(str)
+    def get_user_role(self, obj):
+        """Return user role for frontend compatibility"""
+        if obj.is_superuser:
+            return 'admin'
+        elif obj.is_staff:
+            return 'manager'
+        else:
+            return 'chef'
 
     class Meta:
         list_serializer_class = SpaceFilterSerializer
         model = User
-        fields = ('id', 'username', 'first_name', 'last_name', 'display_name', 'is_staff', 'is_superuser', 'is_active')
-        read_only_fields = ('id', 'username', 'display_name', 'is_staff', 'is_superuser', 'is_active')
+        fields = ('id', 'username', 'first_name', 'last_name', 'display_name', 'name', 'role', 'email', 'is_staff', 'is_superuser', 'is_active')
+        read_only_fields = ('id', 'username', 'display_name', 'name', 'role', 'is_staff', 'is_superuser', 'is_active')
 
 
 class GroupSerializer(UniqueFieldsMixin, WritableNestedModelSerializer):

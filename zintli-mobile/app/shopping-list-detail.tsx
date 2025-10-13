@@ -150,7 +150,7 @@ export default function ShoppingListDetailScreen() {
     setIngredientSearch('');
   };
 
-  const handleEditList = () => {
+  const handleEditList = async () => {
     Alert.prompt(
       'Edit List Name',
       'Enter new name for this list',
@@ -158,10 +158,17 @@ export default function ShoppingListDetailScreen() {
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Save',
-          onPress: (newName) => {
+          onPress: async (newName) => {
             if (newName && newName.trim()) {
-              setShoppingList({ ...shoppingList, name: newName.trim() });
-              Alert.alert('Success', 'List name updated');
+              try {
+                console.log(`📝 Updating shopping list ${listId} name to: ${newName.trim()}`);
+                await backendService.updateShoppingList(listId, { name: newName.trim() });
+                setShoppingList({ ...shoppingList, name: newName.trim() });
+                Alert.alert('Success', 'List name updated');
+              } catch (error: any) {
+                console.error('Failed to update list name:', error);
+                Alert.alert('Error', error.message || 'Failed to update list name');
+              }
             }
           }
         }

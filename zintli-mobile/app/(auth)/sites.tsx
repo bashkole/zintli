@@ -20,10 +20,19 @@ export default function SitesScreen() {
 
   const loadSites = async () => {
     setLoading(true);
-    console.log('📍 Loading sites from database...');
-    // TODO: Load from API when endpoint is ready
-    setSites([]);
-    setLoading(false);
+    try {
+      console.log('📍 Loading sites from database...');
+      const backendAPIService = await import('../../src/services/backend-api');
+      const sitesData = await backendAPIService.default.getSites();
+      console.log('📦 Loaded sites:', sitesData?.length || 0);
+      console.log('📍 Sites data:', sitesData);
+      setSites(Array.isArray(sitesData) ? sitesData : []);
+    } catch (error) {
+      console.error('Failed to load sites:', error);
+      setSites([]);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const onRefresh = async () => {
