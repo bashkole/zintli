@@ -14,6 +14,16 @@ export default function SupplierDetailScreen() {
   const [supplier, setSupplier] = useState<any>(null);
   const [accounts, setAccounts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [editingHours, setEditingHours] = useState(false);
+  const [hours, setHours] = useState<any>({
+    monday: { open: '08:00', close: '17:00' },
+    tuesday: { open: '08:00', close: '17:00' },
+    wednesday: { open: '08:00', close: '17:00' },
+    thursday: { open: '08:00', close: '17:00' },
+    friday: { open: '08:00', close: '17:00' },
+    saturday: { open: '09:00', close: '13:00' },
+    sunday: { open: 'Closed', close: 'Closed' },
+  });
 
   useEffect(() => {
     loadSupplierDetails();
@@ -83,7 +93,7 @@ export default function SupplierDetailScreen() {
     };
   };
 
-  const handleDelete = async () => {
+  const handleDeleteSupplier = async () => {
     Alert.alert(
       'Delete Supplier',
       `Are you sure you want to delete "${supplier?.name}"? This cannot be undone.`,
@@ -104,6 +114,44 @@ export default function SupplierDetailScreen() {
         }
       ]
     );
+  };
+
+  const handleDeleteAccount = async (account: any) => {
+    Alert.alert(
+      'Delete Account',
+      `Are you sure you want to delete account "${account.account_number}"?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await backendService.deleteSupplierAccount(account.id);
+              Alert.alert('Success', 'Account deleted successfully');
+              await loadAccounts();
+            } catch (error: any) {
+              Alert.alert('Error', error.message || 'Failed to delete account');
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  const handleSaveHours = async () => {
+    try {
+      await backendService.updateSupplier(Number(supplierId), {
+        name: supplier.name,
+        opening_hours: hours,
+      });
+      
+      setEditingHours(false);
+      await loadSupplierDetails();
+      Alert.alert('Success', 'Opening hours saved successfully');
+    } catch (error: any) {
+      Alert.alert('Error', error.message || 'Failed to save opening hours');
+    }
   };
 
   if (loading || !supplier) {
@@ -243,8 +291,13 @@ export default function SupplierDetailScreen() {
                       </View>
                     )}
                   </View>
-                  <View style={[styles.statusBadge, account.is_active && styles.statusActive]}>
-                    <Text style={styles.statusText}>{account.is_active ? 'Active' : 'Inactive'}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View style={[styles.statusBadge, account.is_active && styles.statusActive]}>
+                      <Text style={styles.statusText}>{account.is_active ? 'Active' : 'Inactive'}</Text>
+                    </View>
+                    <Pressable onPress={() => handleDeleteAccount(account)} style={styles.accountDeleteButton}>
+                      <Ionicons name="trash-outline" size={18} color={COLORS.error} />
+                    </Pressable>
                   </View>
                 </View>
               </View>
@@ -258,38 +311,91 @@ export default function SupplierDetailScreen() {
           )}
         </View>
 
-        {/* Opening Hours - Coming Soon */}
-        {supplier.opening_hours ? (
-          <View style={styles.section}>
+        {/* Opening Hours */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Opening Hours</Text>
+            {!editingHours && (
+              <Pressable onPress={() => {
+                if (supplier.opening_hours) {
+                  setHours(supplier.opening_hours);
+                }
+                setEditingHours(true);
+              }}>
+                <Ionicons name={supplier.opening_hours ? "create-outline" : "add-circle"} size={24} color={COLORS.primary} />
+              </Pressable>
+            )}
+          </View>
+
+          {editingHours ? (
+            <View style={styles.hoursEditCard}>
+              {Object.entries(hours).map(([day, dayHours]: [string, any]) => (
+                <View key={day} style={styles.hourEditRow}>
+                  <Text style={styles.dayEditText}>{day.charAt(0).toUpperCase() + day.slice(1)}</Text>
+                  <View style={styles.timeInputs}>
+                    <TextInput
+                      style={styles.timeInput}
+                      value={dayHours.open}
+                      onChangeText={(text) => setHours({
+                        ...hours,
+                        [day]: { ...dayHours, open: text }
+                      })}
+                      placeholder="08:00"
+                      placeholderTextColor={COLORS.textMuted}
+                    />
+                    <Text style={styles.timeSeparator}>-</Text>
+                    <TextInput
+                      style={styles.timeInput}
+                      value={dayHours.close}
+                      onChangeText={(text) => setHours({
+                        ...hours,
+                        [day]: { ...dayHours, close: text }
+                      })}
+                      placeholder="17:00"
+                      placeholderTextColor={COLORS.textMuted}
+                    />
+                  </View>
+                </View>
+              ))}
+              
+              <View style={styles.hoursButtonRow}>
+                <Pressable 
+                  style={[styles.hoursButton, styles.cancelButton]}
+                  onPress={() => setEditingHours(false)}
+                >
+                  <Text style={styles.cancelButtonText}>Cancel</Text>
+                </Pressable>
+                <Pressable 
+                  style={[styles.hoursButton, styles.saveHoursButton]}
+                  onPress={handleSaveHours}
+                >
+                  <Text style={styles.saveHoursButtonText}>Save Hours</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : supplier.opening_hours ? (
             <View style={styles.hoursCard}>
-              {Object.entries(supplier.opening_hours).map(([day, hours]: [string, any]) => (
+              {Object.entries(supplier.opening_hours).map(([day, dayHours]: [string, any]) => (
                 <View key={day} style={styles.hourRow}>
                   <Text style={styles.dayText}>{day.charAt(0).toUpperCase() + day.slice(1)}</Text>
                   <Text style={styles.hoursText}>
-                    {hours.open === 'Closed' ? 'Closed' : `${hours.open} - ${hours.close}`}
+                    {dayHours.open === 'Closed' ? 'Closed' : `${dayHours.open} - ${dayHours.close}`}
                   </Text>
                 </View>
               ))}
             </View>
-          </View>
-        ) : (
-          <View style={styles.section}>
-            <View style={styles.comingSoonCard}>
-              <Ionicons name="time-outline" size={24} color={COLORS.accent} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.comingSoonTitle}>Opening Hours</Text>
-                <Text style={styles.comingSoonText}>
-                  Add opening hours to this supplier in a future update.
-                </Text>
-              </View>
+          ) : (
+            <View style={styles.emptyAccountsCard}>
+              <Ionicons name="time-outline" size={32} color={COLORS.textMuted} />
+              <Text style={styles.emptyText}>No opening hours set</Text>
+              <Text style={styles.emptySubtext}>Tap + to add opening hours</Text>
             </View>
-          </View>
-        )}
+          )
+        }
 
         {/* Actions */}
         <View style={styles.actionsSection}>
-          <Pressable style={styles.deleteButton} onPress={handleDelete}>
+          <Pressable style={styles.deleteButton} onPress={handleDeleteSupplier}>
             <Ionicons name="trash" size={20} color={COLORS.error} />
             <Text style={styles.deleteButtonText}>Delete Supplier</Text>
           </Pressable>
@@ -607,6 +713,80 @@ const styles = StyleSheet.create({
   hoursText: {
     fontSize: 15,
     color: COLORS.textSecondary,
+  },
+  accountDeleteButton: {
+    padding: 6,
+  },
+  hoursEditCard: {
+    backgroundColor: COLORS.backgroundLight,
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 12,
+  },
+  hourEditRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+  },
+  dayEditText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.foreground,
+    minWidth: 100,
+  },
+  timeInputs: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  timeInput: {
+    backgroundColor: COLORS.background,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    fontSize: 15,
+    color: COLORS.foreground,
+    minWidth: 70,
+    textAlign: 'center',
+  },
+  timeSeparator: {
+    fontSize: 15,
+    color: COLORS.textMuted,
+    fontWeight: '600',
+  },
+  hoursButtonRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 8,
+  },
+  hoursButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  cancelButton: {
+    backgroundColor: COLORS.backgroundLight,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  cancelButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  saveHoursButton: {
+    backgroundColor: COLORS.primary,
+  },
+  saveHoursButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.background,
   },
 });
 

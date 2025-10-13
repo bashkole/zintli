@@ -501,12 +501,15 @@ class BackendAPIService {
       await this.ensureToken();
       console.log(`🔧 Updating supplier ${id} in database:`, data.name);
       
+      const body: any = {};
+      if (data.name) body.name = data.name;
+      if (data.notes !== undefined) body.description = data.notes;
+      if (data.description !== undefined) body.description = data.description;
+      if (data.opening_hours !== undefined) body.opening_hours = data.opening_hours;
+      
       const response = await apiService.djangoRequest(`/api/supermarket/${id}/`, {
         method: 'PATCH',
-        body: {
-          name: data.name,
-          description: data.notes || data.description || '',
-        },
+        body,
       });
 
       if (!response.success) {
