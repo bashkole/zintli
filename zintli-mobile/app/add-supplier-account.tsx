@@ -54,34 +54,41 @@ export default function AddSupplierAccountScreen() {
     return baseCode + checksum;
   };
 
-  const handleCreate = () => {
-    if (!accountNumber.trim() || !selectedUserId || !selectedSiteId) {
-      Alert.alert('Validation Error', 'Account number, user, and site are required');
+  const handleCreate = async () => {
+    if (!accountNumber.trim() || !selectedUserId) {
+      Alert.alert('Validation Error', 'Account number and user are required');
       return;
     }
 
     const accountBarcode = generateAccountBarcode(accountNumber, supplierId);
 
     const accountData = {
-      supplier_id: supplierId,
+      supermarket: Number(supplierId),
       account_number: accountNumber,
       account_barcode: accountBarcode,
-      user_id: selectedUserId,
-      site_id: selectedSiteId,
+      user: selectedUserId,
+      site_name: sites.find(s => s.id === selectedSiteId)?.name || '',
       credit_limit: parseFloat(creditLimit || '0'),
       payment_terms: paymentTerms,
       is_active: true,
-      created_at: new Date().toISOString(),
     };
 
     console.log('Creating supplier account:', accountData);
     console.log('📷 Account barcode generated:', accountBarcode);
 
-    Alert.alert(
-      'Account Created!',
-      `Account ${accountNumber} has been linked to ${supplierName}\n\nBarcode: ${accountBarcode}`,
-      [{ text: 'OK', onPress: () => router.back() }]
-    );
+    try {
+      const result = await backendService.createSupplierAccount(accountData);
+      console.log('✅ Account created:', result);
+      
+        Alert.alert(
+        'Account Created!',
+        `Account ${accountNumber} has been linked to ${supplierName}\n\nBarcode: ${accountBarcode}`,
+        [{ text: 'OK', onPress: () => router.back() }]
+      );
+    } catch (error: any) {
+      console.error('❌ Failed to create supplier account:', error);
+      Alert.alert('Error', error.message || 'Failed to create supplier account');
+    }
   };
 
   return (

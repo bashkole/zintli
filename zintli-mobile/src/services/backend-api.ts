@@ -545,6 +545,80 @@ class BackendAPIService {
     }
   }
 
+  async getSupplierAccounts(supplierId?: number): Promise<any[]> {
+    try {
+      await this.ensureToken();
+      const url = supplierId 
+        ? `/api/supplier-account/?supermarket=${supplierId}`
+        : '/api/supplier-account/';
+      
+      console.log(`📖 Fetching supplier accounts from database${supplierId ? ` for supplier ${supplierId}` : ''}...`);
+      
+      const response = await apiService.djangoRequest(url, {
+        method: 'GET',
+        cache: true,
+      });
+
+      if (!response.success) {
+        console.warn('⚠️ Failed to fetch supplier accounts');
+        return [];
+      }
+
+      const accounts = response.data?.results || response.data || [];
+      console.log(`✅ Loaded ${accounts.length} supplier accounts`);
+      return Array.isArray(accounts) ? accounts : [];
+    } catch (error) {
+      console.error('❌ Failed to fetch supplier accounts:', error);
+      return [];
+    }
+  }
+
+  async createSupplierAccount(data: any): Promise<any> {
+    try {
+      await this.ensureToken();
+      console.log('🔨 Creating supplier account in database:', data.account_number);
+      
+      const response = await apiService.djangoRequest('/api/supplier-account/', {
+        method: 'POST',
+        body: data,
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to create supplier account');
+      }
+
+      // CRITICAL: Clear cache so next GET returns fresh data
+      apiService.clearCache();
+      console.log('✅ Supplier account created in database, cache cleared');
+      return response.data;
+    } catch (error: any) {
+      console.error('❌ Failed to create supplier account:', error);
+      throw error;
+    }
+  }
+
+  async deleteSupplierAccount(id: number): Promise<void> {
+    try {
+      await this.ensureToken();
+      console.log(`🗑️ Deleting supplier account ${id} from database`);
+      
+      const response = await apiService.djangoRequest(`/api/supplier-account/${id}/`, {
+        method: 'DELETE',
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to delete supplier account');
+      }
+
+      // CRITICAL: Clear cache so next GET returns fresh data
+      apiService.clearCache();
+      console.log(`✅ Supplier account ${id} deleted from database, cache cleared`);
+    } catch (error: any) {
+      console.error(`❌ Failed to delete supplier account ${id}:`, error);
+      throw error;
+    }
+  }
+
   async getSites(): Promise<any[]> {
     console.log('⚠️ Sites API - using Space API for now');
     return this.getOrganizations();
