@@ -465,10 +465,15 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: COLORS.foreground,
+    marginRight: 8,
   },
   optionSubtext: {
-    fontSize: 12,
+    fontSize: 13,
+    fontWeight: '500',
     color: COLORS.textMuted,
+    marginRight: 12,
+    minWidth: 32,
+    textAlign: 'right',
   },
   emptyState: {
     padding: 40,
