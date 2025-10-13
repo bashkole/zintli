@@ -2972,7 +2972,14 @@ class ShoppingListRecipeViewSet(LoggingMixin, viewsets.ModelViewSet):
     pagination_class = DefaultPagination
 
     def get_queryset(self):
-        self.queryset = self.queryset.filter(Q(entries__space=self.request.space) | Q(recipe__space=self.request.space) | Q(mealplan__space=self.request.space))
+        # Filter by space: entries, recipe, or mealplan must be in user's space
+        # OR created_by is the user (for standalone lists without entries yet)
+        self.queryset = self.queryset.filter(
+            Q(entries__space=self.request.space) | 
+            Q(recipe__space=self.request.space) | 
+            Q(mealplan__space=self.request.space) |
+            Q(created_by=self.request.user)  # ← ADDED: Include lists created by user
+        )
 
         # TODO implement test for this
         if not self.detail:
