@@ -1592,6 +1592,7 @@ class SupermarketViewSet(LoggingMixin, StandardFilterModelViewSet, DeleteRelatio
     serializer_class = SupermarketSerializer
     permission_classes = [CustomIsUser & CustomTokenHasReadWriteScope]
     pagination_class = DefaultPagination
+    http_method_names = ['get', 'post', 'patch', 'delete']
 
     def get_queryset(self):
         self.queryset = self.queryset.filter(space=self.request.space)

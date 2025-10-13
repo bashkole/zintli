@@ -4,6 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
+import backendService from '../src/services/backend-api';
+import { CountryRegionPicker } from '../src/components/CountryRegionPicker';
 
 export default function EditSupplierScreen() {
   const router = useRouter();
@@ -15,8 +17,8 @@ export default function EditSupplierScreen() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
-  const [country, setCountry] = useState('');
-  const [region, setRegion] = useState('');
+  const [countryCode, setCountryCode] = useState('');
+  const [regionCode, setRegionCode] = useState<string | undefined>(undefined);
   const [orderCutTime, setOrderCutTime] = useState('14:00');
   const [notes, setNotes] = useState('');
 
@@ -30,32 +32,35 @@ export default function EditSupplierScreen() {
     console.log('📝 Editing supplier:', supplierId, supplierNameParam);
   }, []);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!supplierName.trim()) {
       Alert.alert('Error', 'Supplier name is required');
       return;
     }
 
-    if (!country.trim()) {
-      Alert.alert('Validation Error', 'Country is required for tax rate determination');
-      return;
+    try {
+      // Build description string (same format as create)
+      const countries: Record<string, string> = {
+        'US': 'United States', 'GB': 'United Kingdom', 'FR': 'France', 
+        'DE': 'Germany', 'ES': 'Spain', 'IT': 'Italy', 'NL': 'Netherlands',
+        // Add more as needed
+      };
+      const countryName = countries[countryCode] || countryCode;
+
+      const supplierData = {
+        name: supplierName,
+        notes: `Email: ${email}, Phone: ${phone}, Address: ${address}, Country: ${countryName}, Region: ${regionCode || ''}, Order Cut Time: ${orderCutTime}, Notes: ${notes}`,
+      };
+
+      await backendService.updateSupplier(Number(supplierId), supplierData);
+      
+      Alert.alert('Success', 'Supplier updated successfully', [
+        { text: 'OK', onPress: () => router.back() }
+      ]);
+    } catch (error: any) {
+      console.error('❌ Failed to update supplier:', error);
+      Alert.alert('Error', error.message || 'Failed to update supplier');
     }
-
-    console.log('Updating supplier:', {
-      id: params.id,
-      name: supplierName,
-      email,
-      phone,
-      address,
-      country,
-      region,
-      order_cut_time: orderCutTime,
-      notes,
-    });
-
-    Alert.alert('Success', 'Supplier updated successfully', [
-      { text: 'OK', onPress: () => router.back() }
-    ]);
   };
 
   return (

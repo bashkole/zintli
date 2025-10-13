@@ -21,12 +21,52 @@ export default function SuppliersScreen() {
     try {
       const suppliersData = await backendService.getSuppliers();
       console.log('📦 Loaded suppliers:', suppliersData.length);
-      setSuppliers(suppliersData);
+      
+      // Parse description field to extract structured data
+      const parsedSuppliers = suppliersData.map(supplier => {
+        const parsed = parseSupplierDescription(supplier.description || '');
+        return {
+          ...supplier,
+          email: parsed.email || 'No email',
+          phone: parsed.phone || 'No phone',
+          address: parsed.address || 'No address',
+          country: parsed.country || '',
+          region: parsed.region || '',
+          orderCutTime: parsed.orderCutTime || '14:00',
+          notes: parsed.notes || '',
+          accounts: 0, // TODO: Load from actual supplier accounts API
+        };
+      });
+      
+      setSuppliers(parsedSuppliers);
     } catch (error) {
       console.error('Failed to load suppliers:', error);
       setSuppliers([]);
     }
     setLoading(false);
+  };
+
+  const parseSupplierDescription = (description: string) => {
+    // Description format: "Email: x, Phone: y, Address: z, Country: c, Region: r, Order Cut Time: t, Notes: n"
+    const parts: any = {};
+    const regex = /(\w+(?:\s+\w+)*):\s*([^,]*?)(?=,\s*\w+(?:\s+\w+)*:|$)/g;
+    let match;
+    
+    while ((match = regex.exec(description)) !== null) {
+      const key = match[1].toLowerCase().replace(/\s+/g, '_');
+      const value = match[2].trim();
+      parts[key] = value;
+    }
+    
+    return {
+      email: parts.email || '',
+      phone: parts.phone || '',
+      address: parts.address || '',
+      country: parts.country || '',
+      region: parts.region || '',
+      orderCutTime: parts.order_cut_time || '14:00',
+      notes: parts.notes || '',
+    };
   };
 
   const onRefresh = async () => {
@@ -41,6 +81,45 @@ export default function SuppliersScreen() {
 
   const handleEmail = (email: string) => {
     Linking.openURL(`mailto:${email}`);
+  };
+
+  const handleEdit = (supplier: any) => {
+    const parsed = parseSupplierDescription(supplier.description || '');
+    router.push({
+      pathname: '/edit-supplier',
+      params: {
+        id: supplier.id,
+        name: supplier.name,
+        email: parsed.email,
+        phone: parsed.phone,
+        address: parsed.address,
+        country: parsed.country,
+        region: parsed.region,
+      }
+    });
+  };
+
+  const handleDelete = (supplier: any) => {
+    Alert.alert(
+      'Delete Supplier',
+      `Are you sure you want to delete "${supplier.name}"? This cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await backendService.deleteSupplier(supplier.id);
+              Alert.alert('Success', `Supplier "${supplier.name}" has been deleted`);
+              await loadSuppliers();
+            } catch (error: any) {
+              Alert.alert('Error', error.message || 'Failed to delete supplier');
+            }
+          }
+        }
+      ]
+    );
   };
 
   return (
@@ -84,12 +163,20 @@ export default function SuppliersScreen() {
                   <Ionicons name="mail" size={14} color={COLORS.textMuted} />
                   <Text style={styles.contactText}>{supplier.email}</Text>
                 </View>
-                {supplier.first_account_barcode && (
-                  <View style={styles.barcodeRow}>
-                    <Ionicons name="barcode" size={14} color={COLORS.accent} />
-                    <Text style={styles.barcodeText}>{supplier.first_account_barcode}</Text>
+                {supplier.country && (
+                  <View style={styles.contactRow}>
+                    <Ionicons name="location" size={14} color={COLORS.textMuted} />
+                    <Text style={styles.contactText}>{supplier.country}</Text>
                   </View>
                 )}
+              </View>
+              <View style={styles.actionIcons}>
+                <Pressable onPress={() => handleEdit(supplier)} style={styles.iconButton}>
+                  <Ionicons name="create-outline" size={20} color={COLORS.primary} />
+                </Pressable>
+                <Pressable onPress={() => handleDelete(supplier)} style={styles.iconButton}>
+                  <Ionicons name="trash-outline" size={20} color={COLORS.error} />
+                </Pressable>
               </View>
             </View>
 
@@ -204,12 +291,30 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.foreground,
   },
+  actionIcons: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  iconButton: {
+    padding: 8,
+  },
   contactRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
   contactText: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+  },
+  addressRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginTop: 4,
+  },
+  addressText: {
+    flex: 1,
     fontSize: 13,
     color: COLORS.textSecondary,
   },

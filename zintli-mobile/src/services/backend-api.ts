@@ -496,6 +496,55 @@ class BackendAPIService {
     }
   }
 
+  async updateSupplier(id: number, data: any): Promise<any> {
+    try {
+      await this.ensureToken();
+      console.log(`🔧 Updating supplier ${id} in database:`, data.name);
+      
+      const response = await apiService.djangoRequest(`/api/supermarket/${id}/`, {
+        method: 'PATCH',
+        body: {
+          name: data.name,
+          description: data.notes || data.description || '',
+        },
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to update supplier');
+      }
+
+      // CRITICAL: Clear cache so next GET returns fresh data
+      apiService.clearCache();
+      console.log(`✅ Supplier ${id} updated in database, cache cleared`);
+      return response.data;
+    } catch (error: any) {
+      console.error(`❌ Failed to update supplier ${id}:`, error);
+      throw error;
+    }
+  }
+
+  async deleteSupplier(id: number): Promise<void> {
+    try {
+      await this.ensureToken();
+      console.log(`🗑️ Deleting supplier ${id} from database`);
+      
+      const response = await apiService.djangoRequest(`/api/supermarket/${id}/`, {
+        method: 'DELETE',
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to delete supplier');
+      }
+
+      // CRITICAL: Clear cache so next GET returns fresh data
+      apiService.clearCache();
+      console.log(`✅ Supplier ${id} deleted from database, cache cleared`);
+    } catch (error: any) {
+      console.error(`❌ Failed to delete supplier ${id}:`, error);
+      throw error;
+    }
+  }
+
   async getSites(): Promise<any[]> {
     console.log('⚠️ Sites API - using Space API for now');
     return this.getOrganizations();
