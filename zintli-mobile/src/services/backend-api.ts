@@ -495,11 +495,23 @@ class BackendAPIService {
   async updateUser(id: number, data: any): Promise<User> {
     try {
       await this.ensureToken();
-      console.log(`🔧 Updating user ${id} in database`);
+      console.log(`🔧 Updating user ${id} in database`, data);
+      
+      // Transform frontend fields to Django User model fields
+      const body: any = {};
+      if (data.name) {
+        const nameParts = data.name.trim().split(' ');
+        body.first_name = nameParts[0] || '';
+        body.last_name = nameParts.slice(1).join(' ') || '';
+      }
+      if (data.first_name !== undefined) body.first_name = data.first_name;
+      if (data.last_name !== undefined) body.last_name = data.last_name;
+      if (data.email !== undefined) body.email = data.email;
+      // Note: username, role, organization_id cannot be changed via PATCH /api/user/{id}/
       
       const response = await apiService.djangoRequest(`/api/user/${id}/`, {
         method: 'PATCH',
-        body: data,
+        body,
       });
 
       if (!response.success) {

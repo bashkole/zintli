@@ -232,6 +232,18 @@ export default function SettingsScreen() {
                     // Import AsyncStorage
                     const AsyncStorage = await import('@react-native-async-storage/async-storage');
                     
+                    // Call backend logout endpoint
+                    try {
+                      const apiService = await import('../../src/services/api');
+                      console.log('📞 Calling logout API...');
+                      const response = await apiService.default.djangoRequest('/api/auth/logout/', {
+                        method: 'POST',
+                      });
+                      console.log('✅ Logout API called:', response);
+                    } catch (apiError) {
+                      console.warn('⚠️ Logout API failed (non-critical):', apiError);
+                    }
+                    
                     // Clear ALL AsyncStorage data
                     console.log('📦 Clearing all storage...');
                     await AsyncStorage.default.clear();
@@ -239,12 +251,13 @@ export default function SettingsScreen() {
                     // Clear API token
                     const apiService = await import('../../src/services/api');
                     apiService.default.clearToken();
+                    apiService.default.clearCache();
                     
                     console.log('✅ All data cleared');
-                    console.log('🔄 Navigating to welcome screen...');
+                    console.log('🔄 Navigating to login screen...');
                     
-                    // Navigate to root (welcome screen)
-                    router.replace('/');
+                    // Navigate to login screen (not index, which shows welcome)
+                    router.replace('/(auth)/login');
                     
                     console.log('✅ Logout complete');
                   } catch (error) {
