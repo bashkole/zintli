@@ -130,33 +130,14 @@ export default function EditSupplierScreen() {
             />
           </View>
 
-          <View style={styles.inputContainer}>
-            <Text style={styles.label}>Country *</Text>
-            <TextInput
-              style={styles.input}
-              value={country}
-              onChangeText={setCountry}
-              placeholder="e.g., Netherlands, United States, Canada"
-              placeholderTextColor={COLORS.textMuted}
-            />
-            <Text style={styles.helpText}>
-              Required for automatic tax rate assignment
-            </Text>
-          </View>
-
-          <View style={styles.inputContainer}>
-            <Text style={styles.label}>State/Province/Region</Text>
-            <TextInput
-              style={styles.input}
-              value={region}
-              onChangeText={setRegion}
-              placeholder="e.g., California, Ontario, New York"
-              placeholderTextColor={COLORS.textMuted}
-            />
-            <Text style={styles.helpText}>
-              Optional: For countries with state-specific tax rates (US, Canada)
-            </Text>
-          </View>
+          <CountryRegionPicker
+            label="Country"
+            selectedCountry={countryCode}
+            selectedRegion={regionCode}
+            onCountryChange={setCountryCode}
+            onRegionChange={setRegionCode}
+            required={true}
+          />
 
           <View style={styles.inputContainer}>
             <Text style={styles.label}>Order Cut-off Time</Text>
