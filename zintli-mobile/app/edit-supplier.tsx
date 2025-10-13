@@ -27,8 +27,16 @@ export default function EditSupplierScreen() {
     if (params.email) setEmail(params.email as string);
     if (params.phone) setPhone(params.phone as string);
     if (params.address) setAddress(params.address as string);
-    if (params.country) setCountry(params.country as string);
-    if (params.region) setRegion(params.region as string);
+    if (params.country) {
+      // Convert country name to code if needed
+      const countryNameToCode: Record<string, string> = {
+        'United States': 'US', 'United Kingdom': 'GB', 'France': 'FR',
+        'Germany': 'DE', 'Spain': 'ES', 'Italy': 'IT', 'Netherlands': 'NL',
+      };
+      const country = params.country as string;
+      setCountryCode(countryNameToCode[country] || country);
+    }
+    if (params.region) setRegionCode(params.region as string);
     console.log('📝 Editing supplier:', supplierId, supplierNameParam);
   }, []);
 
