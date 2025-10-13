@@ -1,34 +1,115 @@
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Linking } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import { useState, useEffect } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
+import backendService from '../src/services/backend-api';
 
 export default function SupplierDetailScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
-  const supplierName = params.name as string;
+  const supplierId = params.id as string;
 
-  const supplier = {
-    name: supplierName,
-    email: 'orders@supplier.com',
-    phone: '+1 (555) 123-4567',
-    address: '123 Supplier Street, City, Country',
-    order_cut_time: '14:00',
-    opening_hours: {
-      monday: { open: '08:00', close: '17:00' },
-      tuesday: { open: '08:00', close: '17:00' },
-      wednesday: { open: '08:00', close: '17:00' },
-      thursday: { open: '08:00', close: '17:00' },
-      friday: { open: '08:00', close: '17:00' },
-      saturday: { open: '09:00', close: '13:00' },
-      sunday: { open: 'Closed', close: 'Closed' },
-    },
-    accounts: [
-      { id: 1, account_number: 'ACC-001', user: 'Admin User', site: 'Main Kitchen', active: true, barcode: '2000014829473' },
-      { id: 2, account_number: 'ACC-002', user: 'John Doe', site: 'Downtown Branch', active: true, barcode: '2000024830583' },
-    ],
+  const [supplier, setSupplier] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    loadSupplierDetails();
+  }, []);
+
+  const loadSupplierDetails = async () => {
+    try {
+      const allSuppliers = await backendService.getSuppliers();
+      const found = allSuppliers.find(s => s.id === Number(supplierId));
+      
+      if (found) {
+        // Parse description field
+        const parsed = parseSupplierDescription(found.description || '');
+        setSupplier({
+          ...found,
+          email: parsed.email || 'No email provided',
+          phone: parsed.phone || 'No phone provided',
+          address: parsed.address || 'No address provided',
+          country: parsed.country || '',
+          region: parsed.region || '',
+          order_cut_time: parsed.orderCutTime || '14:00',
+          notes: parsed.notes || '',
+        });
+      } else {
+        Alert.alert('Error', 'Supplier not found');
+        router.back();
+      }
+    } catch (error) {
+      console.error('Failed to load supplier:', error);
+      Alert.alert('Error', 'Failed to load supplier details');
+    } finally {
+      setLoading(false);
+    }
   };
+
+  const parseSupplierDescription = (description: string) => {
+    const parts: any = {};
+    const regex = /(\w+(?:\s+\w+)*):\s*([^,]*?)(?=,\s*\w+(?:\s+\w+)*:|$)/g;
+    let match;
+    
+    while ((match = regex.exec(description)) !== null) {
+      const key = match[1].toLowerCase().replace(/\s+/g, '_');
+      const value = match[2].trim();
+      parts[key] = value;
+    }
+    
+    return {
+      email: parts.email || '',
+      phone: parts.phone || '',
+      address: parts.address || '',
+      country: parts.country || '',
+      region: parts.region || '',
+      orderCutTime: parts.order_cut_time || '14:00',
+      notes: parts.notes || '',
+    };
+  };
+
+  const handleDelete = async () => {
+    Alert.alert(
+      'Delete Supplier',
+      `Are you sure you want to delete "${supplier?.name}"? This cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await backendService.deleteSupplier(Number(supplierId));
+              Alert.alert('Success', 'Supplier deleted successfully');
+              router.back();
+            } catch (error: any) {
+              Alert.alert('Error', error.message || 'Failed to delete supplier');
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  if (loading || !supplier) {
+    return (
+      <View style={styles.container}>
+        <StatusBar style="light" />
+        <View style={styles.header}>
+          <Pressable onPress={() => router.back()}>
+            <Ionicons name="arrow-back" size={24} color={COLORS.foreground} />
+          </Pressable>
+          <Text style={styles.headerTitle}>Loading...</Text>
+          <View style={{ width: 24 }} />
+        </View>
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+          <Text style={{ color: COLORS.textMuted }}>Loading supplier details...</Text>
+        </View>
+      </View>
+    );
+  }
 
   const generateAccountBarcode = (accountNumber: string, supplierId: number): string => {
     const supplierCode = String(supplierId).padStart(3, '0');
@@ -57,7 +138,15 @@ export default function SupplierDetailScreen() {
         <Text style={styles.headerTitle}>{supplier.name}</Text>
         <Pressable onPress={() => router.push({
           pathname: '/edit-supplier',
-          params: { id: params.id, name: supplier.name }
+          params: { 
+            id: params.id, 
+            name: supplier.name,
+            email: supplier.email,
+            phone: supplier.phone,
+            address: supplier.address,
+            country: supplier.country,
+            region: supplier.region,
+          }
         })}>
           <Ionicons name="create-outline" size={24} color={COLORS.primary} />
         </Pressable>
@@ -92,20 +181,9 @@ export default function SupplierDetailScreen() {
           </View>
         </View>
 
-        {/* Opening Hours */}
+        {/* Order Cut-off Time */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Opening Hours</Text>
-          <View style={styles.hoursCard}>
-            {Object.entries(supplier.opening_hours).map(([day, hours]) => (
-              <View key={day} style={styles.hourRow}>
-                <Text style={styles.dayText}>{day.charAt(0).toUpperCase() + day.slice(1)}</Text>
-                <Text style={styles.hoursText}>
-                  {hours.open === 'Closed' ? 'Closed' : `${hours.open} - ${hours.close}`}
-                </Text>
-              </View>
-            ))}
-          </View>
-          
+          <Text style={styles.sectionTitle}>Order Information</Text>
           <View style={styles.infoBox}>
             <Ionicons name="time" size={18} color={COLORS.accent} />
             <Text style={styles.infoText}>
@@ -114,65 +192,32 @@ export default function SupplierDetailScreen() {
           </View>
         </View>
 
-        {/* Accounts */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Linked Accounts ({supplier.accounts.length})</Text>
-            <Pressable onPress={() => router.push({
-              pathname: '/add-supplier-account',
-              params: { supplierId: params.id, supplierName: supplier.name }
-            })}>
-              <Ionicons name="add-circle" size={24} color={COLORS.primary} />
-            </Pressable>
+        {/* Additional Notes */}
+        {supplier.notes && supplier.notes.trim() && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Notes</Text>
+            <View style={styles.notesCard}>
+              <Text style={styles.notesText}>{supplier.notes}</Text>
+            </View>
           </View>
+        )}
 
-          {supplier.accounts.map((account) => (
-            <Pressable 
-              key={account.id} 
-              style={styles.accountCard}
-              onPress={() => router.push({
-                pathname: '/manage-supplier-account',
-                params: { 
-                  accountId: account.id,
-                  supplierId: params.id,
-                  supplierName: supplier.name
-                }
-              })}
-            >
-              <View style={styles.accountHeader}>
-                <Ionicons name="card" size={20} color={COLORS.primary} />
-                <View style={styles.accountInfo}>
-                  <Text style={styles.accountNumber}>{account.account_number}</Text>
-                  <Text style={styles.accountUser}>{account.user}</Text>
-                  <Text style={styles.accountSite}>{account.site}</Text>
-                  {account.barcode && (
-                    <View style={styles.barcodeRow}>
-                      <Ionicons name="barcode" size={14} color={COLORS.accent} />
-                      <Text style={styles.barcodeText}>{account.barcode}</Text>
-                    </View>
-                  )}
-                </View>
-                <View style={[styles.statusBadge, account.active && styles.statusActive]}>
-                  <Text style={styles.statusText}>{account.active ? 'Active' : 'Inactive'}</Text>
-                </View>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} />
-            </Pressable>
-          ))}
+        {/* Info: Opening Hours & Accounts Coming Soon */}
+        <View style={styles.section}>
+          <View style={styles.comingSoonCard}>
+            <Ionicons name="information-circle" size={24} color={COLORS.accent} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.comingSoonTitle}>Opening Hours & Accounts</Text>
+              <Text style={styles.comingSoonText}>
+                Opening hours management and supplier account linking features will be available in a future update.
+              </Text>
+            </View>
+          </View>
         </View>
 
         {/* Actions */}
         <View style={styles.actionsSection}>
-          <Pressable style={styles.deleteButton} onPress={() => {
-            Alert.alert(
-              'Delete Supplier',
-              `Are you sure you want to delete ${supplier.name}?`,
-              [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Delete', style: 'destructive', onPress: () => router.back() }
-              ]
-            );
-          }}>
+          <Pressable style={styles.deleteButton} onPress={handleDelete}>
             <Ionicons name="trash" size={20} color={COLORS.error} />
             <Text style={styles.deleteButtonText}>Delete Supplier</Text>
           </Pressable>
@@ -352,29 +397,38 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.error,
   },
-  form: {
-    padding: 24,
-    gap: 20,
-  },
-  logoSection: {
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  logoPlaceholder: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
+  notesCard: {
     backgroundColor: COLORS.backgroundLight,
-    borderWidth: 2,
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
     borderColor: COLORS.border,
-    borderStyle: 'dashed',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
   },
-  logoText: {
-    fontSize: 12,
-    color: COLORS.textMuted,
+  notesText: {
+    fontSize: 15,
+    color: COLORS.foreground,
+    lineHeight: 22,
+  },
+  comingSoonCard: {
+    backgroundColor: COLORS.accent + '15',
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: COLORS.accent,
+    flexDirection: 'row',
+    gap: 12,
+    alignItems: 'flex-start',
+  },
+  comingSoonTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.foreground,
+    marginBottom: 4,
+  },
+  comingSoonText: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    lineHeight: 20,
   },
 });
 
