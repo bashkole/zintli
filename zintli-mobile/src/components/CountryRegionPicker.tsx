@@ -443,17 +443,22 @@ const styles = StyleSheet.create({
     color: COLORS.foreground,
   },
   optionsList: {
-    flex: 1,
+    flexGrow: 1,
     paddingHorizontal: 16,
+    paddingVertical: 16,
+    minHeight: 400,  // Ensure scrollview has height
   },
   option: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 16,
+    justifyContent: 'space-between',
+    padding: 18,
     borderRadius: 12,
-    marginBottom: 8,
+    marginBottom: 10,
     backgroundColor: COLORS.backgroundLight,
-    gap: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    minHeight: 64,  // Tall enough to see and tap
   },
   optionActive: {
     backgroundColor: COLORS.primary + '15',
