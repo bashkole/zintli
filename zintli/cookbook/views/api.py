@@ -728,11 +728,11 @@ class UserViewSet(LoggingMixin, viewsets.ModelViewSet):
                 
                 group = Group.objects.get(name=group_name)
                 
-                # Create UserSpace
+                # Create UserSpace (active by default so user can use it immediately)
                 user_space = UserSpace.objects.create(
                     user=user,
                     space=space,
-                    active=False
+                    active=True  # Active so user can login and use app immediately
                 )
                 user_space.groups.add(group)
                 
