@@ -34,11 +34,12 @@ export default function SuppliersScreen() {
           region: parsed.region || '',
           orderCutTime: parsed.orderCutTime || '14:00',
           notes: parsed.notes || '',
-          accounts: 0, // TODO: Load from actual supplier accounts API
+          accounts: supplier.accounts_count || 0, // Use accounts_count from API response
         };
       });
       
       setSuppliers(parsedSuppliers);
+      console.log('✅ Suppliers loaded with account counts');
     } catch (error) {
       console.error('Failed to load suppliers:', error);
       setSuppliers([]);

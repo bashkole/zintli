@@ -62,9 +62,12 @@ export default function SupplierDetailScreen() {
 
   const loadAccounts = async () => {
     try {
+      console.log(`📖 Loading accounts for supplier ${supplierId}...`);
       const allAccounts = await backendService.getSupplierAccounts(Number(supplierId));
-      console.log(`📋 Loaded ${allAccounts.length} accounts for supplier ${supplierId}`);
-      setAccounts(allAccounts);
+      const accountsArray = Array.isArray(allAccounts) ? allAccounts : [];
+      console.log(`📋 Loaded ${accountsArray.length} accounts for supplier ${supplierId}`);
+      console.log('Account data:', accountsArray);
+      setAccounts(accountsArray);
     } catch (error) {
       console.error('Failed to load accounts:', error);
       setAccounts([]);

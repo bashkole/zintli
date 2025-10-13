@@ -15,11 +15,17 @@ export default function ShoppingScreen() {
   }, []);
 
   const loadShoppingLists = async () => {
-    console.log('🛒 Loading shopping lists...');
-    const backendService = await import('../../src/services/backend');
-    const lists = await backendService.default.getShoppingLists();
-    console.log('📦 Loaded shopping lists:', lists.length);
-    setShoppingLists(lists);
+    try {
+      console.log('🛒 Loading shopping lists from database...');
+      const backendAPIService = await import('../../src/services/backend-api');
+      const lists = await backendAPIService.default.getShoppingLists();
+      console.log('📦 Loaded shopping lists:', lists?.length || 0);
+      console.log('Shopping lists data:', lists);
+      setShoppingLists(Array.isArray(lists) ? lists : []);
+    } catch (error) {
+      console.error('❌ Failed to load shopping lists:', error);
+      setShoppingLists([]);
+    }
   };
 
   const onRefresh = async () => {

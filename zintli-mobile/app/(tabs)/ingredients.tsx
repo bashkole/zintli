@@ -29,10 +29,11 @@ export default function IngredientsScreen() {
   const loadIngredients = async () => {
     setLoading(true);
     try {
-      console.log('🥬 Loading ingredients...');
-      const backendService = await import('../../src/services/backend');
-      const allIngredients = await backendService.default.getIngredients();
+      console.log('🥬 Loading ingredients from database...');
+      const backendAPIService = await import('../../src/services/backend-api');
+      const allIngredients = await backendAPIService.default.getIngredients();
       console.log('📦 Loaded ingredients:', allIngredients?.length || 0);
+      console.log('Ingredients data:', allIngredients);
       // Ensure ingredients is always an array
       setIngredients(Array.isArray(allIngredients) ? allIngredients : []);
     } catch (error) {
