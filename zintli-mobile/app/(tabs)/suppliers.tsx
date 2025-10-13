@@ -353,6 +353,25 @@ const styles = StyleSheet.create({
     color: COLORS.accent,
     fontWeight: '600',
   },
+  barcodeSection: {
+    marginTop: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: COLORS.surface,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  barcodeContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 4,
+  },
+  barcodeLabel: {
+    fontSize: 10,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+  },
   supplierStats: {
     flexDirection: 'row',
     justifyContent: 'space-around',
