@@ -20,6 +20,8 @@ export default function IngredientsScreen() {
     loadIngredients();
   }, []);
 
+  // Reload data when screen comes into focus
+  // Reload data when screen comes into focus
   useFocusEffect(
     React.useCallback(() => {
       loadIngredients();

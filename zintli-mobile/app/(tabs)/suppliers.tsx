@@ -2,7 +2,7 @@ import { View, Text, StyleSheet, ScrollView, Pressable, Alert, RefreshControl, L
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import COLORS from '../../src/constants/colors';
 import backendService from '../../src/services/backend-api';
 
@@ -15,6 +15,13 @@ export default function SuppliersScreen() {
   useEffect(() => {
     loadSuppliers();
   }, []);
+
+  // Reload data when screen comes into focus
+  useFocusEffect(
+    React.useCallback(() => {
+      loadSuppliers();
+    }, [])
+  );
 
   const loadSuppliers = async () => {
     setLoading(true);

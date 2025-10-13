@@ -744,8 +744,21 @@ class BackendAPIService {
   }
 
   async getSites(): Promise<any[]> {
-    console.log('⚠️ Sites API - using Space API for now');
-    return this.getOrganizations();
+    await this.ensureToken();
+    console.log('📍 Loading sites from database...');
+    
+    const response = await apiService.djangoRequest('/api/site/', {
+      method: 'GET',
+    });
+
+    if (!response.success) {
+      console.error('Failed to load sites:', response.error);
+      return [];
+    }
+
+    const sites = response.data?.results || response.data || [];
+    console.log(`✅ Loaded ${sites.length} sites from database`);
+    return sites;
   }
 
   async getTaxRates(regionId?: string): Promise<any[]> {

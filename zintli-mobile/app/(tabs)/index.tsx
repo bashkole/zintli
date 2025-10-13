@@ -3,9 +3,10 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import COLORS from '../../src/constants/colors';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import React from 'react';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -25,14 +26,25 @@ export default function HomeScreen() {
     loadDashboardData();
   }, []);
 
+  // Reload data when screen comes into focus
+  useFocusEffect(
+    React.useCallback(() => {
+      loadDashboardData();
+    }, [])
+  );
+
   const loadDashboardData = async () => {
     try {
       // Load user info from storage
       const userStr = await AsyncStorage.getItem('user');
       if (userStr) {
         const user = JSON.parse(userStr);
-        setUserName(user.name || '');
-        setUserRole(user.role || '');
+        // Handle different user data formats
+        const displayName = user.name || user.first_name || user.username || user.email || 'Unknown User';
+        const role = user.role || 'User';
+        setUserName(displayName);
+        setUserRole(role);
+        console.log('👤 Loaded user data:', { displayName, role, user });
       }
 
       // Load organization from storage (set during login)
