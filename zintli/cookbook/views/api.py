@@ -669,7 +669,7 @@ class UserViewSet(LoggingMixin, viewsets.ModelViewSet):
     serializer_class = UserSerializer
     permission_classes = [CustomUserPermission & CustomTokenHasReadWriteScope]
     pagination_disabled = True
-    http_method_names = ['get', 'post', 'patch']
+    http_method_names = ['get', 'post', 'patch', 'delete']
     
     @decorators.action(detail=False, methods=['POST'])
     def create_user(self, request):

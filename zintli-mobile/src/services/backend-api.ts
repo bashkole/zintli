@@ -492,6 +492,52 @@ class BackendAPIService {
     }
   }
 
+  async updateUser(id: number, data: any): Promise<User> {
+    try {
+      await this.ensureToken();
+      console.log(`🔧 Updating user ${id} in database`);
+      
+      const response = await apiService.djangoRequest(`/api/user/${id}/`, {
+        method: 'PATCH',
+        body: data,
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to update user');
+      }
+
+      // CRITICAL: Clear cache so next GET returns fresh data
+      apiService.clearCache();
+      console.log(`✅ User ${id} updated in database, cache cleared`);
+      return response.data;
+    } catch (error: any) {
+      console.error(`❌ Failed to update user ${id}:`, error);
+      throw error;
+    }
+  }
+
+  async deleteUser(id: number): Promise<void> {
+    try {
+      await this.ensureToken();
+      console.log(`🗑️ Deleting user ${id} from database`);
+      
+      const response = await apiService.djangoRequest(`/api/user/${id}/`, {
+        method: 'DELETE',
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to delete user');
+      }
+
+      // CRITICAL: Clear cache so next GET returns fresh data
+      apiService.clearCache();
+      console.log(`✅ User ${id} deleted from database, cache cleared`);
+    } catch (error: any) {
+      console.error(`❌ Failed to delete user ${id}:`, error);
+      throw error;
+    }
+  }
+
   /**
    * ========================================================================
    * SUPPLIERS (Django Supermarket API)
