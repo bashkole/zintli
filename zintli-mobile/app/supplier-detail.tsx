@@ -12,10 +12,12 @@ export default function SupplierDetailScreen() {
   const supplierId = params.id as string;
 
   const [supplier, setSupplier] = useState<any>(null);
+  const [accounts, setAccounts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     loadSupplierDetails();
+    loadAccounts();
   }, []);
 
   const loadSupplierDetails = async () => {
@@ -45,6 +47,17 @@ export default function SupplierDetailScreen() {
       Alert.alert('Error', 'Failed to load supplier details');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadAccounts = async () => {
+    try {
+      const allAccounts = await backendService.getSupplierAccounts(Number(supplierId));
+      console.log(`📋 Loaded ${allAccounts.length} accounts for supplier ${supplierId}`);
+      setAccounts(allAccounts);
+    } catch (error) {
+      console.error('Failed to load accounts:', error);
+      setAccounts([]);
     }
   };
 
@@ -202,18 +215,77 @@ export default function SupplierDetailScreen() {
           </View>
         )}
 
-        {/* Info: Opening Hours & Accounts Coming Soon */}
+        {/* Supplier Accounts */}
         <View style={styles.section}>
-          <View style={styles.comingSoonCard}>
-            <Ionicons name="information-circle" size={24} color={COLORS.accent} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.comingSoonTitle}>Opening Hours & Accounts</Text>
-              <Text style={styles.comingSoonText}>
-                Opening hours management and supplier account linking features will be available in a future update.
-              </Text>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Linked Accounts ({accounts.length})</Text>
+            <Pressable onPress={() => router.push({
+              pathname: '/add-supplier-account',
+              params: { supplierId: supplierId, supplierName: supplier.name }
+            })}>
+              <Ionicons name="add-circle" size={24} color={COLORS.primary} />
+            </Pressable>
+          </View>
+
+          {accounts.length > 0 ? (
+            accounts.map((account) => (
+              <View key={account.id} style={styles.accountCard}>
+                <View style={styles.accountHeader}>
+                  <Ionicons name="card" size={20} color={COLORS.primary} />
+                  <View style={styles.accountInfo}>
+                    <Text style={styles.accountNumber}>{account.account_number}</Text>
+                    <Text style={styles.accountUser}>{account.user_name || 'Unknown User'}</Text>
+                    <Text style={styles.accountSite}>{account.site_name || 'No site'}</Text>
+                    {account.account_barcode && (
+                      <View style={styles.barcodeRow}>
+                        <Ionicons name="barcode" size={14} color={COLORS.accent} />
+                        <Text style={styles.barcodeText}>{account.account_barcode}</Text>
+                      </View>
+                    )}
+                  </View>
+                  <View style={[styles.statusBadge, account.is_active && styles.statusActive]}>
+                    <Text style={styles.statusText}>{account.is_active ? 'Active' : 'Inactive'}</Text>
+                  </View>
+                </View>
+              </View>
+            ))
+          ) : (
+            <View style={styles.emptyAccountsCard}>
+              <Ionicons name="card-outline" size={32} color={COLORS.textMuted} />
+              <Text style={styles.emptyText}>No accounts linked yet</Text>
+              <Text style={styles.emptySubtext}>Tap + to add an account</Text>
+            </View>
+          )}
+        </View>
+
+        {/* Opening Hours - Coming Soon */}
+        {supplier.opening_hours ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Opening Hours</Text>
+            <View style={styles.hoursCard}>
+              {Object.entries(supplier.opening_hours).map(([day, hours]: [string, any]) => (
+                <View key={day} style={styles.hourRow}>
+                  <Text style={styles.dayText}>{day.charAt(0).toUpperCase() + day.slice(1)}</Text>
+                  <Text style={styles.hoursText}>
+                    {hours.open === 'Closed' ? 'Closed' : `${hours.open} - ${hours.close}`}
+                  </Text>
+                </View>
+              ))}
             </View>
           </View>
-        </View>
+        ) : (
+          <View style={styles.section}>
+            <View style={styles.comingSoonCard}>
+              <Ionicons name="time-outline" size={24} color={COLORS.accent} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.comingSoonTitle}>Opening Hours</Text>
+                <Text style={styles.comingSoonText}>
+                  Add opening hours to this supplier in a future update.
+                </Text>
+              </View>
+            </View>
+          </View>
+        )}
 
         {/* Actions */}
         <View style={styles.actionsSection}>
@@ -429,6 +501,112 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: COLORS.textSecondary,
     lineHeight: 20,
+  },
+  accountCard: {
+    backgroundColor: COLORS.backgroundLight,
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  accountHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  accountInfo: {
+    flex: 1,
+    gap: 4,
+  },
+  accountNumber: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.foreground,
+  },
+  accountUser: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    marginTop: 4,
+  },
+  accountSite: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    marginTop: 2,
+  },
+  statusBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: COLORS.textMuted + '30',
+  },
+  statusActive: {
+    backgroundColor: COLORS.primary + '30',
+  },
+  statusText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.foreground,
+  },
+  barcodeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  barcodeText: {
+    fontSize: 12,
+    fontFamily: 'monospace',
+    color: COLORS.accent,
+    fontWeight: '600',
+  },
+  emptyAccountsCard: {
+    backgroundColor: COLORS.backgroundLight,
+    borderRadius: 12,
+    padding: 32,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    gap: 8,
+  },
+  emptyText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  emptySubtext: {
+    fontSize: 13,
+    color: COLORS.textMuted,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  hoursCard: {
+    backgroundColor: COLORS.backgroundLight,
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 8,
+  },
+  hourRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+  },
+  dayText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.foreground,
+    minWidth: 100,
+  },
+  hoursText: {
+    fontSize: 15,
+    color: COLORS.textSecondary,
   },
 });
 
