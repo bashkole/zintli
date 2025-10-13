@@ -390,8 +390,8 @@ export default function SupplierDetailScreen() {
               <Text style={styles.emptyText}>No opening hours set</Text>
               <Text style={styles.emptySubtext}>Tap + to add opening hours</Text>
             </View>
-          )
-        }
+          )}
+        </View>
 
         {/* Actions */}
         <View style={styles.actionsSection}>
