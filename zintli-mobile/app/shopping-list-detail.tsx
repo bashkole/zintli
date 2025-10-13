@@ -55,17 +55,28 @@ export default function ShoppingListDetailScreen() {
 
   const loadList = async () => {
     try {
+      console.log(`📖 Loading shopping list ${listId}...`);
       const list = await backendService.getShoppingList(listId);
-      setShoppingList(list);
-      // Ensure items is always an array
-      if (Array.isArray(list?.items)) {
-        setItems(list.items);
+      console.log('Shopping list data:', list);
+      
+      if (list) {
+        // Add missing fields with defaults
+        const listWithDefaults = {
+          ...list,
+          status: list.status || 'draft',
+          supplier: list.supplier || 'General',
+          items: Array.isArray(list.items) ? list.items : [],
+        };
+        setShoppingList(listWithDefaults);
+        setItems(Array.isArray(list.items) ? list.items : []);
       } else {
-        console.warn('Shopping list items is not an array:', list?.items);
+        console.warn('⚠️ Shopping list not found');
+        setShoppingList(null);
         setItems([]);
       }
     } catch (error) {
       console.error('Failed to load shopping list:', error);
+      setShoppingList(null);
       setItems([]);
     }
   };
@@ -166,13 +177,13 @@ export default function ShoppingListDetailScreen() {
         `- ${item.ingredient}: ${item.quantity} ${item.unit}`
       ).join('\n');
       
-      const message = `Shopping List: ${shoppingList.name}\n` +
-                     `Supplier: ${shoppingList.supplier}\n` +
+      const message = `Shopping List: ${shoppingList?.name || 'Shopping List'}\n` +
+                     `Supplier: ${shoppingList?.supplier || 'General'}\n` +
                      `Items (${items.length}):\n\n${itemsList}`;
 
       await Share.share({
         message: message,
-        title: `Shopping List: ${shoppingList.name}`,
+        title: `Shopping List: ${shoppingList?.name || 'Shopping List'}`,
       });
     } catch (error) {
       console.error('Error sharing:', error);
@@ -188,7 +199,7 @@ export default function ShoppingListDetailScreen() {
 
     Alert.alert(
       'Submit Order',
-      `Submit this shopping list to ${shoppingList.supplier}?\n\nThis will send an email with ${items.length} items.`,
+      `Submit this shopping list to ${shoppingList?.supplier || 'General'}?\n\nThis will send an email with ${items?.length || 0} items.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { 
@@ -233,7 +244,7 @@ export default function ShoppingListDetailScreen() {
         <Pressable onPress={() => router.back()}>
           <Ionicons name="arrow-back" size={24} color={COLORS.foreground} />
         </Pressable>
-        <Text style={styles.headerTitle}>{shoppingList.name}</Text>
+        <Text style={styles.headerTitle}>{shoppingList?.name || 'Shopping List'}</Text>
         <Pressable onPress={handleEditList}>
           <Ionicons name="create-outline" size={24} color={COLORS.primary} />
         </Pressable>
@@ -246,14 +257,14 @@ export default function ShoppingListDetailScreen() {
             <Ionicons name="business" size={20} color={COLORS.primary} />
             <View style={styles.infoContent}>
               <Text style={styles.infoLabel}>Supplier</Text>
-              <Text style={styles.infoValue}>{shoppingList.supplier}</Text>
+              <Text style={styles.infoValue}>{shoppingList?.supplier || 'General'}</Text>
             </View>
           </View>
           <View style={styles.infoRow}>
             <Ionicons name="list" size={20} color={COLORS.accent} />
             <View style={styles.infoContent}>
               <Text style={styles.infoLabel}>Items</Text>
-              <Text style={styles.infoValue}>{shoppingList.items} items</Text>
+              <Text style={styles.infoValue}>{items?.length || 0} items</Text>
             </View>
           </View>
           <View style={styles.infoRow}>
@@ -261,7 +272,7 @@ export default function ShoppingListDetailScreen() {
             <View style={styles.infoContent}>
               <Text style={styles.infoLabel}>Status</Text>
               <Text style={[styles.infoValue, styles.statusText]}>
-                {shoppingList.status.charAt(0).toUpperCase() + shoppingList.status.slice(1)}
+                {shoppingList?.status ? (shoppingList.status.charAt(0).toUpperCase() + shoppingList.status.slice(1)) : 'Draft'}
               </Text>
             </View>
           </View>
