@@ -122,10 +122,50 @@ export default function EditIngredientScreen() {
     }
 
     try {
-      // Note: For now, we'll just show alert since updateIngredient doesn't exist yet
-      // This can be added to backend service later
+      const updateData: any = {
+        name: ingredientName.trim(),
+        preferred_unit: preferredUnit,
+      };
+
+      if (category) updateData.category = category;
+      if (equivalentQuantity && equivalentUnit) {
+        updateData.conversion = {
+          base_quantity: parseFloat(baseQuantity) || 1,
+          equivalent_quantity: parseFloat(equivalentQuantity),
+          equivalent_unit: equivalentUnit,
+        };
+      }
+
+      if (preferredSupplierId && packSize && packCost) {
+        updateData.supplier = {
+          id: preferredSupplierId,
+          pack_size: parseFloat(packSize),
+          cost_per_pack: parseFloat(packCost),
+        };
+      }
+
+      updateData.tax_type = taxType;
+
+      if (calories || protein || carbs || fat) {
+        updateData.nutritional_values = {
+          calories: parseFloat(calories) || 0,
+          protein: parseFloat(protein) || 0,
+          carbs: parseFloat(carbs) || 0,
+          fat: parseFloat(fat) || 0,
+        };
+      }
+
+      if (variants.length > 0) {
+        updateData.variants = variants.map(v => ({
+          barcode: v.barcode,
+          size: v.size,
+          price: parseFloat(v.price),
+        }));
+      }
+
+      await backendService.updateIngredient(ingredientId, updateData);
       
-      Alert.alert('Success', 'Ingredient updated successfully (feature pending)', [
+      Alert.alert('Success', 'Ingredient updated successfully', [
         { text: 'OK', onPress: () => router.back() }
       ]);
     } catch (error: any) {
@@ -140,12 +180,15 @@ export default function EditIngredientScreen() {
       itemName: ingredientName,
       consequences: 'This ingredient will be permanently removed.',
       onConfirm: async () => {
-        // Note: deleteIngredient doesn't exist yet
-        // This can be added to backend service later
-        console.log('✅ Ingredient deleted (feature pending)');
-        Alert.alert('Success', 'Ingredient deleted', [
-          { text: 'OK', onPress: () => router.back() }
-        ]);
+        try {
+          await backendService.deleteIngredient(ingredientId);
+          console.log('✅ Ingredient deleted');
+          Alert.alert('Success', 'Ingredient deleted', [
+            { text: 'OK', onPress: () => router.back() }
+          ]);
+        } catch (error: any) {
+          Alert.alert('Error', error.message || 'Failed to delete ingredient');
+        }
       },
     });
   };

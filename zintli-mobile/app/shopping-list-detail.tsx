@@ -31,10 +31,27 @@ export default function ShoppingListDetailScreen() {
   const [itemSize, setItemSize] = useState('');
   const [itemPrice, setItemPrice] = useState('');
   const [itemNotInSupplierDB, setItemNotInSupplierDB] = useState(false);
+  
+  // Ingredients for autocomplete
+  const [availableIngredients, setAvailableIngredients] = useState<any[]>([]);
+  const [ingredientSearch, setIngredientSearch] = useState('');
+  const [showIngredientPicker, setShowIngredientPicker] = useState(false);
 
   useEffect(() => {
     loadList();
+    loadIngredients();
   }, []);
+
+  const loadIngredients = async () => {
+    try {
+      const ingredients = await backendService.getIngredients();
+      setAvailableIngredients(Array.isArray(ingredients) ? ingredients : []);
+      console.log(`✅ Loaded ${ingredients.length} ingredients for shopping list`);
+    } catch (error) {
+      console.error('Failed to load ingredients:', error);
+      setAvailableIngredients([]);
+    }
+  };
 
   const loadList = async () => {
     try {
@@ -118,6 +135,8 @@ export default function ShoppingListDetailScreen() {
     setItemSize('');
     setItemPrice('');
     setItemNotInSupplierDB(false);
+    setShowIngredientPicker(false);
+    setIngredientSearch('');
   };
 
   const handleEditList = () => {
@@ -346,14 +365,70 @@ export default function ShoppingListDetailScreen() {
               <View style={styles.modalBody}>
                 <View style={styles.inputContainer}>
                   <Text style={styles.label}>Ingredient *</Text>
-                  <TextInput
+                  <Pressable
                     style={styles.input}
-                    placeholder="Eggs, Flour, Milk, etc."
-                    placeholderTextColor={COLORS.textMuted}
-                    value={itemIngredient}
-                    onChangeText={setItemIngredient}
-                    autoFocus
-                  />
+                    onPress={() => setShowIngredientPicker(!showIngredientPicker)}
+                  >
+                    <Text style={itemIngredient ? styles.inputText : styles.placeholderText}>
+                      {itemIngredient || 'Select ingredient...'}
+                    </Text>
+                  </Pressable>
+                  
+                  {showIngredientPicker && (
+                    <View style={styles.ingredientPicker}>
+                      <TextInput
+                        style={styles.searchInput}
+                        placeholder="Search ingredients..."
+                        placeholderTextColor={COLORS.textMuted}
+                        value={ingredientSearch}
+                        onChangeText={setIngredientSearch}
+                        autoFocus
+                      />
+                      <ScrollView style={styles.ingredientList} nestedScrollEnabled>
+                        {availableIngredients
+                          .filter(ing => 
+                            ing?.name?.toLowerCase().includes(ingredientSearch.toLowerCase())
+                          )
+                          .slice(0, 10)
+                          .map((ing, index) => (
+                            <Pressable
+                              key={ing.id || index}
+                              style={styles.ingredientOption}
+                              onPress={() => {
+                                setItemIngredient(ing.name);
+                                setItemUnit(ing.preferred_unit || '');
+                                setShowIngredientPicker(false);
+                                setIngredientSearch('');
+                              }}
+                            >
+                              <Text style={styles.ingredientOptionText}>{ing.name}</Text>
+                              <Text style={styles.ingredientOptionUnit}>{ing.preferred_unit}</Text>
+                            </Pressable>
+                          ))}
+                        
+                        {availableIngredients.filter(ing => 
+                          ing?.name?.toLowerCase().includes(ingredientSearch.toLowerCase())
+                        ).length === 0 && (
+                          <Text style={styles.noResults}>No ingredients found</Text>
+                        )}
+                      </ScrollView>
+                      
+                      {ingredientSearch.length > 0 && (
+                        <Pressable
+                          style={styles.customIngredientButton}
+                          onPress={() => {
+                            setItemIngredient(ingredientSearch);
+                            setShowIngredientPicker(false);
+                            setIngredientSearch('');
+                          }}
+                        >
+                          <Text style={styles.customIngredientText}>
+                            Use custom: "{ingredientSearch}"
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  )}
                 </View>
 
                 <View style={styles.row}>
