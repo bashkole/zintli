@@ -486,7 +486,10 @@ def create_space_for_user(user, name=None):
                               space_setup_completed=False, )
         created_space.save()
 
-        UserSpace.objects.filter(user=user).update(active=False)
+        # CHANGED: Don't deactivate existing spaces for mobile app compatibility
+        # UserSpace.objects.filter(user=user).update(active=False)
+        
+        # Keep all spaces active - mobile app handles switching
         user_space = UserSpace.objects.create(space=created_space, user=user, active=True)
         user_space.groups.add(Group.objects.filter(name='admin').get())
 
