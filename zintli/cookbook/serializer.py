@@ -35,7 +35,7 @@ from cookbook.models import (Automation, BookmarkletImport, Comment, CookLog, Cu
                              Keyword, MealPlan, MealType, NutritionInformation, Organization, Property,
                              PropertyType, Recipe, RecipeBook, RecipeBookEntry, RecipeImport,
                              ShareLink, ShoppingListEntry, ShoppingListRecipe, Site, Space,
-                             Step, Storage, Supermarket, SupermarketCategory,
+                             Step, Storage, Supermarket, SupplierAccount, SupermarketCategory,
                              SupermarketCategoryRelation, Sync, SyncLog, TaxRegion, TaxRate, Unit, UnitConversion,
                              UserFile, UserPreference, UserSpace, ViewLog, ConnectorConfig, SearchPreference, SearchFields, AiLog, AiProvider)
 from cookbook.templatetags.custom_tags import markdown
@@ -895,6 +895,10 @@ class SupermarketCategoryRelationSerializer(WritableNestedModelSerializer):
 
 class SupermarketSerializer(UniqueFieldsMixin, SpacedModelSerializer, OpenDataModelMixin):
     category_to_supermarket = SupermarketCategoryRelationSerializer(many=True, read_only=True)
+    accounts_count = serializers.SerializerMethodField('get_accounts_count', read_only=True)
+
+    def get_accounts_count(self, obj):
+        return obj.accounts.count() if hasattr(obj, 'accounts') else 0
 
     def create(self, validated_data):
         validated_data['name'] = validated_data['name'].strip()
@@ -905,7 +909,20 @@ class SupermarketSerializer(UniqueFieldsMixin, SpacedModelSerializer, OpenDataMo
 
     class Meta:
         model = Supermarket
-        fields = ('id', 'name', 'description', 'category_to_supermarket', 'open_data_slug')
+        fields = ('id', 'name', 'description', 'category_to_supermarket', 'open_data_slug', 'opening_hours', 'accounts_count')
+
+
+class SupplierAccountSerializer(WritableNestedModelSerializer):
+    created_by = UserSerializer(read_only=True)
+    supermarket_name = serializers.CharField(source='supermarket.name', read_only=True)
+    user_name = serializers.CharField(source='user.username', read_only=True)
+    
+    class Meta:
+        model = SupplierAccount
+        fields = ('id', 'supermarket', 'supermarket_name', 'account_number', 'account_barcode', 
+                 'user', 'user_name', 'site_name', 'credit_limit', 'payment_terms', 'is_active',
+                 'created_at', 'created_by')
+        read_only_fields = ('id', 'created_at', 'created_by', 'supermarket_name', 'user_name')
 
 
 class PropertyTypeSerializer(OpenDataModelMixin, WritableNestedModelSerializer, UniqueFieldsMixin):

@@ -931,6 +931,9 @@ class Supermarket(models.Model, PermissionModelMixin):
     categories = models.ManyToManyField(SupermarketCategory, through='SupermarketCategoryRelation')
     open_data_slug = models.CharField(max_length=128, null=True, blank=True, default=None)
 
+    # Opening hours stored as JSON
+    opening_hours = models.JSONField(null=True, blank=True, help_text='Opening hours by day: {"monday": {"open": "08:00", "close": "17:00"}, ...}')
+
     space = models.ForeignKey(Space, on_delete=models.CASCADE)
     objects = ScopedManager(space='space')
 
@@ -943,6 +946,43 @@ class Supermarket(models.Model, PermissionModelMixin):
             models.UniqueConstraint(fields=['space', 'open_data_slug'], name='supermarket_unique_open_data_slug_per_space')
         ]
         ordering = ('name',)
+
+
+class SupplierAccount(models.Model, PermissionModelMixin):
+    """
+    Links a supplier to a user with account-specific information
+    """
+    supermarket = models.ForeignKey(Supermarket, on_delete=models.CASCADE, related_name='accounts')
+    account_number = models.CharField(max_length=50, help_text='Account number with this supplier')
+    account_barcode = models.CharField(max_length=13, unique=True, help_text='EAN-13 barcode for this account')
+    
+    # Link to user
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='supplier_accounts')
+    site_name = models.CharField(max_length=255, blank=True, help_text='Site name (text field for now)')
+    
+    # Account details
+    credit_limit = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    payment_terms = models.CharField(max_length=50, default='Net 30', blank=True)
+    is_active = models.BooleanField(default=True)
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='created_supplier_accounts')
+    
+    space = models.ForeignKey(Space, on_delete=models.CASCADE)
+    objects = ScopedManager(space='space')
+    
+    @staticmethod
+    def get_space_key():
+        return 'space'
+    
+    def __str__(self):
+        return f'{self.supermarket.name} - {self.account_number}'
+    
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['space', 'supermarket', 'account_number'], name='unique_account_per_supplier_space'),
+        ]
+        ordering = ['-created_at']
 
 
 class SupermarketCategoryRelation(models.Model, PermissionModelMixin):

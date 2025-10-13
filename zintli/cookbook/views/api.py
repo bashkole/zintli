@@ -89,7 +89,7 @@ from cookbook.models import (Automation, BookmarkletImport, ConnectorConfig, Coo
                              FoodInheritField, FoodProperty, ImportLog, Ingredient, Invoice, InvoiceLineItem,
                              InviteLink, Keyword, MealPlan, MealType, Organization, Property, PropertyType, Recipe, RecipeBook,
                              RecipeBookEntry, RecipeVersion, ShareLink, ShoppingListEntry,
-                             ShoppingListRecipe, Site, Space, Step, Storage, Supermarket, SupermarketCategory,
+                             ShoppingListRecipe, Site, Space, Step, Storage, Supermarket, SupplierAccount, SupermarketCategory,
                              SupermarketCategoryRelation, Sync, SyncLog, TaxRegion, TaxRate, Unit, UnitConversion,
                              UserFile, UserPreference, UserSpace, ViewLog, RecipeImport, SearchPreference, SearchFields, AiLog, AiProvider
                              )
@@ -106,7 +106,7 @@ from cookbook.serializer import (AccessTokenSerializer, AutomationSerializer, Au
                                  OrganizationSerializer, PropertySerializer, PropertyTypeSerializer,
                                  RecipeBookEntrySerializer, RecipeBookSerializer, RecipeExportSerializer,
                                  RecipeFlatSerializer, RecipeFromSourceSerializer, RecipeImageSerializer,
-                                 RecipeOverviewSerializer, RecipeSerializer, RecipeShoppingUpdateSerializer,
+                                 RecipeOverviewSerializer, RecipeSerializer, RecipeShoppingUpdateSerializer, SupplierAccountSerializer,
                                  RecipeSimpleSerializer, ShoppingListEntryBulkSerializer,
                                  ShoppingListEntrySerializer, ShoppingListRecipeSerializer, SiteSerializer, SpaceSerializer,
                                  StepSerializer, StorageSerializer,
@@ -1600,6 +1600,24 @@ class SupermarketViewSet(LoggingMixin, StandardFilterModelViewSet, DeleteRelatio
     
     def perform_create(self, serializer):
         serializer.save(space=self.request.space)
+
+
+class SupplierAccountViewSet(LoggingMixin, viewsets.ModelViewSet):
+    """
+    ViewSet for SupplierAccount model
+    Manages supplier account numbers, barcodes, and links to users
+    """
+    queryset = SupplierAccount.objects
+    serializer_class = SupplierAccountSerializer
+    permission_classes = [CustomIsUser & CustomTokenHasReadWriteScope]
+    pagination_class = DefaultPagination
+    http_method_names = ['get', 'post', 'patch', 'delete']
+    
+    def get_queryset(self):
+        return self.queryset.filter(space=self.request.space)
+    
+    def perform_create(self, serializer):
+        serializer.save(space=self.request.space, created_by=self.request.user)
 
 
 # TODO does supermarket category have settings to support fuzzy filtering and/or merge?
