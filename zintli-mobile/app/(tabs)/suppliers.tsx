@@ -19,12 +19,22 @@ export default function SuppliersScreen() {
   const loadSuppliers = async () => {
     setLoading(true);
     try {
-      const suppliersData = await backendService.getSuppliers();
-      console.log('📦 Loaded suppliers:', suppliersData.length);
+      console.log('🏪 Loading suppliers from database...');
+      const backendAPIService = await import('../../src/services/backend-api');
+      const suppliersData = await backendAPIService.default.getSuppliers();
+      console.log('📦 Loaded suppliers:', suppliersData?.length || 0);
+      
+      // Load supplier accounts for barcode display
+      const accountsData = await backendAPIService.default.getSupplierAccounts();
+      console.log('📋 Loaded accounts:', accountsData?.length || 0);
       
       // Parse description field to extract structured data
       const parsedSuppliers = suppliersData.map(supplier => {
         const parsed = parseSupplierDescription(supplier.description || '');
+        
+        // Find account barcode for this supplier
+        const supplierAccount = accountsData?.find(account => account.supermarket_id === supplier.id);
+        
         return {
           ...supplier,
           email: parsed.email || 'No email',
@@ -34,12 +44,13 @@ export default function SuppliersScreen() {
           region: parsed.region || '',
           orderCutTime: parsed.orderCutTime || '14:00',
           notes: parsed.notes || '',
-          accounts: supplier.accounts_count || 0, // Use accounts_count from API response
+          accounts: supplier.accounts_count || 0,
+          account_barcode: supplierAccount?.account_barcode || null, // Add barcode
         };
       });
       
       setSuppliers(parsedSuppliers);
-      console.log('✅ Suppliers loaded with account counts');
+      console.log('✅ Suppliers loaded with account counts and barcodes');
     } catch (error) {
       console.error('Failed to load suppliers:', error);
       setSuppliers([]);
@@ -191,6 +202,17 @@ export default function SuppliersScreen() {
                 <Text style={styles.statLabel}>Products</Text>
               </View>
             </View>
+
+            {/* Barcode Display */}
+            {supplier.account_barcode && (
+              <View style={styles.barcodeSection}>
+                <View style={styles.barcodeContainer}>
+                  <Ionicons name="barcode" size={16} color={COLORS.accent} />
+                  <Text style={styles.barcodeText}>{supplier.account_barcode}</Text>
+                </View>
+                <Text style={styles.barcodeLabel}>Scan at store</Text>
+              </View>
+            )}
 
             <View style={styles.actionRow}>
               <Pressable 
