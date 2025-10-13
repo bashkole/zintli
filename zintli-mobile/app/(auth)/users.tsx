@@ -92,14 +92,21 @@ export default function UsersScreen() {
       
       console.log('✅ User created successfully:', result);
       const org = organizations.find(o => o.id === selectedOrgId);
+      
+      const tempPassword = (result as any).temp_password;
+      const message = tempPassword 
+        ? `User "${userName}" has been created\n\nRole: ${userRole}\nOrganization: ${org?.name || 'Unknown'}\n\n🔑 Temporary Password: ${tempPassword}\n\n⚠️ Please share this password with the user. They should change it after first login.`
+        : `User "${userName}" has been created\n\nRole: ${userRole}\nOrganization: ${org?.name || 'Unknown'}`;
+      
       Alert.alert(
         'Success!', 
-        `User "${userName}" has been created\n\nRole: ${userRole}\nOrganization: ${org?.name || 'Unknown'}`,
+        message,
         [{ text: 'OK', onPress: () => {
           setShowForm(false);
           setUserName('');
           setUserEmail('');
           setUserRole('');
+          loadUsers();
         }}]
       );
     } catch (error: any) {
