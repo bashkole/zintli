@@ -248,9 +248,18 @@ class BackendAPIService {
     await this.ensureToken();
     console.log('🔨 Creating shopping list in database:', data.name);
     
+    // ShoppingListRecipe model requires: name (optional), recipe (optional), mealplan (optional), servings (required)
+    // For standalone lists (not from recipe), we use servings: 1 as a default
+    const body = {
+      name: data.name || 'Shopping List',
+      servings: 1,  // Required field for ShoppingListRecipe
+      recipe: null,  // Standalone list (not from recipe)
+      mealplan: null,  // Not from meal plan
+    };
+    
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.SHOPPING.CREATE, {
       method: 'POST',
-      body: data,
+      body,
     });
 
     if (!response.success) {

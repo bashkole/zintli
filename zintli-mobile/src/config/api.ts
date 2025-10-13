@@ -65,10 +65,16 @@ export const API_ENDPOINTS = {
       SEARCH: '/api/food/search/',
     },
     SHOPPING: {
-      LIST: '/api/shopping-list/',
-      CREATE: '/api/shopping-list/',
-      UPDATE: (id: number) => `/api/shopping-list/${id}/`,
-      DELETE: (id: number) => `/api/shopping-list/${id}/`,
+      LIST: '/api/shopping-list-recipe/',
+      CREATE: '/api/shopping-list-recipe/',
+      UPDATE: (id: number) => `/api/shopping-list-recipe/${id}/`,
+      DELETE: (id: number) => `/api/shopping-list-recipe/${id}/`,
+      ENTRY: {
+        LIST: '/api/shopping-list-entry/',
+        CREATE: '/api/shopping-list-entry/',
+        UPDATE: (id: number) => `/api/shopping-list-entry/${id}/`,
+        DELETE: (id: number) => `/api/shopping-list-entry/${id}/`,
+      },
     },
   },
   
