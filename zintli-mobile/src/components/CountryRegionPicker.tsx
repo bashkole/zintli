@@ -173,6 +173,11 @@ export function CountryRegionPicker({
   const [showRegionModal, setShowRegionModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
+  console.log('🌍 CountryRegionPicker rendered');
+  console.log('   Total countries available:', COUNTRIES.length);
+  console.log('   Selected country:', selectedCountry);
+  console.log('   Modal visible:', showCountryModal);
+
   const currentCountry = COUNTRIES.find(c => c.code === selectedCountry);
   const currentRegion = currentCountry?.regions?.find(r => r.code === selectedRegion);
   const hasRegions = currentCountry?.regions && currentCountry.regions.length > 0;
@@ -183,6 +188,7 @@ export function CountryRegionPicker({
   );
 
   const handleCountrySelect = (countryCode: string) => {
+    console.log('✅ Country selected:', countryCode);
     onCountryChange(countryCode);
     onRegionChange(undefined); // Reset region when country changes
     setShowCountryModal(false);
@@ -203,7 +209,11 @@ export function CountryRegionPicker({
         </Text>
         <Pressable
           style={styles.selector}
-          onPress={() => setShowCountryModal(true)}
+          onPress={() => {
+            console.log('🖱️ Country selector pressed!');
+            console.log('   Opening modal...');
+            setShowCountryModal(true);
+          }}
         >
           <Ionicons name="flag-outline" size={20} color={COLORS.textSecondary} />
           <Text style={[styles.selectorText, !selectedCountry && styles.placeholder]}>
@@ -239,6 +249,8 @@ export function CountryRegionPicker({
         transparent={true}
         animationType="slide"
         onRequestClose={() => setShowCountryModal(false)}
+        onShow={() => console.log('✅ Modal SHOWN')}
+        onDismiss={() => console.log('❌ Modal DISMISSED')}
       >
         <Pressable 
           style={styles.modalOverlay}
