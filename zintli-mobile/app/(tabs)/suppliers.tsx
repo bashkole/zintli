@@ -58,7 +58,7 @@ export default function SuppliersScreen() {
           orderCutTime: parsed.orderCutTime || '14:00',
           notes: parsed.notes || '',
           accounts: supplier.accounts_count || 0,
-          account_barcode: supplierAccount?.account_barcode || null, // Add barcode
+          account_barcode: supplierAccount?.account_number || supplierAccount?.account_barcode || null, // Use account number as barcode
         };
       });
       
