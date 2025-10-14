@@ -1,5 +1,5 @@
 import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
-import { generateEAN13 } from '../../src/utils/barcodeGenerator';
+import { generateEAN13 } from '../src/utils/barcodeGenerator';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
