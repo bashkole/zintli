@@ -287,10 +287,10 @@ export default function SupplierDetailScreen() {
                     <Text style={styles.accountNumber}>{account.account_number}</Text>
                     <Text style={styles.accountUser}>{account.user_name || 'Unknown User'}</Text>
                     <Text style={styles.accountSite}>{account.site_name || 'No site'}</Text>
-                    {account.account_barcode && (
+                    {(account.account_barcode || account.account_number) && (
                       <View style={styles.barcodeRow}>
                         <Ionicons name="barcode" size={14} color={COLORS.accent} />
-                        <Text style={styles.barcodeText}>{account.account_barcode}</Text>
+                        <Text style={styles.barcodeText}>{account.account_barcode || account.account_number}</Text>
                       </View>
                     )}
                   </View>

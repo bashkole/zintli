@@ -180,14 +180,6 @@ export default function SuppliersScreen() {
               </View>
               <View style={styles.supplierInfo}>
                 <Text style={styles.supplierName}>{supplier.name}</Text>
-                <View style={styles.contactRow}>
-                  <Ionicons name="call" size={14} color={COLORS.textMuted} />
-                  <Text style={styles.contactText}>{supplier.phone}</Text>
-                </View>
-                <View style={styles.contactRow}>
-                  <Ionicons name="mail" size={14} color={COLORS.textMuted} />
-                  <Text style={styles.contactText}>{supplier.email}</Text>
-                </View>
                 {supplier.country && (
                   <View style={styles.contactRow}>
                     <Ionicons name="location" size={14} color={COLORS.textMuted} />
@@ -205,16 +197,7 @@ export default function SuppliersScreen() {
               </View>
             </View>
 
-            <View style={styles.supplierStats}>
-              <View style={styles.stat}>
-                <Text style={styles.statValue}>{supplier.accounts}</Text>
-                <Text style={styles.statLabel}>Accounts</Text>
-              </View>
-              <View style={styles.stat}>
-                <Text style={styles.statValue}>{supplier.products}</Text>
-                <Text style={styles.statLabel}>Products</Text>
-              </View>
-            </View>
+            {/* Stats section removed - only show barcode */}
 
             {/* Barcode Display */}
             <View style={styles.barcodeSection}>
