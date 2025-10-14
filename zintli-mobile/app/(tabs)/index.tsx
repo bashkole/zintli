@@ -6,7 +6,6 @@ import COLORS from '../../src/constants/colors';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React from 'react';
 
 export default function HomeScreen() {
   const router = useRouter();

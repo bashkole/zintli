@@ -4,7 +4,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
 import COLORS from '../../src/constants/colors';
 import React, { useState, useEffect } from 'react';
-import React from 'react';
 import { SkeletonCard } from '../../src/components/SkeletonCard';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
 
