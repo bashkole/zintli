@@ -42,6 +42,7 @@ export default function SuppliersScreen() {
         
         // Find account barcode for this supplier
         const supplierAccount = accountsData?.find(account => account.supermarket_id === supplier.id);
+        console.log(`🔍 Looking for supplier ${supplier.id} in accounts:`, accountsData?.map(a => ({ id: a.supermarket_id, barcode: a.account_barcode })));
         console.log(`🔍 Supplier ${supplier.id} (${supplier.name}):`, {
           accounts_count: supplier.accounts_count,
           found_account: supplierAccount,
