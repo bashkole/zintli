@@ -61,7 +61,8 @@ export default function AddSupplierAccountScreen() {
       return;
     }
 
-    const accountBarcode = generateEAN13(accountNumber, supplierId);
+    // The account number IS the barcode - no need to generate a random one
+    const accountBarcode = accountNumber;
 
     const accountData = {
       supermarket: Number(supplierId),
