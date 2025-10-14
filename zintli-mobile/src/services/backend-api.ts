@@ -684,12 +684,13 @@ class BackendAPIService {
       });
 
       if (!response.success) {
-        console.warn('⚠️ Failed to fetch supplier accounts');
+        console.warn('⚠️ Failed to fetch supplier accounts:', response.error);
         return [];
       }
 
       const accounts = response.data?.results || response.data || [];
       console.log(`✅ Loaded ${accounts.length} supplier accounts`);
+      console.log('📋 Accounts data:', accounts);
       return Array.isArray(accounts) ? accounts : [];
     } catch (error) {
       console.error('❌ Failed to fetch supplier accounts:', error);

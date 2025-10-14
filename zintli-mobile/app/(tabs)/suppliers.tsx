@@ -45,7 +45,9 @@ export default function SuppliersScreen() {
         console.log(`🔍 Supplier ${supplier.id} (${supplier.name}):`, {
           accounts_count: supplier.accounts_count,
           found_account: supplierAccount,
-          barcode: supplierAccount?.account_barcode
+          barcode: supplierAccount?.account_barcode,
+          account_number: supplierAccount?.account_number,
+          final_barcode: supplierAccount?.account_number || supplierAccount?.account_barcode
         });
         
         return {
