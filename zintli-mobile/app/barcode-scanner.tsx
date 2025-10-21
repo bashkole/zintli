@@ -66,7 +66,7 @@ export default function BarcodeScannerScreen() {
             onPress: () => {
               router.push({
                 pathname: '/create-ingredient',
-                params: { barcode: data }
+                params: { scannedBarcode: data }
               });
             }
           }
@@ -88,6 +88,34 @@ export default function BarcodeScannerScreen() {
                 { text: 'Scan Another', onPress: () => setScanned(false) },
                 { text: 'Done', onPress: () => router.back() }
               ]);
+            }
+          }
+        ]
+      );
+    } else if (mode === 'input') {
+      // Return barcode to calling screen
+      console.log('✅ Barcode scanned for input:', data);
+      const returnScreen = params.returnScreen as string;
+      console.log('📷 Return screen:', returnScreen);
+      console.log('📷 All params:', params);
+      
+      Alert.alert(
+        'Barcode Scanned',
+        `Barcode: ${data}\n\nUse this barcode?`,
+        [
+          { text: 'Cancel', onPress: () => setScanned(false) },
+          {
+            text: 'Use Barcode',
+            onPress: () => {
+              console.log('📷 Navigating to:', returnScreen, 'with barcode:', data);
+              console.log('📷 Preserving params:', params);
+              // Navigate back to the calling screen with barcode data
+              // Preserve any other params (like ingredient ID for edit mode)
+              const { mode: _, returnScreen: __, ...otherParams } = params;
+              router.push({
+                pathname: `/${returnScreen}`,
+                params: { ...otherParams, scannedBarcode: data }
+              });
             }
           }
         ]
@@ -251,7 +279,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 0,
   },
   instructionText: {
-    color: COLORS.background,
+    color: COLORS.textSecondary,
     fontSize: 16,
     fontWeight: '600',
     textAlign: 'center',
@@ -269,7 +297,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   scannedText: {
-    color: COLORS.background,
+    color: COLORS.textSecondary,
     fontSize: 16,
     fontWeight: '600',
   },

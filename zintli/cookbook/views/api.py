@@ -794,42 +794,6 @@ class OrganizationViewSet(LoggingMixin, viewsets.ModelViewSet):
         serializer.save(created_by=self.request.user)
 
 
-class SiteViewSet(LoggingMixin, viewsets.ModelViewSet):
-    """
-    ViewSet for Site model
-    Task 2.2: Phase 2 - Organizations & Multi-Site Support
-    GET /api/site/ - List all sites
-    POST /api/site/ - Create new site
-    GET /api/site/{id}/ - Get site details
-    PUT /api/site/{id}/ - Update site
-    PATCH /api/site/{id}/ - Partial update
-    DELETE /api/site/{id}/ - Delete site
-    """
-    queryset = Site.objects
-    serializer_class = SiteSerializer
-    permission_classes = [CustomIsUser]
-    pagination_class = DefaultPagination
-    
-    def get_queryset(self):
-        # Return all sites accessible to the user
-        qs = self.queryset.all()
-        
-        # Filter by organization if provided
-        org_id = self.request.query_params.get('organization', None)
-        if org_id:
-            qs = qs.filter(organization_id=org_id)
-        
-        # Filter by country if provided
-        country = self.request.query_params.get('country', None)
-        if country:
-            qs = qs.filter(country__icontains=country)
-        
-        return qs.order_by('organization__name', 'name')
-    
-    def perform_create(self, serializer):
-        serializer.save(created_by=self.request.user)
-
-
 class TaxRegionViewSet(LoggingMixin, viewsets.ModelViewSet):
     """
     ViewSet for TaxRegion model
@@ -1681,10 +1645,48 @@ class SupermarketViewSet(LoggingMixin, StandardFilterModelViewSet, DeleteRelatio
         serializer.save(space=self.request.space)
 
 
+class OrganizationViewSet(LoggingMixin, viewsets.ModelViewSet):
+    """
+    ViewSet for Organization model
+    Manages organizations that can have multiple sites and supplier accounts
+    """
+    queryset = Organization.objects
+    serializer_class = OrganizationSerializer
+    permission_classes = [CustomIsUser & CustomTokenHasReadWriteScope]
+    pagination_class = DefaultPagination
+    http_method_names = ['get', 'post', 'patch', 'delete']
+    
+    def get_queryset(self):
+        # Return all organizations accessible to the user
+        # Organizations are not space-scoped, they're global entities
+        return self.queryset.all().order_by('name')
+    
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+
+class SiteViewSet(LoggingMixin, viewsets.ModelViewSet):
+    """
+    ViewSet for Site model
+    Manages sites/locations within organizations
+    """
+    queryset = Site.objects
+    serializer_class = SiteSerializer
+    permission_classes = [CustomIsUser & CustomTokenHasReadWriteScope]
+    pagination_class = DefaultPagination
+    http_method_names = ['get', 'post', 'patch', 'delete']
+    
+    def get_queryset(self):
+        return self.queryset.filter(space=self.request.space)
+    
+    def perform_create(self, serializer):
+        serializer.save(space=self.request.space, created_by=self.request.user)
+
+
 class SupplierAccountViewSet(LoggingMixin, viewsets.ModelViewSet):
     """
     ViewSet for SupplierAccount model
-    Manages supplier account numbers, barcodes, and links to users
+    Manages supplier account numbers, barcodes, and links to organizations/sites
     """
     queryset = SupplierAccount.objects
     serializer_class = SupplierAccountSerializer
@@ -1693,7 +1695,15 @@ class SupplierAccountViewSet(LoggingMixin, viewsets.ModelViewSet):
     http_method_names = ['get', 'post', 'patch', 'delete']
     
     def get_queryset(self):
-        return self.queryset.filter(space=self.request.space)
+        queryset = self.queryset.filter(space=self.request.space)
+        # Optional filter by supermarket ID: /api/supplier-account/?supermarket=<id>
+        supermarket_id = self.request.query_params.get('supermarket')
+        if supermarket_id:
+            try:
+                queryset = queryset.filter(supermarket_id=int(supermarket_id))
+            except (TypeError, ValueError):
+                pass
+        return queryset
     
     def perform_create(self, serializer):
         serializer.save(space=self.request.space, created_by=self.request.user)
@@ -3020,6 +3030,215 @@ class ShoppingListRecipeViewSet(LoggingMixin, viewsets.ModelViewSet):
             return Response(serializer.validated_data)
         else:
             return Response(serializer.errors, 400)
+
+    @decorators.action(detail=True, methods=['POST'], permission_classes=[CustomIsUser])
+    def submit(self, request, pk):
+        """Submit order for approval"""
+        obj = self.get_object()
+        if obj.get_space() != request.space:
+            raise PermissionDenied(detail='You do not have the required permission to perform this action', code=403)
+        
+        try:
+            obj.submit()
+            return Response({'status': 'success', 'message': 'Order submitted successfully'})
+        except ValueError as e:
+            return Response({'status': 'error', 'message': str(e)}, status=400)
+
+    @decorators.action(detail=True, methods=['POST'], permission_classes=[CustomIsUser])
+    def approve(self, request, pk):
+        """Approve submitted order"""
+        obj = self.get_object()
+        if obj.get_space() != request.space:
+            raise PermissionDenied(detail='You do not have the required permission to perform this action', code=403)
+        
+        try:
+            obj.approve(request.user)
+            return Response({'status': 'success', 'message': 'Order approved successfully'})
+        except ValueError as e:
+            return Response({'status': 'error', 'message': str(e)}, status=400)
+
+    @decorators.action(detail=True, methods=['POST'], permission_classes=[CustomIsUser])
+    def complete(self, request, pk):
+        """Mark approved order as completed"""
+        obj = self.get_object()
+        if obj.get_space() != request.space:
+            raise PermissionDenied(detail='You do not have the required permission to perform this action', code=403)
+        
+        try:
+            obj.complete()
+            return Response({'status': 'success', 'message': 'Order completed successfully'})
+        except ValueError as e:
+            return Response({'status': 'error', 'message': str(e)}, status=400)
+
+    @decorators.action(detail=True, methods=['POST'], permission_classes=[CustomIsUser])
+    def cancel(self, request, pk):
+        """Cancel order with optional reason"""
+        obj = self.get_object()
+        if obj.get_space() != request.space:
+            raise PermissionDenied(detail='You do not have the required permission to perform this action', code=403)
+        
+        reason = request.data.get('reason', '')
+        try:
+            obj.cancel(reason)
+            return Response({'status': 'success', 'message': 'Order cancelled successfully'})
+        except ValueError as e:
+            return Response({'status': 'error', 'message': str(e)}, status=400)
+
+    @decorators.action(detail=True, methods=['GET'], permission_classes=[CustomIsUser])
+    def attachments(self, request, pk):
+        """Get order attachments"""
+        obj = self.get_object()
+        if obj.get_space() != request.space:
+            raise PermissionDenied(detail='You do not have the required permission to perform this action', code=403)
+        
+        attachments = obj.attachments.all()
+        serializer = OrderAttachmentSerializer(attachments, many=True, context={'request': request})
+        return Response(serializer.data)
+
+    @decorators.action(detail=True, methods=['POST'], permission_classes=[CustomIsUser])
+    def upload_attachment(self, request, pk):
+        """Upload attachment to order"""
+        obj = self.get_object()
+        if obj.get_space() != request.space:
+            raise PermissionDenied(detail='You do not have the required permission to perform this action', code=403)
+        
+        serializer = OrderAttachmentSerializer(data=request.data, context={'request': request})
+        if serializer.is_valid():
+            serializer.save(order=obj)
+            return Response(serializer.data, status=201)
+        return Response(serializer.errors, status=400)
+
+    @decorators.action(detail=True, methods=['POST'], permission_classes=[CustomIsUser])
+    def calculate(self, request, pk):
+        """Calculate order totals and financial summary"""
+        obj = self.get_object()
+        if obj.get_space() != request.space:
+            raise PermissionDenied(detail='You do not have the required permission to perform this action', code=403)
+        
+        try:
+            # Calculate totals using the model method
+            obj.calculate_totals()
+            
+            # Return updated order data with financial summary
+            serializer = self.serializer_class(obj, context={'request': request})
+            return Response({
+                'status': 'success', 
+                'message': 'Order totals calculated successfully',
+                'order': serializer.data
+            })
+        except Exception as e:
+            return Response({
+                'status': 'error', 
+                'message': f'Failed to calculate totals: {str(e)}'
+            }, status=400)
+
+    @decorators.action(detail=True, methods=['DELETE'], permission_classes=[CustomIsUser])
+    def delete_attachment(self, request, pk):
+        """Delete specific attachment from order"""
+        obj = self.get_object()
+        if obj.get_space() != request.space:
+            raise PermissionDenied(detail='You do not have the required permission to perform this action', code=403)
+        
+        attachment_id = request.data.get('attachment_id')
+        if not attachment_id:
+            return Response({
+                'status': 'error', 
+                'message': 'attachment_id is required'
+            }, status=400)
+        
+        try:
+            attachment = obj.attachments.get(id=attachment_id)
+            attachment.delete()
+            return Response({
+                'status': 'success', 
+                'message': 'Attachment deleted successfully'
+            })
+        except obj.attachments.model.DoesNotExist:
+            return Response({
+                'status': 'error', 
+                'message': 'Attachment not found'
+            }, status=404)
+        except Exception as e:
+            return Response({
+                'status': 'error', 
+                'message': f'Failed to delete attachment: {str(e)}'
+            }, status=400)
+
+    @decorators.action(detail=False, methods=['GET'], permission_classes=[CustomIsUser])
+    def reports(self, request):
+        """Generate order reports and analytics"""
+        try:
+            # Get query parameters
+            date_from = request.query_params.get('date_from')
+            date_to = request.query_params.get('date_to')
+            status_filter = request.query_params.get('status')
+            organization_id = request.query_params.get('organization')
+            site_id = request.query_params.get('site')
+            
+            # Build base queryset filtered by user's space
+            queryset = ShoppingListRecipe.objects.filter(
+                Q(entries__space=request.space) | 
+                Q(recipe__space=request.space) | 
+                Q(mealplan__space=request.space) |
+                Q(created_by=request.user)
+            ).distinct()
+            
+            # Apply filters
+            if date_from:
+                queryset = queryset.filter(created_at__gte=date_from)
+            if date_to:
+                queryset = queryset.filter(created_at__lte=date_to)
+            if status_filter:
+                queryset = queryset.filter(status=status_filter)
+            if organization_id:
+                queryset = queryset.filter(organization_id=organization_id)
+            if site_id:
+                queryset = queryset.filter(site_id=site_id)
+            
+            # Generate reports
+            total_orders = queryset.count()
+            orders_by_status = {}
+            for status, _ in ShoppingListRecipe.STATUS_CHOICES:
+                orders_by_status[status] = queryset.filter(status=status).count()
+            
+            # Financial summary (if totals are calculated)
+            financial_summary = {
+                'total_net_amount': 0,
+                'total_gross_amount': 0,
+                'total_tax_amount': 0
+            }
+            
+            # Calculate financial totals for orders with calculated amounts
+            for order in queryset.filter(net_total__isnull=False):
+                financial_summary['total_net_amount'] += float(order.net_total or 0)
+                financial_summary['total_gross_amount'] += float(order.gross_total or 0)
+                financial_summary['total_tax_amount'] += float(order.tax_total or 0)
+            
+            # Recent activity
+            recent_orders = queryset.order_by('-created_at')[:10]
+            recent_serializer = self.serializer_class(recent_orders, many=True, context={'request': request})
+            
+            return Response({
+                'summary': {
+                    'total_orders': total_orders,
+                    'orders_by_status': orders_by_status,
+                    'financial_summary': financial_summary
+                },
+                'recent_orders': recent_serializer.data,
+                'filters_applied': {
+                    'date_from': date_from,
+                    'date_to': date_to,
+                    'status': status_filter,
+                    'organization': organization_id,
+                    'site': site_id
+                }
+            })
+            
+        except Exception as e:
+            return Response({
+                'status': 'error', 
+                'message': f'Failed to generate reports: {str(e)}'
+            }, status=400)
 
 
 @extend_schema_view(list=extend_schema(parameters=[

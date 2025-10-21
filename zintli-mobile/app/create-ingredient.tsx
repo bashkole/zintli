@@ -2,11 +2,13 @@ import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert } from 
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
+import backendService from '../src/services/backend-api';
 
 export default function CreateIngredientScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams();
   const [ingredientName, setIngredientName] = useState('');
   const [category, setCategory] = useState('');
   
@@ -26,13 +28,41 @@ export default function CreateIngredientScreen() {
     loadSuppliers();
   }, []);
 
+  // Handle scanned barcode from barcode scanner
+  useEffect(() => {
+    const scannedBarcode = params.scannedBarcode as string;
+    const scanMode = params.scanMode as string;
+    console.log('📷 Create ingredient - checking for scanned barcode:', scannedBarcode);
+    console.log('📷 Scan mode:', scanMode);
+    
+    if (scannedBarcode && scannedBarcode !== 'undefined') {
+      if (scanMode === 'variant') {
+        console.log('📷 Received variant barcode:', scannedBarcode);
+        setVariantBarcode(scannedBarcode);
+        setShowAddVariant(true); // Auto-show variant form
+      } else {
+        console.log('📷 Received main barcode:', scannedBarcode);
+        setMainBarcode(scannedBarcode);
+      }
+      // Clear the scanned barcode from params to prevent re-triggering
+      router.setParams({ scannedBarcode: undefined, scanMode: undefined });
+    }
+  }, [params.scannedBarcode, params.scanMode]);
+
   const loadSuppliers = async () => {
     try {
       console.log('📦 Loading suppliers from database...');
-      const backendService = await import('../src/services/backend-api');
-      const allSuppliers = await backendService.default.getSuppliers();
-      console.log('✅ Loaded suppliers:', allSuppliers.length);
-      setSuppliers(allSuppliers);
+      const suppliers = await backendService.getSuppliers();
+      console.log('✅ Loaded suppliers:', suppliers.length);
+      
+      // Map to simpler format for UI
+      const mappedSuppliers = suppliers.map((supplier: any) => ({
+        id: supplier.id,
+        name: supplier.name,
+        account_number: '', // Not available from suppliers endpoint
+      }));
+      
+      setSuppliers(mappedSuppliers);
     } catch (error) {
       console.error('❌ Failed to load suppliers:', error);
       setSuppliers([]);
@@ -54,6 +84,9 @@ export default function CreateIngredientScreen() {
   
   // Tax values
   const [taxType, setTaxType] = useState<'high' | 'low' | 'none'>('high');
+  
+  // Main ingredient barcode
+  const [mainBarcode, setMainBarcode] = useState('');
   
   // Barcode variants
   const [variants, setVariants] = useState<Array<{barcode: string; size: string; price: string; preferred?: boolean}>>([]);
@@ -100,7 +133,11 @@ export default function CreateIngredientScreen() {
     })));
   };
 
-  const handleBarcodeScanned = (scannedBarcode: string) => {
+  const handleMainBarcodeScanned = (scannedBarcode: string) => {
+    setMainBarcode(scannedBarcode);
+  };
+
+  const handleVariantBarcodeScanned = (scannedBarcode: string) => {
     setVariantBarcode(scannedBarcode);
   };
 
@@ -124,6 +161,7 @@ export default function CreateIngredientScreen() {
         name: ingredientName,
         category: category || 'Other',
         preferred_unit: preferredUnit,
+        barcode: mainBarcode || undefined, // Add main barcode
         conversion: equivalentQuantity && equivalentUnit ? {
           base_quantity: parseFloat(baseQuantity) || 1,
           base_unit: preferredUnit,
@@ -160,8 +198,7 @@ export default function CreateIngredientScreen() {
       console.log('Creating ingredient:', ingredientData);
       
       // Save to backend service
-      const backendService = await import('../src/services/backend');
-      const result = await backendService.default.createIngredient(ingredientData);
+      const result = await backendService.createIngredient(ingredientData);
       
       console.log('✅ Ingredient saved:', result);
       
@@ -233,6 +270,31 @@ export default function CreateIngredientScreen() {
                 </Text>
               </Pressable>
             ))}
+          </View>
+        </View>
+
+        {/* Main Barcode */}
+        <View style={styles.inputContainer}>
+          <Text style={styles.label}>Main Barcode</Text>
+          <View style={styles.barcodeInputRow}>
+            <TextInput
+              style={styles.barcodeInput}
+              placeholder="5449000000996"
+              placeholderTextColor={COLORS.textMuted}
+              value={mainBarcode}
+              onChangeText={setMainBarcode}
+              keyboardType="numeric"
+            />
+            <Pressable 
+              style={styles.scanButton}
+              onPress={() => router.push({
+                pathname: '/barcode-scanner',
+                params: { mode: 'input', returnScreen: 'create-ingredient' }
+              })}
+            >
+              <Ionicons name="scan" size={20} color={COLORS.background} />
+              <Text style={styles.scanButtonText}>Scan</Text>
+            </Pressable>
           </View>
         </View>
 
@@ -465,7 +527,11 @@ export default function CreateIngredientScreen() {
                         style={styles.scanButton}
                         onPress={() => router.push({
                           pathname: '/barcode-scanner',
-                          params: { mode: 'input', returnScreen: 'create-ingredient' }
+                          params: { 
+                            mode: 'input', 
+                            returnScreen: 'create-ingredient',
+                            scanMode: 'variant'
+                          }
                         })}
                       >
                         <Ionicons name="scan" size={20} color={COLORS.background} />

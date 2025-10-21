@@ -318,6 +318,12 @@ class Site(models.Model):
     def __str__(self):
         return f"{self.name} ({self.organization.name})"
     
+    def save(self, *args, **kwargs):
+        from django.db import transaction
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            print(f"Site {self.id} saved to database")
+    
     class Meta:
         ordering = ['organization', 'name']
         indexes = [
@@ -950,15 +956,17 @@ class Supermarket(models.Model, PermissionModelMixin):
 
 class SupplierAccount(models.Model, PermissionModelMixin):
     """
-    Links a supplier to a user with account-specific information
+    Links a supplier to an organization/site with account-specific information.
+    Each account belongs to ONE supplier and ONE organization/site.
+    Multiple users can access the same account through organization membership.
     """
     supermarket = models.ForeignKey(Supermarket, on_delete=models.CASCADE, related_name='accounts')
     account_number = models.CharField(max_length=50, help_text='Account number with this supplier')
     account_barcode = models.CharField(max_length=13, unique=True, help_text='EAN-13 barcode for this account')
     
-    # Link to user
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='supplier_accounts')
-    site_name = models.CharField(max_length=255, blank=True, help_text='Site name (text field for now)')
+    # Link to organization (required) and site (optional)
+    organization = models.ForeignKey('Organization', on_delete=models.CASCADE, related_name='supplier_accounts', help_text='Organization that owns this supplier account')
+    site = models.ForeignKey('Site', on_delete=models.CASCADE, null=True, blank=True, related_name='supplier_accounts', help_text='Specific site/location for this account (optional)')
     
     # Account details
     credit_limit = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
@@ -976,11 +984,24 @@ class SupplierAccount(models.Model, PermissionModelMixin):
         return 'space'
     
     def __str__(self):
-        return f'{self.supermarket.name} - {self.account_number}'
+        sm = getattr(self, 'supermarket', None)
+        org = getattr(self, 'organization', None)
+        try:
+            sm_name = sm.name if sm else 'Unknown Supplier'
+        except Exception:
+            sm_name = 'Unknown Supplier'
+        try:
+            org_name = org.name if org else 'No Org'
+        except Exception:
+            org_name = 'No Org'
+        return f'{sm_name} - {self.account_number} ({org_name})'
     
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=['space', 'supermarket', 'account_number'], name='unique_account_per_supplier_space'),
+            # Organization-level uniqueness
+            models.UniqueConstraint(fields=['organization', 'supermarket', 'account_number'], name='unique_account_per_supplier_org'),
+            # Site-level uniqueness (if site is specified)
+            models.UniqueConstraint(fields=['site', 'supermarket', 'account_number'], name='unique_account_per_supplier_site'),
         ]
         ordering = ['-created_at']
 
@@ -1125,6 +1146,38 @@ class Food(ExportModelOperationsMixin('food'), TreeModel, PermissionModelMixin):
         blank=True,
         help_text='Array of package options: [{"supplier_id": 1, "size": 12, "unit": "units", "price": 4.50, "barcode": "123456"}]'
     )
+    
+    # Supplier relationship (temporarily disabled due to circular dependency)
+    # preferred_supplier = models.ForeignKey(
+    #     'SupplierAccount', 
+    #     on_delete=models.SET_NULL, 
+    #     null=True, 
+    #     blank=True,
+    #     related_name='preferred_foods',
+    #     help_text='Preferred supplier account for this ingredient'
+    # )
+    
+    # Simple category for mobile app (complements supermarket_category)
+    category = models.CharField(
+        max_length=50, 
+        null=True, 
+        blank=True,
+        help_text='Simple category: Vegetables, Meat, Dairy, Grains, Spices, Other'
+    )
+    
+    # Nutritional information
+    nutritional_info = models.JSONField(
+        null=True,
+        blank=True,
+        help_text='Nutritional values: {"calories": 100, "protein": 5, "carbs": 10, "fat": 2, "fiber": 1, "sodium": 50}'
+    )
+    
+    # Unit conversion/equivalency
+    unit_equivalency = models.JSONField(
+        null=True,
+        blank=True,
+        help_text='Unit conversion: {"base_quantity": 1, "base_unit": "unit", "equivalent_quantity": 50, "equivalent_unit": "g"}'
+    )
 
     open_data_slug = models.CharField(max_length=128, null=True, blank=True, default=None)
     space = models.ForeignKey(Space, on_delete=models.CASCADE)
@@ -1132,6 +1185,84 @@ class Food(ExportModelOperationsMixin('food'), TreeModel, PermissionModelMixin):
 
     def __str__(self):
         return self.name
+    
+    def calculate_unit_cost(self):
+        """
+        Calculate cost per preferred unit from pack size and cost per pack.
+        Returns the calculated unit cost or None if calculation not possible.
+        """
+        if self.pack_size and self.cost_per_pack:
+            try:
+                pack_size = float(self.pack_size)
+                cost_per_pack = float(self.cost_per_pack)
+                if pack_size > 0:
+                    self.unit_cost = cost_per_pack / pack_size
+                    return self.unit_cost
+            except (ValueError, TypeError):
+                pass
+        self.unit_cost = None
+        return None
+    
+    def save(self, *args, **kwargs):
+        """Auto-calculate unit cost before saving"""
+        if self.pack_size and self.cost_per_pack:
+            self.calculate_unit_cost()
+        super().save(*args, **kwargs)
+    
+    def get_effective_tax_rate(self, site=None):
+        """
+        Get the effective tax rate for this food item based on tax region.
+        
+        Args:
+            site: Site object (optional, uses preferred_supplier.site if not provided)
+        
+        Returns:
+            TaxRate object or None
+        """
+        from django.utils import timezone
+        from django.db.models import Q
+        
+        # Determine tax region
+        tax_region = None
+        
+        if site and hasattr(site, 'tax_region') and site.tax_region:
+            tax_region = site.tax_region
+        elif self.preferred_supplier:
+            # Try to get site from supplier (if SupplierAccount has site field)
+            if hasattr(self.preferred_supplier, 'site') and self.preferred_supplier.site:
+                tax_region = self.preferred_supplier.site.tax_region
+        
+        if not tax_region:
+            return None
+        
+        # Map food tax_type to TaxRate tax_type
+        tax_type_mapping = {
+            'high': 'standard',
+            'low': 'reduced', 
+            'none': 'exempt'
+        }
+        rate_tax_type = tax_type_mapping.get(self.tax_type, 'standard')
+        
+        # Get currently effective rate
+        today = timezone.now().date()
+        
+        try:
+            return tax_region.tax_rates.filter(
+                tax_type=rate_tax_type,
+                is_active=True,
+                effective_from__lte=today
+            ).filter(
+                Q(effective_to__gte=today) | Q(effective_to__isnull=True)
+            ).first()
+        except Exception:
+            return None
+    
+    def get_tax_amount(self, amount, site=None):
+        """Calculate tax amount for a given cost"""
+        tax_rate = self.get_effective_tax_rate(site)
+        if tax_rate:
+            return amount * (tax_rate.rate / 100)
+        return 0
 
     def merge_into(self, target):
         """
@@ -1674,13 +1805,242 @@ class ShoppingListRecipe(ExportModelOperationsMixin('shopping_list_recipe'), mod
     created_by = models.ForeignKey(User, on_delete=models.CASCADE)
     space = models.ForeignKey(Space, on_delete=models.CASCADE)
 
+    # Order Workflow Enhancement Fields
+    STATUS_CHOICES = [
+        ('draft', 'Draft'),
+        ('submitted', 'Submitted'),
+        ('approved', 'Approved'),
+        ('completed', 'Completed'),
+        ('cancelled', 'Cancelled'),
+    ]
+    
+    # Workflow status
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft', db_index=True)
+    submitted_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    approved_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    approved_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='approved_orders')
+    completed_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    rejected_reason = models.TextField(blank=True)
+    
+    # Financial tracking
+    subtotal = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
+    tax_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
+    total = models.DecimalField(max_digits=12, decimal_places=2, default=0.00)
+    # tax_region = models.ForeignKey(TaxRegion, on_delete=models.SET_NULL, null=True, blank=True, related_name='orders')  # TODO: Add after TaxRegion model is stable
+    currency = models.CharField(max_length=3, default='EUR')
+    
+    # Supplier information
+    supplier_name = models.CharField(max_length=255, blank=True)
+    supplier_contact = models.CharField(max_length=255, blank=True)
+    supplier_reference = models.CharField(max_length=100, blank=True)
+    expected_delivery_date = models.DateField(null=True, blank=True)
+    actual_delivery_date = models.DateField(null=True, blank=True)
+
     objects = ScopedManager(space='space')
 
     def __str__(self):
         return f'Shopping list recipe {self.id} - {self.recipe}'
+    
+    def calculate_totals(self):
+        """Calculate subtotal, tax_amount, and total from entries"""
+        from decimal import Decimal
+        
+        # Calculate subtotal from all entries
+        entries = self.entries.all()
+        subtotal = sum(entry.line_total for entry in entries if entry.line_total)
+        
+        # For now, use a simple tax calculation (20% VAT)
+        # TODO: Integrate with TaxRegion/TaxRate system when available
+        tax_rate = Decimal('0.20')  # 20% VAT
+        tax_amount = subtotal * tax_rate
+        
+        # Calculate total
+        total = subtotal + tax_amount
+        
+        # Update fields
+        self.subtotal = subtotal
+        self.tax_amount = tax_amount
+        self.total = total
+        
+        return {
+            'subtotal': subtotal,
+            'tax_amount': tax_amount,
+            'total': total
+        }
+    
+    def can_transition_to(self, new_status, user):
+        """Validate if order can transition to new status"""
+        valid_transitions = {
+            'draft': ['submitted', 'cancelled'],
+            'submitted': ['approved', 'cancelled'],
+            'approved': ['completed', 'cancelled'],
+            'completed': [],  # Terminal state
+            'cancelled': ['draft'],  # Reopen
+        }
+        
+        # Check if transition is valid
+        if new_status not in valid_transitions.get(self.status, []):
+            return False, f"Cannot transition from {self.status} to {new_status}"
+        
+        # Check permissions for specific transitions
+        if new_status == 'approved':
+            # TODO: Check if user has manager/admin permissions
+            pass
+        
+        return True, None
+    
+    def submit(self):
+        """Submit order for approval"""
+        if self.status != 'draft':
+            raise ValueError(f"Cannot submit order with status {self.status}")
+        
+        # Validate order has items and total > 0
+        if not self.entries.exists():
+            raise ValueError("Cannot submit order with no items")
+        
+        if self.total <= 0:
+            raise ValueError("Cannot submit order with zero or negative total")
+        
+        from django.utils import timezone
+        self.status = 'submitted'
+        self.submitted_at = timezone.now()
+        self.save(update_fields=['status', 'submitted_at'])
+    
+    def approve(self, user):
+        """Approve submitted order"""
+        if self.status != 'submitted':
+            raise ValueError(f"Cannot approve order with status {self.status}")
+        
+        from django.utils import timezone
+        self.status = 'approved'
+        self.approved_at = timezone.now()
+        self.approved_by = user
+        self.save(update_fields=['status', 'approved_at', 'approved_by'])
+    
+    def complete(self):
+        """Mark approved order as completed"""
+        if self.status != 'approved':
+            raise ValueError(f"Cannot complete order with status {self.status}")
+        
+        from django.utils import timezone
+        self.status = 'completed'
+        self.completed_at = timezone.now()
+        self.save(update_fields=['status', 'completed_at'])
+    
+    def cancel(self, reason=''):
+        """Cancel order with optional reason"""
+        if self.status in ['completed']:
+            raise ValueError(f"Cannot cancel order with status {self.status}")
+        
+        from django.utils import timezone
+        self.status = 'cancelled'
+        self.cancelled_at = timezone.now()
+        self.rejected_reason = reason
+        self.save(update_fields=['status', 'cancelled_at', 'rejected_reason'])
 
     class Meta:
         ordering = ('pk',)
+        indexes = [
+            models.Index(fields=['status']),
+            models.Index(fields=['submitted_at']),
+            models.Index(fields=['approved_at']),
+            models.Index(fields=['completed_at']),
+            models.Index(fields=['space', 'status']),
+            models.Index(fields=['space', 'submitted_at']),
+        ]
+
+
+def order_attachment_upload_path(instance, filename):
+    """Generate upload path for order attachments"""
+    return f'order_attachments/{instance.order.space.id}/{instance.order.id}/{filename}'
+
+
+class OrderAttachment(ExportModelOperationsMixin('order_attachment'), models.Model, PermissionModelMixin):
+    """
+    File attachments for orders (receipts, delivery notes, etc.)
+    Task 1.2: Order Workflow Enhancement
+    """
+    order = models.ForeignKey(ShoppingListRecipe, on_delete=models.CASCADE, related_name='attachments')
+    
+    # File information
+    file = models.FileField(upload_to=order_attachment_upload_path, max_length=500)
+    filename = models.CharField(max_length=255, help_text='Original filename')
+    file_size = models.PositiveIntegerField(help_text='File size in bytes')
+    mime_type = models.CharField(max_length=100, help_text='MIME type of the file')
+    
+    # Image-specific fields
+    is_image = models.BooleanField(default=False)
+    thumbnail = models.ImageField(
+        upload_to=order_attachment_upload_path,
+        null=True,
+        blank=True,
+        help_text='Thumbnail for image files'
+    )
+    
+    # Metadata
+    attachment_type = models.CharField(
+        max_length=50,
+        choices=[
+            ('receipt', 'Receipt'),
+            ('delivery_note', 'Delivery Note'),
+            ('invoice', 'Invoice'),
+            ('contract', 'Contract'),
+            ('other', 'Other'),
+        ],
+        default='receipt'
+    )
+    description = models.TextField(blank=True, help_text='Description of the attachment')
+    
+    # Audit fields
+    uploaded_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='uploaded_attachments')
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+    
+    space = models.ForeignKey(Space, on_delete=models.CASCADE)
+    objects = ScopedManager(space='space')
+    
+    def __str__(self):
+        return f'Attachment {self.id} for Order {self.order.id} - {self.filename}'
+    
+    def save(self, *args, **kwargs):
+        """Override save to generate thumbnail for images"""
+        if self.is_image and self.file:
+            try:
+                from PIL import Image
+                from django.core.files.base import ContentFile
+                import io
+                
+                # Open the image
+                img = Image.open(self.file)
+                
+                # Create thumbnail
+                img.thumbnail((200, 200), Image.Resampling.LANCZOS)
+                
+                # Save thumbnail to memory
+                thumb_io = io.BytesIO()
+                img.save(thumb_io, format='JPEG', quality=85)
+                thumb_io.seek(0)
+                
+                # Create thumbnail file
+                thumb_name = f"thumb_{self.filename}"
+                self.thumbnail.save(
+                    thumb_name,
+                    ContentFile(thumb_io.getvalue()),
+                    save=False
+                )
+            except Exception as e:
+                # If thumbnail generation fails, continue without it
+                pass
+        
+        super().save(*args, **kwargs)
+    
+    class Meta:
+        ordering = ['-uploaded_at']
+        indexes = [
+            models.Index(fields=['order', 'attachment_type']),
+            models.Index(fields=['uploaded_at']),
+            models.Index(fields=['space', 'uploaded_at']),
+        ]
 
 
 class ShoppingListEntry(ExportModelOperationsMixin('shopping_list_entry'), models.Model, PermissionModelMixin):
@@ -1697,6 +2057,10 @@ class ShoppingListEntry(ExportModelOperationsMixin('shopping_list_entry'), model
 
     completed_at = models.DateTimeField(null=True, blank=True)
     delay_until = models.DateTimeField(null=True, blank=True)
+    
+    # Pricing fields for order workflow
+    unit_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, help_text='Price per unit')
+    line_total = models.DecimalField(max_digits=12, decimal_places=2, default=0.00, help_text='Total amount (amount × unit_price)')
 
     space = models.ForeignKey(Space, on_delete=models.CASCADE)
     objects = ScopedManager(space='space')
@@ -1712,6 +2076,17 @@ class ShoppingListEntry(ExportModelOperationsMixin('shopping_list_entry'), model
             return self.created_by
         except AttributeError:
             return None
+    
+    def calculate_line_total(self):
+        """Calculate line total: amount × unit_price"""
+        if self.amount and self.unit_price:
+            return self.amount * self.unit_price
+        return 0.00
+    
+    def save(self, *args, **kwargs):
+        # Auto-calculate line total on save
+        self.line_total = self.calculate_line_total()
+        super().save(*args, **kwargs)
 
     class Meta:
         ordering = ('pk',)
@@ -2034,3 +2409,78 @@ class CustomFilter(models.Model, PermissionModelMixin):
             models.UniqueConstraint(fields=['space', 'name'], name='cf_unique_name_per_space')
         ]
         ordering = ('pk',)
+
+
+class OrderAttachment(ExportModelOperationsMixin('order_attachment'), models.Model, PermissionModelMixin):
+    """
+    Order attachment model for storing files related to orders
+    Task 2.3: Phase 2 - Organizations & Multi-Site Support
+    """
+    ATTACHMENT_TYPE_CHOICES = [
+        ('invoice', 'Invoice'),
+        ('receipt', 'Receipt'),
+        ('delivery_note', 'Delivery Note'),
+        ('product_photo', 'Product Photo'),
+        ('other', 'Other'),
+    ]
+    
+    order = models.ForeignKey(ShoppingListRecipe, on_delete=models.CASCADE, related_name='attachments')
+    file = models.FileField(upload_to='order_attachments/%Y/%m/%d/')
+    attachment_type = models.CharField(max_length=20, choices=ATTACHMENT_TYPE_CHOICES, default='other')
+    description = models.TextField(blank=True)
+    uploaded_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='uploaded_attachments')
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+    file_size = models.IntegerField(default=0, help_text='File size in bytes')
+    content_type = models.CharField(max_length=100, blank=True, help_text='MIME type')
+    thumbnail = models.ImageField(upload_to='order_attachments/thumbnails/%Y/%m/%d/', null=True, blank=True)
+    
+    space = models.ForeignKey(Space, on_delete=models.CASCADE)
+    objects = ScopedManager(space='space')
+    
+    def __str__(self):
+        return f'{self.attachment_type} - {self.order} ({self.uploaded_at.strftime("%Y-%m-%d")})'
+    
+    def save(self, *args, **kwargs):
+        # Set file size and content type on save
+        if self.file:
+            self.file_size = self.file.size
+            self.content_type = getattr(self.file, 'content_type', '')
+        super().save(*args, **kwargs)
+    
+    def generate_thumbnail(self):
+        """Generate thumbnail for image files"""
+        if self.file and self.content_type and self.content_type.startswith('image/'):
+            try:
+                from PIL import Image
+                import os
+                
+                # Open the image
+                image = Image.open(self.file.path)
+                
+                # Create thumbnail
+                image.thumbnail((300, 300), Image.Resampling.LANCZOS)
+                
+                # Save thumbnail
+                thumb_path = self.file.path.replace('order_attachments', 'order_attachments/thumbnails')
+                os.makedirs(os.path.dirname(thumb_path), exist_ok=True)
+                image.save(thumb_path, 'JPEG', quality=85)
+                
+                # Update thumbnail field
+                self.thumbnail.name = thumb_path.replace(settings.MEDIA_ROOT + '/', '')
+                self.save(update_fields=['thumbnail'])
+                
+            except Exception as e:
+                print(f"Error generating thumbnail: {e}")
+    
+    def get_download_url(self):
+        """Get authenticated download URL"""
+        return f'/ai/v1/order-attachments/{self.id}/download/'
+    
+    class Meta:
+        ordering = ['-uploaded_at']
+        indexes = [
+            models.Index(fields=['order', 'uploaded_at']),
+            models.Index(fields=['attachment_type']),
+            models.Index(fields=['space', 'uploaded_at']),
+            models.Index(fields=['uploaded_by', 'uploaded_at']),
+        ]

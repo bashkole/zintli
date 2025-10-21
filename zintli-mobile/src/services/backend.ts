@@ -43,6 +43,7 @@ export interface Ingredient {
   name: string;
   category: string;
   preferred_unit: string;
+  barcode?: string;  // Main barcode for the ingredient
   conversion?: {
     base_quantity: number;
     base_unit: string;
@@ -609,6 +610,110 @@ class BackendService {
   async getShoppingList(id: number): Promise<ShoppingList | null> {
     await this.initialize();
     return this.shoppingLists.find(l => l.id === id) || null;
+  }
+
+  /**
+   * Update shopping list status (order workflow)
+   */
+  async updateShoppingListStatus(id: number, status: string): Promise<any> {
+    try {
+      const response = await apiService.post(`/api/shopping-list-recipe/${id}/${status}/`);
+      return response.data;
+    } catch (error) {
+      console.error('Failed to update shopping list status:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Submit order for approval
+   */
+  async submitOrder(id: number): Promise<any> {
+    try {
+      const response = await apiService.post(`/api/shopping-list-recipe/${id}/submit/`);
+      return response.data;
+    } catch (error) {
+      console.error('Failed to submit order:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Approve order
+   */
+  async approveOrder(id: number): Promise<any> {
+    try {
+      const response = await apiService.post(`/api/shopping-list-recipe/${id}/approve/`);
+      return response.data;
+    } catch (error) {
+      console.error('Failed to approve order:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Complete order
+   */
+  async completeOrder(id: number): Promise<any> {
+    try {
+      const response = await apiService.post(`/api/shopping-list-recipe/${id}/complete/`);
+      return response.data;
+    } catch (error) {
+      console.error('Failed to complete order:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Cancel order
+   */
+  async cancelOrder(id: number, reason?: string): Promise<any> {
+    try {
+      const response = await apiService.post(`/api/shopping-list-recipe/${id}/cancel/`, {
+        reason: reason || ''
+      });
+      return response.data;
+    } catch (error) {
+      console.error('Failed to cancel order:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get order attachments
+   */
+  async getOrderAttachments(id: number): Promise<any[]> {
+    try {
+      const response = await apiService.get(`/api/shopping-list-recipe/${id}/attachments/`);
+      return response.data;
+    } catch (error) {
+      console.error('Failed to get order attachments:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Upload order attachment
+   */
+  async uploadOrderAttachment(id: number, file: any, attachmentType: string, description?: string): Promise<any> {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('attachment_type', attachmentType);
+      if (description) {
+        formData.append('description', description);
+      }
+
+      const response = await apiService.post(`/api/shopping-list-recipe/${id}/upload_attachment/`, formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      });
+      return response.data;
+    } catch (error) {
+      console.error('Failed to upload order attachment:', error);
+      throw error;
+    }
   }
 
   /**

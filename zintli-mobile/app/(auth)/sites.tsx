@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'expo-router';
 import COLORS from '../../src/constants/colors';
+import backendService from '../../src/services/backend-api';
 import { SkeletonCard } from '../../src/components/SkeletonCard';
 
 export default function SitesScreen() {
@@ -22,8 +23,7 @@ export default function SitesScreen() {
     setLoading(true);
     try {
       console.log('📍 Loading sites from database...');
-      const backendAPIService = await import('../../src/services/backend-api');
-      const sitesData = await backendAPIService.default.getSites();
+      const sitesData = await backendService.getSites();
       console.log('📦 Loaded sites:', sitesData?.length || 0);
       console.log('📍 Sites data:', sitesData);
       setSites(Array.isArray(sitesData) ? sitesData : []);

@@ -15,10 +15,6 @@ export default function CreateSiteScreen() {
   const [postalCode, setPostalCode] = useState('');
   const [countryCode, setCountryCode] = useState('');
   const [regionCode, setRegionCode] = useState<string | undefined>(undefined);
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [timezone, setTimezone] = useState('');
-  const [currency, setCurrency] = useState('USD');
   const [organizations, setOrganizations] = useState<any[]>([]);
   const [selectedOrgId, setSelectedOrgId] = useState<number | null>(null);
   const [taxRates, setTaxRates] = useState<any[]>([]);
@@ -34,10 +30,32 @@ export default function CreateSiteScreen() {
   }, [countryCode, regionCode]);
 
   const loadOrganizations = async () => {
-    const orgs = await backendService.getOrganizations();
-    setOrganizations(orgs);
-    if (orgs.length > 0) {
-      setSelectedOrgId(orgs[0].id!);
+    try {
+      const orgs = await backendService.getOrganizations();
+      console.log('📋 Loaded organizations:', orgs?.length || 0, orgs);
+      setOrganizations(Array.isArray(orgs) ? orgs : []);
+      
+      if (orgs && orgs.length > 0) {
+        setSelectedOrgId(orgs[0].id!);
+      } else {
+        // No organizations exist - user needs to create one first
+        Alert.alert(
+          'No Organizations Found',
+          'You need to create an organization first before creating sites. Would you like to create one now?',
+          [
+            { text: 'Cancel', style: 'cancel', onPress: () => router.back() },
+            { text: 'Create Organization', onPress: () => router.push('/(auth)/organizations') }
+          ]
+        );
+      }
+    } catch (error) {
+      console.error('Failed to load organizations:', error);
+      setOrganizations([]);
+      Alert.alert(
+        'Error',
+        'Failed to load organizations. Please try again.',
+        [{ text: 'OK', onPress: () => router.back() }]
+      );
     }
   };
 
@@ -59,38 +77,48 @@ export default function CreateSiteScreen() {
   };
 
   const handleCreate = async () => {
-    if (!siteName.trim() || !selectedOrgId) {
-      Alert.alert('Validation Error', 'Site name and organization are required');
+    if (!siteName.trim()) {
+      Alert.alert('Validation Error', 'Site name is required');
+      return;
+    }
+
+    if (!selectedOrgId) {
+      Alert.alert('Validation Error', 'Please select an organization first');
       return;
     }
 
     if (!countryCode) {
-      Alert.alert('Validation Error', 'Country is required to assign tax rates');
+      Alert.alert('Validation Error', 'Country is required');
       return;
     }
     
     const siteData = {
       name: siteName,
-      organization_id: selectedOrgId,
-      address,
-      city,
-      postal_code: postalCode,
-      country_code: countryCode,
-      region_code: regionCode,
-      phone,
-      email,
-      timezone,
-      currency,
+      organization: selectedOrgId,
+      address: `${address}${city ? ', ' + city : ''}${postalCode ? ', ' + postalCode : ''}`,
+      country: countryCode,
+      region: regionCode || '',
+      is_active: true,
     };
     
-    console.log('Creating site:', siteData);
-    console.log('Tax rates will be automatically assigned from region:', { countryCode, regionCode });
-    
-    Alert.alert(
-      'Site Created!',
-      `"${siteName}" has been created successfully`,
-      [{ text: 'OK', onPress: () => router.back() }]
-    );
+    try {
+      console.log('Creating site with data:', siteData);
+      const response = await backendService.createSite(siteData);
+      console.log('Site creation response:', response);
+      
+      if (response && response.id) {
+        Alert.alert(
+          'Site Created!',
+          `"${siteName}" has been created successfully with ID: ${response.id}`,
+          [{ text: 'OK', onPress: () => router.back() }]
+        );
+      } else {
+        Alert.alert('Error', 'Site creation failed - no ID returned');
+      }
+    } catch (error) {
+      console.error('Site creation error:', error);
+      Alert.alert('Error', `Site creation failed: ${error.message}`);
+    }
   };
 
   return (
@@ -238,33 +266,21 @@ export default function CreateSiteScreen() {
                 )}
               </View>
 
-              <View style={styles.inputContainer}>
-                <Text style={styles.label}>Phone</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="+1 (555) 123-4567"
-                  placeholderTextColor={COLORS.textMuted}
-                  value={phone}
-                  onChangeText={setPhone}
-                  keyboardType="phone-pad"
-                />
-              </View>
 
-              <View style={styles.inputContainer}>
-                <Text style={styles.label}>Email</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="site@restaurant.com"
-                  placeholderTextColor={COLORS.textMuted}
-                  value={email}
-                  onChangeText={setEmail}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                />
-              </View>
-
-              <Pressable style={styles.saveButton} onPress={handleCreate}>
-                <Text style={styles.saveButtonText}>Create Site</Text>
+              <Pressable 
+                style={[
+                  styles.saveButton, 
+                  (!selectedOrgId || organizations.length === 0) && styles.saveButtonDisabled
+                ]} 
+                onPress={handleCreate}
+                disabled={!selectedOrgId || organizations.length === 0}
+              >
+                <Text style={[
+                  styles.saveButtonText,
+                  (!selectedOrgId || organizations.length === 0) && styles.saveButtonTextDisabled
+                ]}>
+                  {organizations.length === 0 ? 'No Organizations Available' : 'Create Site'}
+                </Text>
               </Pressable>
             </>
           )}
@@ -453,10 +469,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 12,
   },
+  saveButtonDisabled: {
+    backgroundColor: COLORS.textMuted,
+    opacity: 0.6,
+  },
   saveButtonText: {
     color: COLORS.background,
     fontSize: 18,
     fontWeight: '600',
+  },
+  saveButtonTextDisabled: {
+    color: COLORS.textMuted,
   },
 });
 

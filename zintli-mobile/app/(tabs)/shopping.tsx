@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'expo-router';
 import COLORS from '../../src/constants/colors';
+import backendService from '../../src/services/backend-api';
 
 export default function ShoppingScreen() {
   const router = useRouter();
@@ -17,8 +18,7 @@ export default function ShoppingScreen() {
   const loadShoppingLists = async () => {
     try {
       console.log('🛒 Loading shopping lists from database...');
-      const backendAPIService = await import('../../src/services/backend-api');
-      const lists = await backendAPIService.default.getShoppingLists();
+      const lists = await backendService.getShoppingLists();
       console.log('📦 Loaded shopping lists:', lists?.length || 0);
       console.log('Shopping lists data:', lists);
       setShoppingLists(Array.isArray(lists) ? lists : []);

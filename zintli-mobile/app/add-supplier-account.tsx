@@ -14,25 +14,34 @@ export default function AddSupplierAccountScreen() {
   const supplierName = params.supplierName as string;
 
   const [accountNumber, setAccountNumber] = useState('');
-  const [users, setUsers] = useState<any[]>([]);
-  const [sites, setSites] = useState<any[]>([
-    { id: 1, name: 'Main Kitchen' },
-    { id: 2, name: 'Downtown Branch' },
-  ]);
-  const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
+  const [sites, setSites] = useState<any[]>([]);
+  const [sitesLoading, setSitesLoading] = useState(true);
   const [selectedSiteId, setSelectedSiteId] = useState<number | null>(null);
   const [creditLimit, setCreditLimit] = useState('');
   const [paymentTerms, setPaymentTerms] = useState('Net 30');
 
   useEffect(() => {
-    loadUsers();
+    loadSites();
   }, []);
 
-  const loadUsers = async () => {
-    const allUsers = await backendService.getUsers();
-    setUsers(allUsers);
-    if (allUsers.length > 0) {
-      setSelectedUserId(allUsers[0].id!);
+
+  const loadSites = async () => {
+    setSitesLoading(true);
+    try {
+      console.log('📍 Loading sites from database...');
+      const sitesData = await backendService.getSites();
+      console.log('📦 Loaded sites:', sitesData?.length || 0);
+      setSites(Array.isArray(sitesData) ? sitesData : []);
+      
+      // Auto-select first site if available
+      if (sitesData && sitesData.length > 0) {
+        setSelectedSiteId(sitesData[0].id);
+      }
+    } catch (error) {
+      console.error('Failed to load sites:', error);
+      setSites([]);
+    } finally {
+      setSitesLoading(false);
     }
   };
 
@@ -56,8 +65,8 @@ export default function AddSupplierAccountScreen() {
   };
 
   const handleCreate = async () => {
-    if (!accountNumber.trim() || !selectedUserId) {
-      Alert.alert('Validation Error', 'Account number and user are required');
+    if (!accountNumber.trim() || !selectedSiteId) {
+      Alert.alert('Validation Error', 'Account number and site are required');
       return;
     }
 
@@ -68,8 +77,7 @@ export default function AddSupplierAccountScreen() {
       supermarket: Number(supplierId),
       account_number: accountNumber,
       account_barcode: accountBarcode,
-      user: selectedUserId,
-      site_name: sites.find(s => s.id === selectedSiteId)?.name || '',
+      site: selectedSiteId, // Send site ID instead of site_name
       credit_limit: parseFloat(creditLimit || '0'),
       payment_terms: paymentTerms,
       is_active: true,
@@ -128,60 +136,44 @@ export default function AddSupplierAccountScreen() {
             />
           </View>
 
-          <View style={styles.inputContainer}>
-            <Text style={styles.label}>Linked User *</Text>
-            <View style={styles.selector}>
-              {users.map((user) => (
-                <Pressable
-                  key={user.id}
-                  style={[
-                    styles.option,
-                    selectedUserId === user.id && styles.optionActive
-                  ]}
-                  onPress={() => setSelectedUserId(user.id!)}
-                >
-                  <Ionicons 
-                    name={selectedUserId === user.id ? "radio-button-on" : "radio-button-off"} 
-                    size={20} 
-                    color={selectedUserId === user.id ? COLORS.primary : COLORS.textMuted} 
-                  />
-                  <Text style={[
-                    styles.optionText,
-                    selectedUserId === user.id && styles.optionTextActive
-                  ]}>
-                    {user.name}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
 
           <View style={styles.inputContainer}>
             <Text style={styles.label}>Linked Site *</Text>
-            <View style={styles.selector}>
-              {sites.map((site) => (
-                <Pressable
-                  key={site.id}
-                  style={[
-                    styles.option,
-                    selectedSiteId === site.id && styles.optionActive
-                  ]}
-                  onPress={() => setSelectedSiteId(site.id)}
-                >
-                  <Ionicons 
-                    name={selectedSiteId === site.id ? "radio-button-on" : "radio-button-off"} 
-                    size={20} 
-                    color={selectedSiteId === site.id ? COLORS.primary : COLORS.textMuted} 
-                  />
-                  <Text style={[
-                    styles.optionText,
-                    selectedSiteId === site.id && styles.optionTextActive
-                  ]}>
-                    {site.name}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+            {sitesLoading ? (
+              <View style={styles.loadingContainer}>
+                <Text style={styles.loadingText}>Loading sites...</Text>
+              </View>
+            ) : sites.length === 0 ? (
+              <View style={styles.errorContainer}>
+                <Ionicons name="warning" size={20} color={COLORS.error} />
+                <Text style={styles.errorText}>No sites available. Please create a site first.</Text>
+              </View>
+            ) : (
+              <View style={styles.selector}>
+                {sites.map((site) => (
+                  <Pressable
+                    key={site.id}
+                    style={[
+                      styles.option,
+                      selectedSiteId === site.id && styles.optionActive
+                    ]}
+                    onPress={() => setSelectedSiteId(site.id)}
+                  >
+                    <Ionicons 
+                      name={selectedSiteId === site.id ? "radio-button-on" : "radio-button-off"} 
+                      size={20} 
+                      color={selectedSiteId === site.id ? COLORS.primary : COLORS.textMuted} 
+                    />
+                    <Text style={[
+                      styles.optionText,
+                      selectedSiteId === site.id && styles.optionTextActive
+                    ]}>
+                      {site.name}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
           </View>
 
           <View style={styles.inputContainer}>
@@ -210,7 +202,7 @@ export default function AddSupplierAccountScreen() {
           <View style={styles.infoBox}>
             <Ionicons name="information-circle" size={20} color={COLORS.accent} />
             <Text style={styles.infoText}>
-              Each user can have multiple accounts per supplier, linked to different sites
+              Supplier accounts are linked to sites within your organization. All users in the organization can access these accounts.
             </Text>
           </View>
 
@@ -340,6 +332,35 @@ const styles = StyleSheet.create({
     color: COLORS.background,
     fontSize: 18,
     fontWeight: '600',
+  },
+  loadingContainer: {
+    backgroundColor: COLORS.backgroundLight,
+    paddingVertical: 16,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+  },
+  loadingText: {
+    fontSize: 14,
+    color: COLORS.textMuted,
+  },
+  errorContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEF2F2',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 14,
+    color: '#DC2626',
   },
 });
 

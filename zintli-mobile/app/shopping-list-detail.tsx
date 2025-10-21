@@ -44,8 +44,7 @@ export default function ShoppingListDetailScreen() {
 
   const loadIngredients = async () => {
     try {
-      const backendAPIService = await import('../../src/services/backend-api');
-      const ingredients = await backendAPIService.default.getIngredients();
+      const ingredients = await backendService.getIngredients();
       setAvailableIngredients(Array.isArray(ingredients) ? ingredients : []);
       console.log(`✅ Loaded ${ingredients.length} ingredients for shopping list`);
     } catch (error) {
@@ -57,8 +56,7 @@ export default function ShoppingListDetailScreen() {
   const loadList = async () => {
     try {
       console.log(`📖 Loading shopping list ${listId}...`);
-      const backendAPIService = await import('../../src/services/backend-api');
-      const list = await backendAPIService.default.getShoppingList(listId);
+      const list = await backendService.getShoppingList(listId);
       console.log('Shopping list data:', list);
       
       if (list) {
@@ -164,8 +162,7 @@ export default function ShoppingListDetailScreen() {
             if (newName && newName.trim()) {
               try {
                 console.log(`📝 Updating shopping list ${listId} name to: ${newName.trim()}`);
-                const backendAPIService = await import('../../src/services/backend-api');
-                await backendAPIService.default.updateShoppingList(listId, { name: newName.trim() });
+                await backendService.updateShoppingList(listId, { name: newName.trim() });
                 setShoppingList({ ...shoppingList, name: newName.trim() });
                 Alert.alert('Success', 'List name updated');
               } catch (error: any) {

@@ -9,6 +9,9 @@ import { API_ENDPOINTS } from '../config/api';
 import { Organization, User, Ingredient, Recipe, ShoppingList } from './backend';
 
 class BackendAPIService {
+  // Unit cache for performance
+  private unitCache: Map<string, any> = new Map();
+  
   /**
    * Ensure token is loaded from AsyncStorage before API calls
    */
@@ -35,6 +38,18 @@ class BackendAPIService {
   }
 
   /**
+   * Clear all caches for immediate refresh
+   */
+  async clearCache(): Promise<void> {
+    console.log('🧹 Clearing all caches...');
+    // Clear API service cache
+    apiService.clearCache();
+    // Clear unit cache
+    this.unitCache.clear();
+    console.log('✅ All caches cleared');
+  }
+
+  /**
    * ========================================================================
    * INGREDIENTS (Django Food API)
    * ========================================================================
@@ -44,13 +59,12 @@ class BackendAPIService {
     await this.ensureToken(); // Load token before API call
     console.log('🔨 Creating ingredient in database:', data.name);
     
+    // Transform mobile app format to Django API format
+    const foodData = this.transformIngredientToFood(data);
+    
     const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.CREATE, {
       method: 'POST',
-      body: {
-        name: data.name,
-        // Map mobile app fields to Django Food model
-        // Django expects: name, recipe (nullable), food_onhand, food_shopping, supermarket_category
-      },
+      body: foodData,
     });
 
     if (!response.success) {
@@ -60,7 +74,129 @@ class BackendAPIService {
     // CRITICAL: Clear cache so next GET returns fresh data
     apiService.clearCache();
     console.log('✅ Ingredient created in database, cache cleared');
-    return response.data;
+    return this.transformFoodToIngredient(response.data);
+  }
+
+  // Transform Django Food API response to mobile app Ingredient format
+  private transformFoodToIngredient(food: any): Ingredient {
+    try {
+      // Helper function to extract unit name from nested object or string
+      const getUnitName = (unit: any): string => {
+        if (!unit) return '';
+        if (typeof unit === 'string') return unit;
+        if (typeof unit === 'object' && unit.name) return unit.name;
+        console.warn('⚠️ Unexpected unit format:', unit);
+        return '';
+      };
+
+      return {
+        id: food.id,
+        name: food.name || '',
+        category: food.category || '',
+        preferred_unit: getUnitName(food.preferred_unit) || getUnitName(food.preferred_shopping_unit),
+        barcode: food.barcode,
+        
+        conversion: food.unit_equivalency ? {
+          base_quantity: parseFloat(food.unit_equivalency.base_quantity) || 0,
+          base_unit: food.unit_equivalency.base_unit || '',
+          equivalent_quantity: parseFloat(food.unit_equivalency.equivalent_quantity) || 0,
+          equivalent_unit: food.unit_equivalency.equivalent_unit || '',
+        } : undefined,
+        
+        supplier: (food.pack_size || food.cost_per_pack || food.preferred_supplier) ? {
+          id: food.preferred_supplier?.id,
+          name: food.preferred_supplier?.supermarket_name || 
+                food.preferred_supplier?.supermarket?.name || '',
+          pack_size: parseFloat(food.pack_size) || 0,
+          pack_unit: getUnitName(food.pack_unit),
+          cost_per_pack: parseFloat(food.cost_per_pack) || 0,
+          unit_cost: parseFloat(food.unit_cost) || 0,
+        } : undefined,
+        
+        tax_type: food.tax_type || 'low',
+        nutritional_values: food.nutritional_info || undefined,
+        upc: food.upc,
+        variants: Array.isArray(food.package_variants) ? food.package_variants : [],
+        created_at: food.created_at,
+      };
+    } catch (error) {
+      console.error('❌ Error transforming Food to Ingredient:', error);
+      console.error('Food data:', food);
+      throw error;
+    }
+  }
+  
+  // Transform mobile app Ingredient format to Django Food API format
+  private async transformIngredientToFood(ingredient: Partial<Ingredient>): Promise<any> {
+    try {
+      console.log('🔄 transformIngredientToFood - Input:', ingredient);
+      
+      const foodData: any = {
+        name: ingredient.name,
+        category: ingredient.category,
+        barcode: ingredient.barcode,
+        tax_type: ingredient.tax_type || 'low',
+        upc: ingredient.upc,
+        package_variants: ingredient.variants || [],
+      };
+      
+      console.log('🔄 Base food data created');
+      
+      // Transform nested conversion to flat unit_equivalency
+      if (ingredient.conversion) {
+        console.log('🔄 Adding conversion:', ingredient.conversion);
+        foodData.unit_equivalency = {
+          base_quantity: ingredient.conversion.base_quantity,
+          base_unit: ingredient.conversion.base_unit,
+          equivalent_quantity: ingredient.conversion.equivalent_quantity,
+          equivalent_unit: ingredient.conversion.equivalent_unit,
+        };
+      }
+      
+      // Transform nested nutritional_values to flat nutritional_info
+      if (ingredient.nutritional_values) {
+        console.log('🔄 Adding nutritional info:', ingredient.nutritional_values);
+        foodData.nutritional_info = ingredient.nutritional_values;
+      }
+      
+      // Transform nested supplier to flat fields with unit lookup
+      if (ingredient.supplier) {
+        console.log('🔄 Processing supplier info:', ingredient.supplier);
+        foodData.pack_size = ingredient.supplier.pack_size;
+        foodData.cost_per_pack = ingredient.supplier.cost_per_pack;
+        
+        // Lookup or create pack unit by name
+        if (ingredient.supplier.pack_unit) {
+          console.log('🔄 Looking up pack unit:', ingredient.supplier.pack_unit);
+          const packUnit = await this.getOrCreateUnit(ingredient.supplier.pack_unit);
+          if (packUnit) {
+            console.log('✅ Pack unit resolved to ID:', packUnit.id);
+            foodData.pack_unit = packUnit.id;
+          } else {
+            console.warn('⚠️ Failed to resolve pack unit');
+          }
+        }
+      }
+      
+      // Lookup or create preferred unit by name
+      if (ingredient.preferred_unit) {
+        console.log('🔄 Looking up preferred unit:', ingredient.preferred_unit);
+        const preferredUnit = await this.getOrCreateUnit(ingredient.preferred_unit);
+        if (preferredUnit) {
+          console.log('✅ Preferred unit resolved to ID:', preferredUnit.id);
+          foodData.preferred_unit = preferredUnit.id;
+        } else {
+          console.warn('⚠️ Failed to resolve preferred unit');
+        }
+      }
+      
+      console.log('🔄 Transformation complete. Output:', foodData);
+      return foodData;
+    } catch (error) {
+      console.error('❌ Error transforming Ingredient to Food:', error);
+      console.error('❌ Ingredient data:', ingredient);
+      throw error;
+    }
   }
 
   async getIngredients(): Promise<Ingredient[]> {
@@ -78,9 +214,27 @@ class BackendAPIService {
     }
 
     // Django returns paginated results: { count, results: [...] }
-    const ingredients = response.data?.results || response.data || [];
-    console.log(`✅ Loaded ${ingredients.length} ingredients from database`);
-    return Array.isArray(ingredients) ? ingredients : [];
+    const foods = response.data?.results || response.data || [];
+    console.log(`✅ Loaded ${foods.length} foods from database`);
+    
+    // Log first food item BEFORE transformation to see raw API data
+    if (foods.length > 0) {
+      console.log('📖 First food item (RAW from API):', JSON.stringify(foods[0], null, 2));
+      console.log('📖 pack_size:', foods[0].pack_size);
+      console.log('📖 cost_per_pack:', foods[0].cost_per_pack);
+      console.log('📖 unit_cost:', foods[0].unit_cost);
+      console.log('📖 preferred_unit:', foods[0].preferred_unit);
+    }
+    
+    // Transform to mobile app format
+    const ingredients = Array.isArray(foods) ? foods.map(food => this.transformFoodToIngredient(food)) : [];
+    
+    // Log first transformed ingredient
+    if (ingredients.length > 0) {
+      console.log('📖 First ingredient (AFTER transformation):', JSON.stringify(ingredients[0], null, 2));
+    }
+    
+    return ingredients;
   }
 
   async getIngredient(id: number): Promise<Ingredient | null> {
@@ -96,26 +250,49 @@ class BackendAPIService {
     }
 
     console.log(`✅ Loaded ingredient ${id}`);
-    return response.data;
+    return this.transformFoodToIngredient(response.data);
   }
 
   async updateIngredient(id: number, data: Partial<Ingredient>): Promise<Ingredient> {
     await this.ensureToken();
     console.log(`🔨 Updating ingredient ${id} in database`);
+    console.log('🔨 Mobile app data received:', JSON.stringify(data, null, 2));
     
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.UPDATE(id), {
-      method: 'PATCH',
-      body: data,
-    });
+    try {
+      // Transform mobile app format to Django API format (now async!)
+      console.log('🔄 Starting transformation...');
+      const foodData = await this.transformIngredientToFood(data);
+      console.log('🔄 Transformed to Django format:', JSON.stringify(foodData, null, 2));
+      
+      const endpoint = API_ENDPOINTS.DJANGO.FOOD.UPDATE(id);
+      console.log('📡 Calling API endpoint:', endpoint);
+      
+      const response = await apiService.djangoRequest(endpoint, {
+        method: 'PATCH',
+        body: foodData,
+      });
 
-    if (!response.success) {
-      throw new Error(response.error || 'Failed to update ingredient');
+      console.log('📡 API Response success:', response.success);
+      console.log('📡 API Response data:', response.data);
+
+      if (!response.success) {
+        console.error('❌ API returned error:', response.error);
+        throw new Error(response.error || 'Failed to update ingredient');
+      }
+
+      // CRITICAL: Clear cache so next GET returns fresh data
+      apiService.clearCache();
+      console.log(`✅ Ingredient ${id} updated, cache cleared`);
+      
+      const transformed = this.transformFoodToIngredient(response.data);
+      console.log('✅ Final result:', transformed);
+      return transformed;
+    } catch (error: any) {
+      console.error('❌ updateIngredient error:', error);
+      console.error('❌ Error message:', error.message);
+      console.error('❌ Error stack:', error.stack);
+      throw error;
     }
-
-    // CRITICAL: Clear cache so next GET returns fresh data
-    apiService.clearCache();
-    console.log(`✅ Ingredient ${id} updated, cache cleared`);
-    return response.data;
   }
 
   async deleteIngredient(id: number): Promise<void> {
@@ -131,6 +308,144 @@ class BackendAPIService {
     }
 
     console.log(`✅ Ingredient ${id} deleted`);
+  }
+
+  /**
+   * ========================================================================
+   * UNITS (Django Unit API)
+   * ========================================================================
+   */
+
+  /**
+   * Get all units from the API
+   */
+  async getUnits(): Promise<any[]> {
+    await this.ensureToken();
+    console.log('📏 Fetching units from database...');
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.UNITS.LIST, {
+      method: 'GET',
+      cache: true,
+    });
+
+    if (!response.success) {
+      console.warn('⚠️ Failed to fetch units');
+      return [];
+    }
+
+    const units = response.data?.results || response.data || [];
+    console.log(`✅ Loaded ${units.length} units from database`);
+    
+    // Update cache
+    units.forEach((unit: any) => {
+      this.unitCache.set(unit.name.toLowerCase(), unit);
+    });
+    
+    return Array.isArray(units) ? units : [];
+  }
+
+  /**
+   * Get or create a unit by name
+   */
+  async getOrCreateUnit(name: string): Promise<any> {
+    if (!name || name.trim() === '') {
+      return null;
+    }
+    
+    const normalizedName = name.trim().toLowerCase();
+    
+    // Check cache first
+    if (this.unitCache.has(normalizedName)) {
+      console.log(`✅ Unit "${name}" found in cache`);
+      return this.unitCache.get(normalizedName);
+    }
+    
+    // Fetch all units and search
+    const units = await this.getUnits();
+    const existing = units.find(u => u.name.toLowerCase() === normalizedName);
+    
+    if (existing) {
+      console.log(`✅ Unit "${name}" found in database`);
+      return existing;
+    }
+    
+    // Create new unit
+    console.log(`🔨 Creating new unit "${name}"...`);
+    await this.ensureToken();
+    
+    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.UNITS.CREATE, {
+      method: 'POST',
+      body: {
+        name: name.trim(),
+        plural_name: name.trim(), // Default to same
+        description: `Unit: ${name}`,
+      },
+    });
+
+    if (response.success) {
+      this.unitCache.set(normalizedName, response.data);
+      console.log(`✅ Created unit "${name}" with ID ${response.data.id}`);
+      return response.data;
+    }
+    
+    console.error(`❌ Failed to create unit "${name}"`);
+    return null;
+  }
+
+  /**
+   * ========================================================================
+   * SUPPLIER ACCOUNTS (Django SupplierAccount API)
+   * ========================================================================
+   */
+
+  /**
+   * Get all supplier accounts for current user
+   */
+  async getSupplierAccounts(): Promise<any[]> {
+    await this.ensureToken();
+    console.log('🏪 Fetching supplier accounts from database...');
+    
+    const response = await apiService.djangoRequest(
+      API_ENDPOINTS.DJANGO.SUPPLIER_ACCOUNTS.LIST, 
+      {
+        method: 'GET',
+        cache: true,
+      }
+    );
+
+    if (!response.success) {
+      console.warn('⚠️ Failed to fetch supplier accounts');
+      return [];
+    }
+
+    const accounts = response.data?.results || response.data || [];
+    console.log(`✅ Loaded ${accounts.length} supplier accounts from database`);
+    return Array.isArray(accounts) ? accounts : [];
+  }
+
+  /**
+   * Update shopping list status for order workflow
+   */
+  async updateShoppingListStatus(id: number, status: 'draft' | 'submitted' | 'approved' | 'completed'): Promise<void> {
+    await this.ensureToken();
+    console.log(`📋 Updating shopping list ${id} status to: ${status}`);
+    
+    try {
+      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.SHOPPING.UPDATE(id), {
+        method: 'PATCH',
+        body: { status },
+      });
+
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to update status');
+      }
+
+      apiService.clearCache();
+      console.log(`✅ Shopping list ${id} status updated to ${status}`);
+    } catch (error: any) {
+      console.error(`❌ Failed to update shopping list status:`, error);
+      throw error;
+    }
   }
 
   /**
@@ -347,16 +662,16 @@ class BackendAPIService {
 
   /**
    * ========================================================================
-   * ORGANIZATIONS (Django Space API)
+   * ORGANIZATIONS (Django Organization API)
    * ========================================================================
    */
 
   async getOrganizations(): Promise<Organization[]> {
     try {
       await this.ensureToken();
-      console.log('📖 Fetching organizations (Spaces) from database...');
+      console.log('📖 Fetching organizations from database...');
       
-      const response = await apiService.djangoRequest('/api/space/', {
+      const response = await apiService.djangoRequest('/api/organization/', {
         method: 'GET',
         cache: true,
       });
@@ -379,14 +694,14 @@ class BackendAPIService {
   async createOrganization(name: string, type: string): Promise<Organization> {
     try {
       await this.ensureToken();
-      console.log('🔨 Creating organization (Space) in database:', name);
+      console.log('🔨 Creating organization in database:', name);
       
-      const response = await apiService.djangoRequest('/api/space/', {
+      const response = await apiService.djangoRequest('/api/organization/', {
         method: 'POST',
         body: {
           name: name,
-          // Django Space doesn't have 'type' field, but we can store in description
-          message: type,
+          description: type, // Store type in description field
+          is_active: true,
         },
       });
 
@@ -407,9 +722,9 @@ class BackendAPIService {
   async deleteOrganization(id: number): Promise<void> {
     try {
       await this.ensureToken();
-      console.log(`🗑️ Deleting organization (Space) ${id} from database`);
+      console.log(`🗑️ Deleting organization ${id} from database`);
       
-      const response = await apiService.djangoRequest(`/api/space/${id}/`, {
+      const response = await apiService.djangoRequest(`/api/organization/${id}/`, {
         method: 'DELETE',
       });
 
@@ -600,6 +915,7 @@ class BackendAPIService {
         body: {
           name: data.name,
           description: data.notes || '',
+          logo_uri: data.logo_uri || null,
         },
       });
 
@@ -627,6 +943,7 @@ class BackendAPIService {
       if (data.notes !== undefined) body.description = data.notes;
       if (data.description !== undefined) body.description = data.description;
       if (data.opening_hours !== undefined) body.opening_hours = data.opening_hours;
+      if (data.logo_uri !== undefined) body.logo_uri = data.logo_uri;
       
       const response = await apiService.djangoRequest(`/api/supermarket/${id}/`, {
         method: 'PATCH',
@@ -760,6 +1077,35 @@ class BackendAPIService {
     const sites = response.data?.results || response.data || [];
     console.log(`✅ Loaded ${sites.length} sites from database`);
     return sites;
+  }
+
+  async createSite(siteData: any): Promise<any> {
+    await this.ensureToken();
+    console.log('📍 Creating site in database:', siteData);
+    
+    // Only send fields the SiteSerializer accepts
+    const body: any = {
+      name: siteData.name,
+      organization: siteData.organization, // ID expected
+      address: siteData.address || '',
+      country: siteData.country || '',
+      region: siteData.region || '',
+      tax_region: siteData.tax_region || null,
+      is_active: siteData.is_active !== undefined ? siteData.is_active : true,
+    };
+    
+    const response = await apiService.djangoRequest('/api/site/', {
+      method: 'POST',
+      body,
+    });
+
+    if (!response.success) {
+      console.error('Failed to create site:', response.error);
+      throw new Error(response.error || 'Failed to create site');
+    }
+
+    console.log(`✅ Site created successfully with ID: ${response.data?.id}`);
+    return response.data;
   }
 
   async getTaxRates(regionId?: string): Promise<any[]> {

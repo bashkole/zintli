@@ -76,7 +76,7 @@ export default function SettingsScreen() {
 
           <Pressable 
             style={styles.settingItem}
-            onPress={() => router.push('/create-site')}
+            onPress={() => router.push('/(auth)/sites')}
           >
             <View style={styles.settingLeft}>
               <Ionicons name="location" size={24} color={COLORS.accent} />

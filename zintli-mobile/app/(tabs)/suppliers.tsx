@@ -1,16 +1,28 @@
-import { View, Text, StyleSheet, ScrollView, Pressable, Alert, RefreshControl, Linking } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, Alert, RefreshControl, Linking, Image } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState, useEffect } from 'react';
 import { useRouter, useFocusEffect } from 'expo-router';
 import COLORS from '../../src/constants/colors';
 import backendService from '../../src/services/backend-api';
+import BarcodeDisplay from '../../src/components/BarcodeDisplay';
+import BarcodeOverlay from '../../src/components/BarcodeOverlay';
 
 export default function SuppliersScreen() {
   const router = useRouter();
   const [refreshing, setRefreshing] = useState(false);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedCountry, setSelectedCountry] = useState<string>('all');
+  const [barcodeOverlay, setBarcodeOverlay] = useState<{
+    visible: boolean;
+    barcode: string;
+    supplierName: string;
+  }>({
+    visible: false,
+    barcode: '',
+    supplierName: '',
+  });
 
   useEffect(() => {
     loadSuppliers();
@@ -27,7 +39,7 @@ export default function SuppliersScreen() {
     setLoading(true);
     try {
       console.log('🏪 Loading suppliers from database...');
-      const backendAPIService = await import('../../src/services/backend-api');
+      const backendAPIService = require('../../src/services/backend-api');
       const suppliersData = await backendAPIService.default.getSuppliers();
       console.log('📦 Loaded suppliers:', suppliersData?.length || 0);
       
@@ -37,18 +49,19 @@ export default function SuppliersScreen() {
       console.log('📋 Account data:', accountsData);
       
       // Parse description field to extract structured data
-      const parsedSuppliers = suppliersData.map(supplier => {
+      const parsedSuppliers = suppliersData.map((supplier: any) => {
         const parsed = parseSupplierDescription(supplier.description || '');
         
         // Find account barcode for this supplier
-        const supplierAccount = accountsData?.find(account => account.supermarket_id === supplier.id);
-        console.log(`🔍 Looking for supplier ${supplier.id} in accounts:`, accountsData?.map(a => ({ id: a.supermarket_id, barcode: a.account_barcode })));
+        // FIXED: API returns 'supermarket' not 'supermarket_id'
+        const supplierAccount = accountsData?.find((account: any) => account.supermarket === supplier.id);
+        console.log(`🔍 Looking for supplier ${supplier.id} in accounts:`, accountsData?.map((a: any) => ({ id: a.supermarket, barcode: a.account_barcode })));
         console.log(`🔍 Supplier ${supplier.id} (${supplier.name}):`, {
           accounts_count: supplier.accounts_count,
           found_account: supplierAccount,
           barcode: supplierAccount?.account_barcode,
           account_number: supplierAccount?.account_number,
-          final_barcode: supplierAccount?.account_number || supplierAccount?.account_barcode
+          final_barcode: supplierAccount?.account_barcode || supplierAccount?.account_number
         });
         
         return {
@@ -61,7 +74,8 @@ export default function SuppliersScreen() {
           orderCutTime: parsed.orderCutTime || '14:00',
           notes: parsed.notes || '',
           accounts: supplier.accounts_count || 0,
-          account_barcode: supplierAccount?.account_number || supplierAccount?.account_barcode || null, // Use account number as barcode
+          account_barcode: supplierAccount?.account_barcode || null, // Display the actual barcode
+          logo: supplier.logo_uri || null, // Include logo from database
         };
       });
       
@@ -73,6 +87,17 @@ export default function SuppliersScreen() {
     }
     setLoading(false);
   };
+
+  // Filter suppliers by country
+  const filteredSuppliers = suppliers.filter((supplier) => {
+    if (selectedCountry === 'all') return true;
+    return supplier.country?.toLowerCase() === selectedCountry.toLowerCase();
+  });
+
+  // Get unique countries for filter
+  const availableCountries = Array.from(
+    new Set(suppliers.map(s => s.country).filter(Boolean))
+  ).sort();
 
   const parseSupplierDescription = (description: string) => {
     // Description format: "Email: x, Phone: y, Address: z, Country: c, Region: r, Order Cut Time: t, Notes: n"
@@ -103,13 +128,6 @@ export default function SuppliersScreen() {
     setRefreshing(false);
   };
 
-  const handleCall = (phone: string) => {
-    Linking.openURL(`tel:${phone}`);
-  };
-
-  const handleEmail = (email: string) => {
-    Linking.openURL(`mailto:${email}`);
-  };
 
   const handleEdit = (supplier: any) => {
     const parsed = parseSupplierDescription(supplier.description || '');
@@ -127,28 +145,24 @@ export default function SuppliersScreen() {
     });
   };
 
-  const handleDelete = (supplier: any) => {
-    Alert.alert(
-      'Delete Supplier',
-      `Are you sure you want to delete "${supplier.name}"? This cannot be undone.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await backendService.deleteSupplier(supplier.id);
-              Alert.alert('Success', `Supplier "${supplier.name}" has been deleted`);
-              await loadSuppliers();
-            } catch (error: any) {
-              Alert.alert('Error', error.message || 'Failed to delete supplier');
-            }
-          }
-        }
-      ]
-    );
+  const handleBarcodePress = (supplier: any) => {
+    if (supplier.account_barcode) {
+      setBarcodeOverlay({
+        visible: true,
+        barcode: supplier.account_barcode,
+        supplierName: supplier.name,
+      });
+    }
   };
+
+  const closeBarcodeOverlay = () => {
+    setBarcodeOverlay({
+      visible: false,
+      barcode: '',
+      supplierName: '',
+    });
+  };
+
 
   return (
     <View style={styles.container}>
@@ -164,6 +178,46 @@ export default function SuppliersScreen() {
         </Pressable>
       </View>
 
+      {/* Country Filter */}
+      {availableCountries.length > 0 && (
+        <View style={styles.filterContainer}>
+          <Text style={styles.filterLabel}>Filter by Country:</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll}>
+            <Pressable
+              style={[
+                styles.filterButton,
+                selectedCountry === 'all' && styles.filterButtonActive
+              ]}
+              onPress={() => setSelectedCountry('all')}
+            >
+              <Text style={[
+                styles.filterButtonText,
+                selectedCountry === 'all' && styles.filterButtonTextActive
+              ]}>
+                All ({suppliers.length})
+              </Text>
+            </Pressable>
+            {availableCountries.map((country) => (
+              <Pressable
+                key={country}
+                style={[
+                  styles.filterButton,
+                  selectedCountry === country && styles.filterButtonActive
+                ]}
+                onPress={() => setSelectedCountry(country)}
+              >
+                <Text style={[
+                  styles.filterButtonText,
+                  selectedCountry === country && styles.filterButtonTextActive
+                ]}>
+                  {country} ({suppliers.filter(s => s.country === country).length})
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+
       <ScrollView 
         style={styles.content}
         refreshControl={
@@ -175,11 +229,19 @@ export default function SuppliersScreen() {
           />
         }
       >
-        {suppliers.map((supplier) => (
+        {filteredSuppliers.map((supplier) => (
           <View key={supplier.id} style={styles.supplierCard}>
             <View style={styles.supplierHeader}>
               <View style={styles.supplierIcon}>
-                <Ionicons name="business" size={28} color={COLORS.primary} />
+                {supplier.logo ? (
+                  <Image 
+                    source={{ uri: supplier.logo }} 
+                    style={styles.supplierLogo}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <Ionicons name="business" size={28} color={COLORS.primary} />
+                )}
               </View>
               <View style={styles.supplierInfo}>
                 <Text style={styles.supplierName}>{supplier.name}</Text>
@@ -191,11 +253,18 @@ export default function SuppliersScreen() {
                 )}
               </View>
               <View style={styles.actionIcons}>
+                <Pressable 
+                  style={styles.manageButton}
+                  onPress={() => router.push({
+                    pathname: '/supplier-detail',
+                    params: { id: supplier.id, name: supplier.name }
+                  })}
+                >
+                  <Ionicons name="settings" size={16} color={COLORS.primary} />
+                  <Text style={styles.manageButtonText}>Manage</Text>
+                </Pressable>
                 <Pressable onPress={() => handleEdit(supplier)} style={styles.iconButton}>
                   <Ionicons name="create-outline" size={20} color={COLORS.primary} />
-                </Pressable>
-                <Pressable onPress={() => handleDelete(supplier)} style={styles.iconButton}>
-                  <Ionicons name="trash-outline" size={20} color={COLORS.error} />
                 </Pressable>
               </View>
             </View>
@@ -205,13 +274,18 @@ export default function SuppliersScreen() {
             {/* Barcode Display */}
             <View style={styles.barcodeSection}>
               {supplier.account_barcode ? (
-                <>
-                  <View style={styles.barcodeContainer}>
-                    <Ionicons name="barcode" size={16} color={COLORS.accent} />
-                    <Text style={styles.barcodeText}>{supplier.account_barcode}</Text>
-                  </View>
-                  <Text style={styles.barcodeLabel}>Scan at store</Text>
-                </>
+                <Pressable 
+                  onPress={() => handleBarcodePress(supplier)}
+                  style={styles.barcodePressable}
+                >
+                  <BarcodeDisplay 
+                    barcode={supplier.account_barcode} 
+                    width={180} 
+                    height={40}
+                    showText={true}
+                  />
+                  <Text style={styles.barcodeLabel}>Tap to scan at store</Text>
+                </Pressable>
               ) : (
                 <>
                   <View style={styles.barcodeContainer}>
@@ -223,39 +297,19 @@ export default function SuppliersScreen() {
               )}
             </View>
 
-            <View style={styles.actionRow}>
-              <Pressable 
-                style={[styles.actionButton, styles.callButton]}
-                onPress={() => handleCall(supplier.phone)}
-              >
-                <Ionicons name="call" size={16} color={COLORS.background} />
-                <Text style={styles.actionButtonText}>Call</Text>
-              </Pressable>
-              
-              <Pressable 
-                style={[styles.actionButton, styles.emailButton]}
-                onPress={() => handleEmail(supplier.email)}
-              >
-                <Ionicons name="mail" size={16} color={COLORS.background} />
-                <Text style={styles.actionButtonText}>Email</Text>
-              </Pressable>
-              
-              <Pressable 
-                style={[styles.actionButton, styles.manageButton]}
-                onPress={() => router.push({
-                  pathname: '/supplier-detail',
-                  params: { id: supplier.id, name: supplier.name }
-                })}
-              >
-                <Ionicons name="settings" size={16} color={COLORS.primary} />
-                <Text style={[styles.actionButtonText, { color: COLORS.primary }]}>Manage</Text>
-              </Pressable>
-            </View>
           </View>
         ))}
 
         <Text style={styles.pullHint}>Pull down to refresh</Text>
       </ScrollView>
+
+      {/* Barcode Overlay */}
+      <BarcodeOverlay
+        visible={barcodeOverlay.visible}
+        barcode={barcodeOverlay.barcode}
+        supplierName={barcodeOverlay.supplierName}
+        onClose={closeBarcodeOverlay}
+      />
     </View>
   );
 }
@@ -313,6 +367,12 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary + '20',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  supplierLogo: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
   },
   supplierInfo: {
     flex: 1,
@@ -326,9 +386,26 @@ const styles = StyleSheet.create({
   actionIcons: {
     flexDirection: 'row',
     gap: 8,
+    alignItems: 'center',
   },
   iconButton: {
     padding: 8,
+  },
+  manageButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.primary + '15',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+  },
+  manageButtonText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.primary,
   },
   contactRow: {
     flexDirection: 'row',
@@ -366,9 +443,13 @@ const styles = StyleSheet.create({
     marginTop: 8,
     paddingHorizontal: 16,
     paddingVertical: 8,
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.backgroundLight,
     borderRadius: 8,
     alignItems: 'center',
+  },
+  barcodePressable: {
+    alignItems: 'center',
+    width: '100%',
   },
   barcodeContainer: {
     flexDirection: 'row',
@@ -401,40 +482,48 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     marginTop: 4,
   },
-  actionRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  actionButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    borderRadius: 8,
-  },
-  callButton: {
-    backgroundColor: COLORS.primary,
-  },
-  emailButton: {
-    backgroundColor: COLORS.accent,
-  },
-  manageButton: {
-    backgroundColor: COLORS.primary + '20',
-    borderWidth: 1,
-    borderColor: COLORS.primary,
-  },
-  actionButtonText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.background,
-  },
   pullHint: {
     textAlign: 'center',
     fontSize: 12,
     color: COLORS.textMuted,
     paddingVertical: 20,
+  },
+  filterContainer: {
+    backgroundColor: COLORS.backgroundLight,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  filterLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    marginBottom: 8,
+  },
+  filterScroll: {
+    flexDirection: 'row',
+  },
+  filterButton: {
+    backgroundColor: COLORS.background,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    marginRight: 8,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  filterButtonActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  filterButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  filterButtonTextActive: {
+    color: COLORS.background,
   },
 });
 

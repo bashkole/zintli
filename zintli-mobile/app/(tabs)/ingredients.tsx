@@ -6,6 +6,7 @@ import COLORS from '../../src/constants/colors';
 import React, { useState, useEffect } from 'react';
 import { SkeletonCard } from '../../src/components/SkeletonCard';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
+import backendService from '../../src/services/backend-api';
 
 export default function IngredientsScreen() {
   const router = useRouter();
@@ -14,6 +15,7 @@ export default function IngredientsScreen() {
   const [ingredients, setIngredients] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [selectedCountry, setSelectedCountry] = useState<string>('all');
 
   useEffect(() => {
     loadIngredients();
@@ -31,10 +33,16 @@ export default function IngredientsScreen() {
     setLoading(true);
     try {
       console.log('🥬 Loading ingredients from database...');
-      const backendAPIService = await import('../../src/services/backend-api');
-      const allIngredients = await backendAPIService.default.getIngredients();
+      const allIngredients = await backendService.getIngredients();
       console.log('📦 Loaded ingredients:', allIngredients?.length || 0);
-      console.log('Ingredients data:', allIngredients);
+      
+      // Log first ingredient in detail to see structure
+      if (allIngredients && allIngredients.length > 0) {
+        console.log('📦 First ingredient sample:', JSON.stringify(allIngredients[0], null, 2));
+        console.log('📦 Has supplier?', !!allIngredients[0].supplier);
+        console.log('📦 Supplier details:', allIngredients[0].supplier);
+      }
+      
       // Ensure ingredients is always an array
       setIngredients(Array.isArray(allIngredients) ? allIngredients : []);
     } catch (error) {
@@ -47,8 +55,17 @@ export default function IngredientsScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadIngredients();
-    setRefreshing(false);
+    // Clear cache immediately for instant refresh
+    try {
+      console.log('🔄 Clearing cache and refreshing ingredients...');
+      // Force clear cache before loading
+      await backendService.clearCache();
+      await loadIngredients();
+    } catch (error) {
+      console.error('❌ Refresh error:', error);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   // Filter ingredients by search query (with safety check)
@@ -66,10 +83,21 @@ export default function IngredientsScreen() {
   });
 
   // Filter by category (with safety check)
-  const filteredIngredients = (searchFiltered || []).filter((ingredient) => {
+  const categoryFiltered = (searchFiltered || []).filter((ingredient) => {
     if (selectedFilter === 'all') return true;
     return ingredient?.category?.toLowerCase() === selectedFilter;
   });
+
+  // Filter by country (with safety check)
+  const filteredIngredients = categoryFiltered.filter((ingredient) => {
+    if (selectedCountry === 'all') return true;
+    return ingredient?.supplier?.country?.toLowerCase() === selectedCountry.toLowerCase();
+  });
+
+  // Get unique countries for filter
+  const availableCountries = Array.from(
+    new Set(ingredients.map(i => i?.supplier?.country).filter(Boolean))
+  ).sort();
 
   // Calculate category counts (with safety check)
   const categoryCounts = {
@@ -178,6 +206,38 @@ export default function IngredientsScreen() {
             </Pressable>
           </View>
         </ScrollView>
+
+        {/* Country Filter */}
+        {availableCountries.length > 0 && (
+          <ScrollView 
+            horizontal 
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterScrollContent}
+            style={styles.countryFilterContainer}
+          >
+            <View style={styles.filterRow}>
+              <Pressable 
+                style={[styles.filterButton, selectedCountry !== 'all' && styles.filterButtonInactive]}
+                onPress={() => setSelectedCountry('all')}
+              >
+                <Text style={[styles.filterText, selectedCountry !== 'all' && styles.filterTextInactive]}>
+                  All Countries ({ingredients.length})
+                </Text>
+              </Pressable>
+              {availableCountries.map((country) => (
+                <Pressable 
+                  key={country}
+                  style={[styles.filterButton, selectedCountry !== country && styles.filterButtonInactive]}
+                  onPress={() => setSelectedCountry(country)}
+                >
+                  <Text style={[styles.filterText, selectedCountry !== country && styles.filterTextInactive]}>
+                    {country} ({ingredients.filter(i => i?.supplier?.country === country).length})
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
+        )}
 
         <Text style={styles.sectionTitle}>Your Ingredients</Text>
 
@@ -457,6 +517,10 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: COLORS.foreground,
+  },
+  countryFilterContainer: {
+    marginTop: 8,
+    marginBottom: 16,
   },
 });
 

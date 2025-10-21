@@ -1,0 +1,579 @@
+openapi: 3.0.3
+info:
+  title: Order Reports API
+  description: API endpoints for order analytics and reporting
+  version: 1.0.0
+
+servers:
+  - url: https://api.zintli.app
+    description: Production API
+  - url: http://localhost:8000
+    description: Development API
+
+security:
+  - BearerAuth: []
+
+paths:
+  /ai/v1/reports/orders/:
+    get:
+      summary: Get order analytics for period
+      description: |
+        Generate aggregated order analytics for a specified time period.
+        Returns summary totals, breakdowns by status, supplier, and time grouping.
+        Results are cached for 5 minutes to improve performance.
+        
+        Maximum period range: 1 year.
+      operationId: getOrderReport
+      tags:
+        - Order Reports
+      parameters:
+        - name: period_start
+          in: query
+          required: true
+          description: Start date (inclusive, ISO 8601 format)
+          schema:
+            type: string
+            format: date
+            example: "2024-10-01"
+        - name: period_end
+          in: query
+          required: true
+          description: End date (exclusive, ISO 8601 format)
+          schema:
+            type: string
+            format: date
+            example: "2024-11-01"
+        - name: status
+          in: query
+          description: Filter by order status
+          schema:
+            type: string
+            enum: [draft, submitted, approved, completed, cancelled]
+            example: "completed"
+        - name: organization
+          in: query
+          description: Filter by organization ID
+          schema:
+            type: integer
+            example: 1
+        - name: site
+          in: query
+          description: Filter by site ID
+          schema:
+            type: integer
+            example: 5
+        - name: group_by
+          in: query
+          description: Time grouping for trend analysis
+          schema:
+            type: string
+            enum: [day, week, month, quarter, year]
+            default: month
+            example: "month"
+        - name: export
+          in: query
+          description: Export format
+          schema:
+            type: string
+            enum: [json, csv]
+            default: json
+        - name: compare_previous
+          in: query
+          description: Include comparison to previous period
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Order report data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderReport'
+              example:
+                period:
+                  start: "2024-10-01"
+                  end: "2024-11-01"
+                  days: 31
+                summary:
+                  order_count: 45
+                  total_gross: "12450.00"
+                  total_tax: "2365.50"
+                  total_net: "14815.50"
+                  average_order_value: "329.23"
+                  average_items_per_order: 12.5
+                by_status:
+                  - status: "draft"
+                    count: 5
+                    total: "850.00"
+                  - status: "submitted"
+                    count: 8
+                    total: "2100.00"
+                  - status: "approved"
+                    count: 12
+                    total: "4200.00"
+                  - status: "completed"
+                    count: 18
+                    total: "7450.00"
+                  - status: "cancelled"
+                    count: 2
+                    total: "215.50"
+                by_supplier:
+                  - supplier: "Fresh Foods Ltd"
+                    order_count: 15
+                    total_gross: "5000.00"
+                    total_net: "5950.00"
+                    avg_order: "396.67"
+                  - supplier: "Produce Distributors"
+                    order_count: 12
+                    total_gross: "3800.00"
+                    total_net: "4522.00"
+                    avg_order: "376.83"
+                top_items:
+                  - food: "Tomatoes"
+                    quantity: "150"
+                    unit: "kg"
+                    total_cost: "450.00"
+                    order_count: 12
+                  - food: "Flour"
+                    quantity: "200"
+                    unit: "kg"
+                    total_cost: "380.00"
+                    order_count: 8
+                by_period:
+                  - period: "2024-10-01"
+                    order_count: 12
+                    total: "3500.00"
+                  - period: "2024-11-01"
+                    order_count: 10
+                    total: "2900.00"
+                comparison:
+                  previous_period:
+                    start: "2024-09-01"
+                    end: "2024-10-01"
+                    order_count: 42
+                    total: "13800.00"
+                  change:
+                    order_count_pct: 7.14
+                    total_pct: 7.36
+            text/csv:
+              schema:
+                type: string
+                format: binary
+                description: CSV export of report data
+              example: |
+                Status,Count,Total
+                draft,5,850.00
+                submitted,8,2100.00
+                approved,12,4200.00
+                completed,18,7450.00
+                cancelled,2,215.50
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invalidDateRange:
+                  summary: Invalid date range
+                  value:
+                    error: "period_end must be after period_start"
+                periodTooLarge:
+                  summary: Period too large
+                  value:
+                    error: "Maximum period range is 1 year"
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /ai/v1/reports/orders/summary/:
+    get:
+      summary: Get quick order summary (current period)
+      description: |
+        Get a quick summary of order statistics for common periods.
+        Lighter-weight alternative to full report endpoint.
+      operationId: getOrderSummary
+      tags:
+        - Order Reports
+      parameters:
+        - name: period
+          in: query
+          required: true
+          description: Predefined period
+          schema:
+            type: string
+            enum: [today, week, month, quarter, year, ytd]
+            example: "month"
+        - name: organization
+          in: query
+          description: Filter by organization ID
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Order summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderSummary'
+              example:
+                period: "month"
+                order_count: 45
+                total_gross: "12450.00"
+                total_tax: "2365.50"
+                total_net: "14815.50"
+                by_status:
+                  draft: 5
+                  submitted: 8
+                  approved: 12
+                  completed: 18
+                  cancelled: 2
+
+  /ai/v1/reports/orders/supplier-performance/:
+    get:
+      summary: Get supplier performance report
+      description: |
+        Analyze supplier performance including:
+        - Order volume and value
+        - Delivery punctuality
+        - Average order value
+        - Items purchased
+      operationId: getSupplierPerformance
+      tags:
+        - Order Reports
+      parameters:
+        - name: period_start
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: period_end
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: supplier
+          in: query
+          description: Filter by supplier name (optional)
+          schema:
+            type: string
+        - name: min_orders
+          in: query
+          description: Minimum order count to include supplier
+          schema:
+            type: integer
+            default: 1
+      responses:
+        '200':
+          description: Supplier performance data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SupplierPerformance'
+              example:
+                - supplier_name: "Fresh Foods Ltd"
+                  order_count: 15
+                  total_gross: "5000.00"
+                  total_tax: "950.00"
+                  total_net: "5950.00"
+                  avg_order_value: "396.67"
+                  on_time_deliveries: 13
+                  late_deliveries: 2
+                  punctuality_rate: 86.67
+                  top_items:
+                    - food: "Tomatoes"
+                      quantity: "80kg"
+                      total: "240.00"
+                - supplier_name: "Produce Distributors"
+                  order_count: 12
+                  total_gross: "3800.00"
+                  total_tax: "722.00"
+                  total_net: "4522.00"
+                  avg_order_value: "376.83"
+                  on_time_deliveries: 11
+                  late_deliveries: 1
+                  punctuality_rate: 91.67
+
+  /ai/v1/reports/orders/trends/:
+    get:
+      summary: Get order trend analysis
+      description: |
+        Analyze order trends over time including:
+        - Order volume trends
+        - Spending trends
+        - Seasonal patterns
+        - Growth rates
+      operationId: getOrderTrends
+      tags:
+        - Order Reports
+      parameters:
+        - name: period_start
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: period_end
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: group_by
+          in: query
+          schema:
+            type: string
+            enum: [day, week, month, quarter]
+            default: month
+      responses:
+        '200':
+          description: Trend analysis data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderTrends'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    OrderReport:
+      type: object
+      properties:
+        period:
+          type: object
+          properties:
+            start:
+              type: string
+              format: date
+            end:
+              type: string
+              format: date
+            days:
+              type: integer
+        summary:
+          type: object
+          properties:
+            order_count:
+              type: integer
+              description: Total number of orders
+            total_gross:
+              type: string
+              format: decimal
+              description: Total before tax
+            total_tax:
+              type: string
+              format: decimal
+              description: Total tax amount
+            total_net:
+              type: string
+              format: decimal
+              description: Total including tax
+            average_order_value:
+              type: string
+              format: decimal
+            average_items_per_order:
+              type: number
+              format: float
+        by_status:
+          type: array
+          items:
+            type: object
+            properties:
+              status:
+                type: string
+              count:
+                type: integer
+              total:
+                type: string
+                format: decimal
+        by_supplier:
+          type: array
+          items:
+            type: object
+            properties:
+              supplier:
+                type: string
+              order_count:
+                type: integer
+              total_gross:
+                type: string
+                format: decimal
+              total_net:
+                type: string
+                format: decimal
+              avg_order:
+                type: string
+                format: decimal
+        top_items:
+          type: array
+          items:
+            type: object
+            properties:
+              food:
+                type: string
+              quantity:
+                type: string
+              unit:
+                type: string
+              total_cost:
+                type: string
+                format: decimal
+              order_count:
+                type: integer
+        by_period:
+          type: array
+          description: Time series data grouped by specified period
+          items:
+            type: object
+            properties:
+              period:
+                type: string
+                description: Period start date or label
+              order_count:
+                type: integer
+              total:
+                type: string
+                format: decimal
+        comparison:
+          type: object
+          nullable: true
+          description: Comparison to previous period (if requested)
+          properties:
+            previous_period:
+              type: object
+              properties:
+                start:
+                  type: string
+                  format: date
+                end:
+                  type: string
+                  format: date
+                order_count:
+                  type: integer
+                total:
+                  type: string
+                  format: decimal
+            change:
+              type: object
+              properties:
+                order_count_pct:
+                  type: number
+                  format: float
+                  description: Percentage change in order count
+                total_pct:
+                  type: number
+                  format: float
+                  description: Percentage change in total
+
+    OrderSummary:
+      type: object
+      properties:
+        period:
+          type: string
+          description: Period label
+        order_count:
+          type: integer
+        total_gross:
+          type: string
+          format: decimal
+        total_tax:
+          type: string
+          format: decimal
+        total_net:
+          type: string
+          format: decimal
+        by_status:
+          type: object
+          additionalProperties:
+            type: integer
+
+    SupplierPerformance:
+      type: object
+      properties:
+        supplier_name:
+          type: string
+        order_count:
+          type: integer
+        total_gross:
+          type: string
+          format: decimal
+        total_tax:
+          type: string
+          format: decimal
+        total_net:
+          type: string
+          format: decimal
+        avg_order_value:
+          type: string
+          format: decimal
+        on_time_deliveries:
+          type: integer
+        late_deliveries:
+          type: integer
+        punctuality_rate:
+          type: number
+          format: float
+          description: Percentage of on-time deliveries
+        top_items:
+          type: array
+          items:
+            type: object
+            properties:
+              food:
+                type: string
+              quantity:
+                type: string
+              total:
+                type: string
+                format: decimal
+
+    OrderTrends:
+      type: object
+      properties:
+        data_points:
+          type: array
+          items:
+            type: object
+            properties:
+              period:
+                type: string
+              order_count:
+                type: integer
+              total:
+                type: string
+                format: decimal
+        growth_rate:
+          type: object
+          properties:
+            order_count_pct:
+              type: number
+              format: float
+            total_pct:
+              type: number
+              format: float
+        seasonality:
+          type: object
+          description: Detected seasonal patterns
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Error message
+
+
+

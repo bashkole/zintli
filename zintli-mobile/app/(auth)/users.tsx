@@ -87,8 +87,7 @@ export default function UsersScreen() {
     console.log('Creating user:', userName, userEmail, userRole, selectedOrgId);
     
     try {
-      const backendAPIService = await import('../../src/services/backend-api');
-      const result = await backendAPIService.default.createUser(userName, userEmail, userRole, selectedOrgId);
+      const result = await backendService.createUser(userName, userEmail, userRole, selectedOrgId);
       
       console.log('✅ User created successfully:', result);
       const org = organizations.find(o => o.id === selectedOrgId);

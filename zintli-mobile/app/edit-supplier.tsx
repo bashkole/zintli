@@ -1,8 +1,9 @@
-import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
+import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert, Image } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
 import COLORS from '../src/constants/colors';
 import backendService from '../src/services/backend-api';
 import { CountryRegionPicker } from '../src/components/CountryRegionPicker';
@@ -21,6 +22,7 @@ export default function EditSupplierScreen() {
   const [regionCode, setRegionCode] = useState<string | undefined>(undefined);
   const [orderCutTime, setOrderCutTime] = useState('14:00');
   const [notes, setNotes] = useState('');
+  const [logoUri, setLogoUri] = useState<string | null>(null);
 
   useEffect(() => {
     // Load supplier data from params or storage
@@ -37,8 +39,37 @@ export default function EditSupplierScreen() {
       setCountryCode(countryNameToCode[country] || country);
     }
     if (params.region) setRegionCode(params.region as string);
+    if (params.logo) setLogoUri(params.logo as string);
     console.log('📝 Editing supplier:', supplierId, supplierNameParam);
   }, []);
+
+  const handlePickLogo = async () => {
+    try {
+      // Request permission
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      
+      if (status !== 'granted') {
+        Alert.alert('Permission Denied', 'We need camera roll permissions to upload a logo');
+        return;
+      }
+
+      // Launch image picker
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets[0]) {
+        setLogoUri(result.assets[0].uri);
+        console.log('✅ Logo selected:', result.assets[0].uri);
+      }
+    } catch (error) {
+      console.error('Error picking logo:', error);
+      Alert.alert('Error', 'Failed to pick image');
+    }
+  };
 
   const handleSave = async () => {
     if (!supplierName.trim()) {
@@ -58,6 +89,7 @@ export default function EditSupplierScreen() {
       const supplierData = {
         name: supplierName,
         notes: `Email: ${email}, Phone: ${phone}, Address: ${address}, Country: ${countryName}, Region: ${regionCode || ''}, Order Cut Time: ${orderCutTime}, Notes: ${notes}`,
+        logo_uri: logoUri,
       };
 
       await backendService.updateSupplier(Number(supplierId), supplierData);
@@ -69,6 +101,30 @@ export default function EditSupplierScreen() {
       console.error('❌ Failed to update supplier:', error);
       Alert.alert('Error', error.message || 'Failed to update supplier');
     }
+  };
+
+  const handleDelete = () => {
+    Alert.alert(
+      'Delete Supplier',
+      `Are you sure you want to delete "${supplierName}"?\n\nThis will permanently remove:\n• All supplier accounts\n• All linked products\n• All order history\n\nThis action cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete Supplier',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await backendService.deleteSupplier(Number(supplierId));
+              Alert.alert('Success', 'Supplier deleted successfully', [
+                { text: 'OK', onPress: () => router.back() }
+              ]);
+            } catch (error: any) {
+              Alert.alert('Error', error.message || 'Failed to delete supplier');
+            }
+          }
+        }
+      ]
+    );
   };
 
   return (
@@ -87,6 +143,27 @@ export default function EditSupplierScreen() {
 
       <ScrollView style={styles.content}>
         <View style={styles.form}>
+          <View style={styles.logoSection}>
+            <Pressable style={styles.logoPlaceholder} onPress={handlePickLogo}>
+              {logoUri ? (
+                <Image source={{ uri: logoUri }} style={styles.logoImage} />
+              ) : (
+                <>
+                  <Ionicons name="camera" size={32} color={COLORS.textMuted} />
+                  <Text style={styles.logoText}>Tap to add logo</Text>
+                </>
+              )}
+            </Pressable>
+            {logoUri && (
+              <Pressable 
+                style={styles.removeLogoButton}
+                onPress={() => setLogoUri(null)}
+              >
+                <Ionicons name="close-circle" size={24} color={COLORS.error} />
+              </Pressable>
+            )}
+          </View>
+
           <View style={styles.inputContainer}>
             <Text style={styles.label}>Supplier Name *</Text>
             <TextInput
@@ -162,6 +239,11 @@ export default function EditSupplierScreen() {
           <Pressable style={styles.saveButton} onPress={handleSave}>
             <Text style={styles.saveButtonText}>Save Changes</Text>
           </Pressable>
+
+          <Pressable style={styles.deleteButton} onPress={handleDelete}>
+            <Ionicons name="trash" size={20} color={COLORS.error} />
+            <Text style={styles.deleteButtonText}>Delete Supplier</Text>
+          </Pressable>
         </View>
       </ScrollView>
     </View>
@@ -236,6 +318,57 @@ const styles = StyleSheet.create({
     color: COLORS.background,
     fontSize: 18,
     fontWeight: '600',
+  },
+  deleteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.error + '15',
+    paddingVertical: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.error,
+    marginTop: 12,
+  },
+  deleteButtonText: {
+    color: COLORS.error,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  logoSection: {
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  logoPlaceholder: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: COLORS.backgroundLight,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  logoText: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+  },
+  logoImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 60,
+  },
+  removeLogoButton: {
+    position: 'absolute',
+    top: 0,
+    right: '50%',
+    marginRight: -60,
+    backgroundColor: COLORS.background,
+    borderRadius: 15,
+    padding: 2,
   },
 });
 

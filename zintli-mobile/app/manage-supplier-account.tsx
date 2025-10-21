@@ -12,7 +12,7 @@ export default function ManageSupplierAccountScreen() {
 
   const [accountNumber, setAccountNumber] = useState('ACC-001');
   const [user, setUser] = useState('Admin User');
-  const [site, setSite] = useState('Main Kitchen');
+  const [site, setSite] = useState('');
   const [creditLimit, setCreditLimit] = useState('5000.00');
   const [paymentTerms, setPaymentTerms] = useState('Net 30');
   const [isActive, setIsActive] = useState(true);

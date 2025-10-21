@@ -64,6 +64,20 @@ export const API_ENDPOINTS = {
       DELETE: (id: number) => `/api/food/${id}/`,
       SEARCH: '/api/food/search/',
     },
+    UNITS: {
+      LIST: '/api/unit/',
+      DETAIL: (id: number) => `/api/unit/${id}/`,
+      CREATE: '/api/unit/',
+      UPDATE: (id: number) => `/api/unit/${id}/`,
+      DELETE: (id: number) => `/api/unit/${id}/`,
+    },
+    SUPPLIER_ACCOUNTS: {
+      LIST: '/api/supplier-account/',
+      DETAIL: (id: number) => `/api/supplier-account/${id}/`,
+      CREATE: '/api/supplier-account/',
+      UPDATE: (id: number) => `/api/supplier-account/${id}/`,
+      DELETE: (id: number) => `/api/supplier-account/${id}/`,
+    },
     SHOPPING: {
       LIST: '/api/shopping-list-recipe/',
       CREATE: '/api/shopping-list-recipe/',

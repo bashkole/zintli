@@ -1,0 +1,393 @@
+openapi: 3.0.3
+info:
+  title: Order Attachments API
+  description: API endpoints for uploading and managing order attachments (receipts, invoices, photos)
+  version: 1.0.0
+
+servers:
+  - url: https://api.zintli.app
+    description: Production API
+  - url: http://localhost:8000
+    description: Development API
+
+security:
+  - BearerAuth: []
+
+paths:
+  /ai/v1/shopping-list-recipe/{id}/attachments/:
+    post:
+      summary: Upload attachment to order
+      description: |
+        Upload a file (image or PDF) to an order.
+        Supported formats:
+        - Images: JPEG, PNG, WEBP (max 10MB)
+        - Documents: PDF (max 25MB)
+        Automatically generates thumbnails for images.
+      operationId: uploadAttachment
+      tags:
+        - Order Attachments
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Order ID
+          schema:
+            type: integer
+            example: 42
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: File to upload
+                attachment_type:
+                  type: string
+                  enum: [invoice, receipt, delivery_note, product_photo, other]
+                  description: Type of attachment
+                  default: other
+                description:
+                  type: string
+                  description: Optional description
+                  example: "Receipt from Fresh Foods Ltd"
+            encoding:
+              file:
+                contentType: image/jpeg, image/png, image/webp, application/pdf
+      responses:
+        '201':
+          description: Attachment uploaded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attachment'
+              example:
+                id: 128
+                order:
+                  id: 42
+                  name: "Weekly Produce Order"
+                file: "/media/order_attachments/42/receipt-2024-10-16.jpg"
+                attachment_type: "receipt"
+                description: "Receipt from Fresh Foods Ltd"
+                uploaded_by:
+                  id: 3
+                  username: "john"
+                uploaded_at: "2024-10-16T14:30:00Z"
+                file_size: 2456789
+                content_type: "image/jpeg"
+                thumbnail: "/media/order_attachments/42/thumb_receipt-2024-10-16.jpg"
+                download_url: "/ai/v1/order-attachments/128/download/"
+        '400':
+          description: Invalid file type or size
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invalidType:
+                  summary: Unsupported file type
+                  value:
+                    error: "Unsupported file type: application/msword"
+                invalidSize:
+                  summary: File too large
+                  value:
+                    error: "File too large. Max size: 10MB"
+        '403':
+          description: Permission denied
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Order not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Payload too large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    get:
+      summary: List order attachments
+      description: Get all attachments for an order
+      operationId: listAttachments
+      tags:
+        - Order Attachments
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Order ID
+          schema:
+            type: integer
+        - name: attachment_type
+          in: query
+          description: Filter by attachment type
+          schema:
+            type: string
+            enum: [invoice, receipt, delivery_note, product_photo, other]
+      responses:
+        '200':
+          description: List of attachments
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Attachment'
+              example:
+                - id: 128
+                  file: "/media/order_attachments/42/receipt-2024-10-16.jpg"
+                  attachment_type: "receipt"
+                  uploaded_at: "2024-10-16T14:30:00Z"
+                  file_size: 2456789
+                  thumbnail: "/media/order_attachments/42/thumb_receipt-2024-10-16.jpg"
+                - id: 129
+                  file: "/media/order_attachments/42/invoice.pdf"
+                  attachment_type: "invoice"
+                  uploaded_at: "2024-10-16T15:00:00Z"
+                  file_size: 387456
+        '404':
+          description: Order not found
+
+  /ai/v1/order-attachments/{id}/:
+    get:
+      summary: Get attachment details
+      description: Get metadata and download URL for a specific attachment
+      operationId: getAttachment
+      tags:
+        - Order Attachments
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Attachment ID
+          schema:
+            type: integer
+            example: 128
+      responses:
+        '200':
+          description: Attachment details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attachment'
+        '403':
+          description: Permission denied (not in same organization)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Attachment not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    delete:
+      summary: Delete attachment
+      description: |
+        Delete an attachment.
+        Only the uploader or organization admin can delete attachments.
+      operationId: deleteAttachment
+      tags:
+        - Order Attachments
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Attachment ID
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Attachment deleted successfully
+        '403':
+          description: Permission denied (not uploader or admin)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: "Only the uploader or admin can delete attachments"
+        '404':
+          description: Attachment not found
+
+  /ai/v1/order-attachments/{id}/download/:
+    get:
+      summary: Download attachment file
+      description: |
+        Download the actual file content.
+        Requires authentication and permission check.
+        Returns file with appropriate Content-Type and Content-Disposition headers.
+      operationId: downloadAttachment
+      tags:
+        - Order Attachments
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Attachment ID
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: File content
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+          headers:
+            Content-Disposition:
+              description: Filename for download
+              schema:
+                type: string
+                example: 'attachment; filename="receipt-2024-10-16.jpg"'
+            Content-Type:
+              description: MIME type of file
+              schema:
+                type: string
+                example: "image/jpeg"
+        '403':
+          description: Permission denied
+        '404':
+          description: Attachment not found
+
+  /ai/v1/order-attachments/{id}/thumbnail/:
+    get:
+      summary: Get attachment thumbnail
+      description: |
+        Get thumbnail image (300x300) for image attachments.
+        Returns 404 for non-image attachments or if thumbnail generation failed.
+      operationId: getThumbnail
+      tags:
+        - Order Attachments
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Attachment ID
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Thumbnail image
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+          headers:
+            Cache-Control:
+              description: Cache for 1 year (immutable)
+              schema:
+                type: string
+                example: "public, max-age=31536000, immutable"
+        '404':
+          description: Thumbnail not available
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Attachment:
+      type: object
+      properties:
+        id:
+          type: integer
+          description: Unique attachment identifier
+          example: 128
+        order:
+          type: object
+          description: Order this attachment belongs to
+          properties:
+            id:
+              type: integer
+            name:
+              type: string
+        file:
+          type: string
+          description: File path (relative to MEDIA_URL)
+          example: "/media/order_attachments/42/receipt-2024-10-16.jpg"
+        attachment_type:
+          type: string
+          enum: [invoice, receipt, delivery_note, product_photo, other]
+          description: Type of attachment
+          example: "receipt"
+        description:
+          type: string
+          nullable: true
+          description: Optional description
+          example: "Receipt from Fresh Foods Ltd"
+        uploaded_by:
+          type: object
+          description: User who uploaded the file
+          properties:
+            id:
+              type: integer
+            username:
+              type: string
+            first_name:
+              type: string
+            last_name:
+              type: string
+        uploaded_at:
+          type: string
+          format: date-time
+          description: Upload timestamp
+          example: "2024-10-16T14:30:00Z"
+        file_size:
+          type: integer
+          description: File size in bytes
+          example: 2456789
+        content_type:
+          type: string
+          description: MIME type
+          example: "image/jpeg"
+        thumbnail:
+          type: string
+          nullable: true
+          description: Thumbnail path (for images only)
+          example: "/media/order_attachments/42/thumb_receipt-2024-10-16.jpg"
+        download_url:
+          type: string
+          description: Authenticated download URL
+          example: "/ai/v1/order-attachments/128/download/"
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Error message
+          example: "Unsupported file type"
+
+
+

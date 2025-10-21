@@ -12,6 +12,9 @@ export default function EditIngredientScreen() {
   const params = useLocalSearchParams();
   const ingredientId = parseInt(params.id as string);
   
+  console.log('📖 Edit ingredient screen loaded with params:', params);
+  console.log('📖 Ingredient ID:', ingredientId);
+  
   const [ingredientName, setIngredientName] = useState('');
   const [category, setCategory] = useState('');
   const [preferredUnit, setPreferredUnit] = useState('');
@@ -26,15 +29,58 @@ export default function EditIngredientScreen() {
   const [carbs, setCarbs] = useState('');
   const [fat, setFat] = useState('');
   
+  // Main ingredient barcode
+  const [mainBarcode, setMainBarcode] = useState('');
+  
   // Preferred supplier - load from API
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [preferredSupplierId, setPreferredSupplierId] = useState<number | null>(null);
 
   useEffect(() => {
-    // TODO: Load suppliers from API
-    console.log('📦 Loading suppliers...');
-    setSuppliers([]);
+    loadSuppliers();
   }, []);
+  
+  const loadSuppliers = async () => {
+    try {
+      console.log('📦 Loading suppliers from database...');
+      const suppliers = await backendService.getSuppliers();
+      console.log('✅ Loaded suppliers:', suppliers.length);
+      
+      // Map to simpler format for UI
+      const mappedSuppliers = suppliers.map((supplier: any) => ({
+        id: supplier.id,
+        name: supplier.name,
+        account_number: '', // Not available from suppliers endpoint
+      }));
+      
+      setSuppliers(mappedSuppliers);
+    } catch (error) {
+      console.error('❌ Failed to load suppliers:', error);
+      setSuppliers([]);
+    }
+  };
+
+  // Handle scanned barcode from barcode scanner
+  useEffect(() => {
+    const scannedBarcode = params.scannedBarcode as string;
+    const scanMode = params.scanMode as string;
+    console.log('📷 Edit ingredient - checking for scanned barcode:', scannedBarcode);
+    console.log('📷 Scan mode:', scanMode);
+    console.log('📷 All params:', params);
+    
+    if (scannedBarcode && scannedBarcode !== 'undefined') {
+      if (scanMode === 'variant') {
+        console.log('📷 Received variant barcode in edit mode:', scannedBarcode);
+        setVariantBarcode(scannedBarcode);
+        setShowAddVariant(true); // Auto-show variant form
+      } else {
+        console.log('📷 Received main barcode in edit mode:', scannedBarcode);
+        setMainBarcode(scannedBarcode);
+      }
+      // Clear the scanned barcode from params to prevent re-triggering
+      router.setParams({ scannedBarcode: undefined, scanMode: undefined });
+    }
+  }, [params.scannedBarcode, params.scanMode]);
   
   // Barcode variants
   const [variants, setVariants] = useState<Array<{barcode: string; size: string; price: string}>>([]);
@@ -43,6 +89,9 @@ export default function EditIngredientScreen() {
   const [variantSize, setVariantSize] = useState('');
   const [variantPrice, setVariantPrice] = useState('');
   const [hasBarcode, setHasBarcode] = useState(true);
+  
+  // Loading state
+  const [isLoading, setIsLoading] = useState(true);
 
   const categories = ['Vegetables', 'Meat', 'Dairy', 'Grains', 'Spices', 'Other'];
   const commonUnits = ['unit', 'g', 'kg', 'ml', 'l', 'oz', 'lb', 'cup', 'tbsp', 'tsp'];
@@ -57,39 +106,85 @@ export default function EditIngredientScreen() {
   }, []);
 
   const loadIngredient = async () => {
-    const ingredients = await backendService.getIngredients();
-    const ingredient = ingredients.find(i => i.id === ingredientId);
+    console.log('📖 Loading ingredient with ID:', ingredientId);
+    console.log('📖 Is ingredientId valid?', !isNaN(ingredientId));
     
-    if (ingredient) {
-      setIngredientName(ingredient.name);
-      setCategory(ingredient.category);
-      setPreferredUnit(ingredient.preferred_unit);
-      if (ingredient.conversion) {
-        setEquivalentQuantity(ingredient.conversion.equivalent_quantity.toString());
-        setEquivalentUnit(ingredient.conversion.equivalent_unit);
+    if (isNaN(ingredientId)) {
+      console.error('📖 Invalid ingredient ID!');
+      Alert.alert('Error', 'Invalid ingredient ID');
+      setIsLoading(false);
+      return;
+    }
+    
+    setIsLoading(true);
+    try {
+      // Use the specific getIngredient method instead of loading all ingredients
+      const ingredient = await backendService.getIngredient(ingredientId);
+      console.log('📖 Loaded ingredient directly:', ingredient);
+      
+      if (ingredient) {
+        console.log('📖 Full ingredient data:', JSON.stringify(ingredient, null, 2));
+        console.log('📖 Setting ingredient data...');
+        
+        // Basic info
+        setIngredientName(ingredient.name || '');
+        setCategory(ingredient.category || '');
+        setPreferredUnit(ingredient.preferred_unit || '');
+        setTaxType(ingredient.tax_type || 'high');
+        
+        // Main barcode
+        setMainBarcode(ingredient.barcode || '');
+        console.log('📖 Set main barcode to:', ingredient.barcode || '');
+        
+        // Unit conversion
+        if (ingredient.conversion) {
+          setBaseQuantity(ingredient.conversion.base_quantity.toString());
+          setEquivalentQuantity(ingredient.conversion.equivalent_quantity.toString());
+          setEquivalentUnit(ingredient.conversion.equivalent_unit);
+          console.log('📖 Set conversion:', ingredient.conversion);
+        }
+        
+        // Supplier info
+        if (ingredient.supplier) {
+          setPreferredSupplierId(ingredient.supplier.id || null);
+          setPackSize(ingredient.supplier.pack_size.toString());
+          setPackCost(ingredient.supplier.cost_per_pack.toString());
+          console.log('📖 Set supplier data:', ingredient.supplier);
+        }
+        
+        // Nutritional values
+        if (ingredient.nutritional_values) {
+          setCalories(ingredient.nutritional_values.calories?.toString() || '');
+          setProtein(ingredient.nutritional_values.protein?.toString() || '');
+          setCarbs(ingredient.nutritional_values.carbs?.toString() || '');
+          setFat(ingredient.nutritional_values.fat?.toString() || '');
+          console.log('📖 Set nutritional values:', ingredient.nutritional_values);
+        }
+        
+        // Variants
+        if (ingredient.variants && ingredient.variants.length > 0) {
+          setVariants(ingredient.variants.map(v => ({
+            barcode: v.barcode,
+            size: v.size,
+            price: v.price.toString(),
+          })));
+          setHasBarcode(true);
+          console.log('📖 Set variants:', ingredient.variants);
+        } else if (ingredient.upc) {
+          setHasBarcode(false);
+          console.log('📖 Has UPC instead of barcode variants');
+        }
+        
+        console.log('✅ All ingredient data loaded successfully');
+      } else {
+        console.log('📖 No ingredient found with ID:', ingredientId);
+        Alert.alert('Error', 'Ingredient not found');
       }
-      if (ingredient.supplier) {
-        setPreferredSupplierId(ingredient.supplier.id || null);
-        setPackSize(ingredient.supplier.pack_size.toString());
-        setPackCost(ingredient.supplier.cost_per_pack.toString());
-      }
-      setTaxType(ingredient.tax_type);
-      if (ingredient.nutritional_values) {
-        setCalories(ingredient.nutritional_values.calories?.toString() || '');
-        setProtein(ingredient.nutritional_values.protein?.toString() || '');
-        setCarbs(ingredient.nutritional_values.carbs?.toString() || '');
-        setFat(ingredient.nutritional_values.fat?.toString() || '');
-      }
-      if (ingredient.variants) {
-        setVariants(ingredient.variants.map(v => ({
-          barcode: v.barcode,
-          size: v.size,
-          price: v.price.toString(),
-        })));
-        setHasBarcode(true);
-      } else if (ingredient.upc) {
-        setHasBarcode(false);
-      }
+    } catch (error) {
+      console.error('📖 Error loading ingredient:', error);
+      Alert.alert('Error', 'Failed to load ingredient data');
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -116,6 +211,11 @@ export default function EditIngredientScreen() {
   };
 
   const handleSave = async () => {
+    console.log('💾 handleSave called');
+    console.log('💾 Ingredient ID:', ingredientId);
+    console.log('💾 Ingredient Name:', ingredientName);
+    console.log('💾 Preferred Unit:', preferredUnit);
+    
     if (!ingredientName.trim() || !preferredUnit) {
       Alert.alert('Validation Error', 'Name and preferred unit are required');
       return;
@@ -125,22 +225,27 @@ export default function EditIngredientScreen() {
       const updateData: any = {
         name: ingredientName.trim(),
         preferred_unit: preferredUnit,
+        barcode: mainBarcode || undefined,
       };
 
       if (category) updateData.category = category;
       if (equivalentQuantity && equivalentUnit) {
         updateData.conversion = {
           base_quantity: parseFloat(baseQuantity) || 1,
+          base_unit: preferredUnit,
           equivalent_quantity: parseFloat(equivalentQuantity),
           equivalent_unit: equivalentUnit,
         };
       }
 
-      if (preferredSupplierId && packSize && packCost) {
+      if (packSize || packCost) {
         updateData.supplier = {
-          id: preferredSupplierId,
-          pack_size: parseFloat(packSize),
-          cost_per_pack: parseFloat(packCost),
+          id: preferredSupplierId || undefined,
+          name: suppliers.find(s => s.id === preferredSupplierId)?.name || '',
+          pack_size: parseFloat(packSize) || 0,
+          pack_unit: preferredUnit, // Use preferred unit for pack unit
+          cost_per_pack: parseFloat(packCost) || 0,
+          unit_cost: (packSize && packCost) ? parseFloat(packCost) / parseFloat(packSize) : 0,
         };
       }
 
@@ -163,12 +268,17 @@ export default function EditIngredientScreen() {
         }));
       }
 
-      await backendService.updateIngredient(ingredientId, updateData);
+      console.log('💾 Update data being sent:', JSON.stringify(updateData, null, 2));
+      
+      const result = await backendService.updateIngredient(ingredientId, updateData);
+      console.log('💾 Save result:', result);
       
       Alert.alert('Success', 'Ingredient updated successfully', [
-        { text: 'OK', onPress: () => router.back() }
+        { text: 'OK', onPress: () => router.push('/(tabs)/ingredients') }
       ]);
     } catch (error: any) {
+      console.error('💾 Save error:', error);
+      console.error('💾 Error details:', error.message, error.stack);
       Alert.alert('Error', error.message || 'Failed to update ingredient');
     }
   };
@@ -207,16 +317,56 @@ export default function EditIngredientScreen() {
         </Pressable>
       </View>
 
-      <ScrollView style={styles.content} contentContainerStyle={styles.contentContainer}>
+      {isLoading ? (
+        <View style={styles.loadingContainer}>
+          <Text style={styles.loadingText}>Loading ingredient data...</Text>
+        </View>
+      ) : (
+        <ScrollView style={styles.content} contentContainerStyle={styles.contentContainer}>
         <View style={styles.inputContainer}>
-          <Text style={styles.label}>Ingredient Name *</Text>
+          <Text style={styles.label}>Ingredient Name * (Read Only)</Text>
           <TextInput
-            style={styles.input}
+            style={[styles.input, styles.inputReadOnly]}
             placeholder="Fresh Basil"
             placeholderTextColor={COLORS.textMuted}
             value={ingredientName}
             onChangeText={setIngredientName}
+            editable={false}
           />
+          <Text style={styles.helpText}>Name cannot be edited after creation</Text>
+        </View>
+
+        {/* Main Barcode */}
+        <View style={styles.inputContainer}>
+          <Text style={styles.label}>Main Barcode</Text>
+          <View style={styles.barcodeInputRow}>
+            <TextInput
+              style={styles.barcodeInput}
+              placeholder="5449000000996"
+              placeholderTextColor={COLORS.textMuted}
+              value={mainBarcode}
+              onChangeText={setMainBarcode}
+              keyboardType="numeric"
+            />
+            <Pressable 
+              style={styles.scanButton}
+              onPress={() => {
+                console.log('📷 Opening scanner for main barcode, ingredient ID:', ingredientId);
+                router.push({
+                  pathname: '/barcode-scanner',
+                  params: { 
+                    mode: 'input', 
+                    returnScreen: 'edit-ingredient', 
+                    id: ingredientId.toString(),
+                    scanMode: 'main'
+                  }
+                });
+              }}
+            >
+              <Ionicons name="scan" size={20} color={COLORS.background} />
+              <Text style={styles.scanButtonText}>Scan</Text>
+            </Pressable>
+          </View>
         </View>
 
         <View style={styles.inputContainer}>
@@ -328,6 +478,44 @@ export default function EditIngredientScreen() {
           </View>
         </View>
 
+        {/* Supplier Pack Size & Cost */}
+        <View style={styles.inputContainer}>
+          <Text style={styles.label}>Supplier Pack Information</Text>
+          <Text style={styles.helpText}>Pack size and cost from your preferred supplier</Text>
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.subLabel}>Pack Size</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="12"
+                placeholderTextColor={COLORS.textMuted}
+                value={packSize}
+                onChangeText={setPackSize}
+                keyboardType="decimal-pad"
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.subLabel}>Pack Cost (€)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="24.50"
+                placeholderTextColor={COLORS.textMuted}
+                value={packCost}
+                onChangeText={setPackCost}
+                keyboardType="decimal-pad"
+              />
+            </View>
+          </View>
+          {packSize && packCost && (
+            <View style={styles.costCalculation}>
+              <Text style={styles.costCalcLabel}>Unit Cost:</Text>
+              <Text style={styles.costCalcValue}>
+                €{(parseFloat(packCost) / parseFloat(packSize)).toFixed(4)} / {preferredUnit}
+              </Text>
+            </View>
+          )}
+        </View>
+
         {/* Barcode Variants */}
         <View style={styles.variantSection}>
           <View style={styles.variantHeader}>
@@ -381,14 +569,34 @@ export default function EditIngredientScreen() {
                 <View style={styles.addVariantForm}>
                   <View style={styles.inputContainer}>
                     <Text style={styles.label}>Barcode *</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="5449000000996"
-                      placeholderTextColor={COLORS.textMuted}
-                      value={variantBarcode}
-                      onChangeText={setVariantBarcode}
-                      keyboardType="numeric"
-                    />
+                    <View style={styles.barcodeInputRow}>
+                      <TextInput
+                        style={styles.barcodeInput}
+                        placeholder="5449000000996"
+                        placeholderTextColor={COLORS.textMuted}
+                        value={variantBarcode}
+                        onChangeText={setVariantBarcode}
+                        keyboardType="numeric"
+                      />
+                      <Pressable 
+                        style={styles.scanButton}
+                        onPress={() => {
+                          console.log('📷 Opening scanner for variant barcode, ingredient ID:', ingredientId);
+                          router.push({
+                            pathname: '/barcode-scanner',
+                            params: { 
+                              mode: 'input', 
+                              returnScreen: 'edit-ingredient', 
+                              id: ingredientId.toString(),
+                              scanMode: 'variant' 
+                            }
+                          });
+                        }}
+                      >
+                        <Ionicons name="scan" size={20} color={COLORS.background} />
+                        <Text style={styles.scanButtonText}>Scan</Text>
+                      </Pressable>
+                    </View>
                   </View>
                   <View style={styles.row}>
                     <View style={[styles.inputContainer, styles.flex1]}>
@@ -524,7 +732,8 @@ export default function EditIngredientScreen() {
         <Pressable style={styles.saveButton} onPress={handleSave}>
           <Text style={styles.saveButtonText}>Save Changes</Text>
         </Pressable>
-      </ScrollView>
+        </ScrollView>
+      )}
     </View>
   );
 }
@@ -886,6 +1095,78 @@ const styles = StyleSheet.create({
     color: COLORS.background,
     fontSize: 18,
     fontWeight: '600',
+  },
+  scanButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 12,
+  },
+  scanButtonText: {
+    color: COLORS.background,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  subLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    marginBottom: 8,
+    marginLeft: 4,
+  },
+  costCalculation: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.primary + '10',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    marginTop: 12,
+  },
+  costCalcLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  costCalcValue: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: COLORS.primary,
+  },
+  inputReadOnly: {
+    backgroundColor: COLORS.backgroundLight + '80',
+    color: COLORS.textMuted,
+  },
+  barcodeInputRow: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+  },
+  barcodeInput: {
+    flex: 1,
+    backgroundColor: COLORS.backgroundLight,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    fontSize: 16,
+    color: COLORS.foreground,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 40,
+  },
+  loadingText: {
+    fontSize: 16,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
   },
 });
 

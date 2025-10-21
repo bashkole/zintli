@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
 import backendService from '../src/services/backend-api';
+import BarcodeDisplay from '../src/components/BarcodeDisplay';
 
 export default function SupplierDetailScreen() {
   const router = useRouter();
@@ -287,10 +288,14 @@ export default function SupplierDetailScreen() {
                     <Text style={styles.accountNumber}>{account.account_number}</Text>
                     <Text style={styles.accountUser}>{account.user_name || 'Unknown User'}</Text>
                     <Text style={styles.accountSite}>{account.site_name || 'No site'}</Text>
-                    {(account.account_barcode || account.account_number) && (
+                    {account.account_barcode && (
                       <View style={styles.barcodeRow}>
-                        <Ionicons name="barcode" size={14} color={COLORS.accent} />
-                        <Text style={styles.barcodeText}>{account.account_barcode || account.account_number}</Text>
+                        <BarcodeDisplay 
+                          barcode={account.account_barcode} 
+                          width={120} 
+                          height={30}
+                          showText={true}
+                        />
                       </View>
                     )}
                   </View>

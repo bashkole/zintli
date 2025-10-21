@@ -32,7 +32,7 @@ from cookbook.helper.shopping_helper import RecipeShoppingEditor
 from cookbook.helper.unit_conversion_helper import UnitConversionHelper
 from cookbook.models import (Automation, BookmarkletImport, Comment, CookLog, CustomFilter,
                              ExportLog, Food, FoodInheritField, ImportLog, Ingredient, Invoice, InvoiceLineItem, InviteLink,
-                             Keyword, MealPlan, MealType, NutritionInformation, Organization, Property,
+                             Keyword, MealPlan, MealType, NutritionInformation, Organization, OrderAttachment, Property,
                              PropertyType, Recipe, RecipeBook, RecipeBookEntry, RecipeImport,
                              ShareLink, ShoppingListEntry, ShoppingListRecipe, Site, Space,
                              Step, Storage, Supermarket, SupplierAccount, SupermarketCategory,
@@ -428,6 +428,14 @@ class SiteSerializer(WritableNestedModelSerializer):
     organization_name = serializers.CharField(source='organization.name', read_only=True)
     space_name = serializers.CharField(source='space.name', read_only=True, allow_null=True)
     tax_region_name = serializers.CharField(source='tax_region.name', read_only=True, allow_null=True)
+    
+    def to_internal_value(self, data):
+        # Remove any fields that don't exist in the Site model
+        data = dict(data)
+        data.pop('description', None)  # Remove description field if sent by older clients
+        data.pop('contact_phone', None)  # Remove contact_phone field if sent by older clients
+        data.pop('contact_email', None)  # Remove contact_email field if sent by older clients
+        return super().to_internal_value(data)
     
     class Meta:
         model = Site
@@ -936,17 +944,101 @@ class SupermarketSerializer(UniqueFieldsMixin, SpacedModelSerializer, OpenDataMo
         fields = ('id', 'name', 'description', 'category_to_supermarket', 'open_data_slug', 'opening_hours', 'accounts_count')
 
 
+
+
+
+
 class SupplierAccountSerializer(WritableNestedModelSerializer):
     created_by = UserSerializer(read_only=True)
-    supermarket_name = serializers.CharField(source='supermarket.name', read_only=True)
-    user_name = serializers.CharField(source='user.username', read_only=True)
+    supermarket_name = serializers.SerializerMethodField('get_supermarket_name', read_only=True)
+    organization_name = serializers.SerializerMethodField('get_organization_name', read_only=True)
+    site_name = serializers.SerializerMethodField('get_site_name', read_only=True)
+
+    def get_supermarket_name(self, obj):
+        try:
+            return obj.supermarket.name if obj.supermarket else None
+        except Exception:
+            return None
+
+    def get_organization_name(self, obj):
+        try:
+            return obj.organization.name if getattr(obj, 'organization', None) else None
+        except Exception:
+            return None
+
+    def get_site_name(self, obj):
+        try:
+            return obj.site.name if getattr(obj, 'site', None) else None
+        except Exception:
+            return None
     
+    def to_internal_value(self, data):
+        # Ignore unsupported fields sent by older mobile clients
+        data = dict(data)
+        data.pop('user', None)
+        # Allow site_name to resolve to a site if organization provided/derivable
+        site_name = data.pop('site_name', None)
+        # Ensure organization is set before validation concludes
+        # If missing, use the current space's organization; if the space has none, create one and link it
+        space = getattr(self.context['request'], 'space', None)
+        if ('organization' not in data or data.get('organization') in [None, '']) and space:
+            try:
+                from cookbook.models import Organization, Space
+                org = space.organization
+                if not org:
+                    org, _ = Organization.objects.get_or_create(
+                        name=space.name or 'Default Organization',
+                        defaults={'created_by': getattr(self.context['request'], 'user', None)}
+                    )
+                    # Link newly created org to space for future requests
+                    if not space.organization:
+                        space.organization = org
+                        space.save(update_fields=['organization'])
+                data['organization'] = org.id
+            except Exception:
+                pass
+        internal = super().to_internal_value(data)
+        # Resolve site by name under organization if provided as site_name and no site id
+        if site_name and ('site' not in internal or internal.get('site') is None):
+            try:
+                from cookbook.models import Site
+                org = internal.get('organization')
+                if org:
+                    site = Site.objects.filter(organization=org, name=site_name).first()
+                    if site:
+                        internal['site'] = site
+            except Exception:
+                pass
+        return internal
+
     class Meta:
         model = SupplierAccount
         fields = ('id', 'supermarket', 'supermarket_name', 'account_number', 'account_barcode', 
-                 'user', 'user_name', 'site_name', 'credit_limit', 'payment_terms', 'is_active',
+                 'organization', 'organization_name', 'site', 'site_name', 'credit_limit', 'payment_terms', 'is_active',
                  'created_at', 'created_by')
-        read_only_fields = ('id', 'created_at', 'created_by', 'supermarket_name', 'user_name')
+        read_only_fields = ('id', 'created_at', 'created_by', 'supermarket_name', 'organization_name', 'site_name')
+        extra_kwargs = {
+            'organization': { 'required': False },
+            'site': { 'required': False },
+        }
+
+    def create(self, validated_data):
+        # Ensure organization is set using current space if not provided
+        if not validated_data.get('organization'):
+            space = getattr(self.context['request'], 'space', None)
+            if space and space.organization:
+                validated_data['organization'] = space.organization
+            else:
+                # Create a default Organization and link it to the Space if missing
+                from cookbook.models import Organization, Space
+                if space:
+                    org, _ = Organization.objects.get_or_create(name=space.name, defaults={'created_by': self.context['request'].user})
+                    # Assign to space if not set
+                    if not space.organization:
+                        space.organization = org
+                        space.save(update_fields=['organization'])
+                    validated_data['organization'] = org
+        return super().create(validated_data)
 
 
 class PropertyTypeSerializer(OpenDataModelMixin, WritableNestedModelSerializer, UniqueFieldsMixin):
@@ -1034,6 +1126,14 @@ class FoodSerializer(UniqueFieldsMixin, WritableNestedModelSerializer, ExtendedR
     properties = PropertySerializer(many=True, allow_null=True, required=False)
     properties_food_unit = UnitSerializer(allow_null=True, required=False)
     properties_food_amount = CustomDecimalField(required=False)
+    
+    # Add serializers for unit fields
+    preferred_unit = UnitSerializer(allow_null=True, required=False)
+    preferred_shopping_unit = UnitSerializer(allow_null=True, required=False)
+    pack_unit = UnitSerializer(allow_null=True, required=False)
+    
+    # Add serializer for supplier (when field exists in DB)
+    # preferred_supplier = SupplierAccountSerializer(allow_null=True, required=False, read_only=True)
 
     recipe_filter = 'steps__ingredients__food'
     images = ['recipe__image']
@@ -1143,6 +1243,7 @@ class FoodSerializer(UniqueFieldsMixin, WritableNestedModelSerializer, ExtendedR
             'food_onhand', 'supermarket_category', 'image', 'parent', 'numchild', 'numrecipe', 'inherit_fields', 'full_name', 'ignore_shopping',
             'substitute', 'substitute_siblings', 'substitute_children', 'substitute_onhand', 'child_inherit_fields', 'open_data_slug',
             'barcode', 'upc', 'tax_type', 'pack_size', 'pack_unit', 'cost_per_pack', 'unit_cost', 'package_variants',
+            'category', 'nutritional_info', 'unit_equivalency', 'preferred_unit', 'preferred_shopping_unit',
         )
         read_only_fields = ('id', 'numchild', 'parent', 'image', 'numrecipe')
 
@@ -1574,6 +1675,28 @@ class ShoppingListRecipeSerializer(serializers.ModelSerializer):
     meal_plan_data = MealPlanSerializer(source='mealplan', read_only=True, required=False)
     servings = CustomDecimalField()
     created_by = UserSerializer(read_only=True)
+    approved_by = UserSerializer(read_only=True)
+    
+    # Workflow fields
+    status = serializers.CharField(read_only=True)
+    submitted_at = serializers.DateTimeField(read_only=True)
+    approved_at = serializers.DateTimeField(read_only=True)
+    completed_at = serializers.DateTimeField(read_only=True)
+    cancelled_at = serializers.DateTimeField(read_only=True)
+    rejected_reason = serializers.CharField(read_only=True)
+    
+    # Financial fields
+    subtotal = CustomDecimalField(read_only=True)
+    tax_amount = CustomDecimalField(read_only=True)
+    total = CustomDecimalField(read_only=True)
+    currency = serializers.CharField(read_only=True)
+    
+    # Supplier fields
+    supplier_name = serializers.CharField(read_only=True)
+    supplier_contact = serializers.CharField(read_only=True)
+    supplier_reference = serializers.CharField(read_only=True)
+    expected_delivery_date = serializers.DateField(read_only=True)
+    actual_delivery_date = serializers.DateField(read_only=True)
 
     def create(self, validated_data):
         validated_data['space'] = self.context['request'].space
@@ -1588,8 +1711,49 @@ class ShoppingListRecipeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ShoppingListRecipe
-        fields = ('id', 'name', 'recipe', 'recipe_data', 'mealplan', 'meal_plan_data', 'servings', 'created_by',)
-        read_only_fields = ('id', 'created_by',)
+        fields = (
+            'id', 'name', 'recipe', 'recipe_data', 'mealplan', 'meal_plan_data', 'servings', 'created_by',
+            # Workflow fields
+            'status', 'submitted_at', 'approved_at', 'approved_by', 'completed_at', 'cancelled_at', 'rejected_reason',
+            # Financial fields
+            'subtotal', 'tax_amount', 'total', 'currency',
+            # Supplier fields
+            'supplier_name', 'supplier_contact', 'supplier_reference', 'expected_delivery_date', 'actual_delivery_date'
+        )
+        read_only_fields = ('id', 'created_by', 'approved_by', 'status', 'submitted_at', 'approved_at', 'completed_at', 'cancelled_at', 'rejected_reason', 'subtotal', 'tax_amount', 'total', 'currency', 'supplier_name', 'supplier_contact', 'supplier_reference', 'expected_delivery_date', 'actual_delivery_date')
+
+
+class OrderAttachmentSerializer(WritableNestedModelSerializer):
+    """
+    Serializer for OrderAttachment model
+    Task T017: Create OrderAttachmentSerializer
+    """
+    uploaded_by = UserSerializer(read_only=True)
+    download_url = serializers.SerializerMethodField()
+    thumbnail_url = serializers.SerializerMethodField()
+    
+    def get_download_url(self, obj):
+        """Get download URL for the attachment"""
+        return obj.get_download_url()
+    
+    def get_thumbnail_url(self, obj):
+        """Get thumbnail URL if available"""
+        if obj.thumbnail:
+            return obj.thumbnail.url
+        return None
+    
+    def create(self, validated_data):
+        validated_data['space'] = self.context['request'].space
+        validated_data['uploaded_by'] = self.context['request'].user
+        return super().create(validated_data)
+    
+    class Meta:
+        model = OrderAttachment
+        fields = (
+            'id', 'order', 'file', 'attachment_type', 'description', 'uploaded_by', 'uploaded_at',
+            'file_size', 'content_type', 'thumbnail', 'download_url', 'thumbnail_url'
+        )
+        read_only_fields = ('id', 'uploaded_by', 'uploaded_at', 'file_size', 'content_type', 'thumbnail', 'download_url', 'thumbnail_url')
 
 
 class ShoppingListEntrySerializer(WritableNestedModelSerializer):
@@ -1601,6 +1765,10 @@ class ShoppingListEntrySerializer(WritableNestedModelSerializer):
     completed_at = serializers.DateTimeField(allow_null=True, required=False)
     mealplan_id = serializers.IntegerField(required=False, write_only=True,
                                            help_text='If a mealplan id is given try to find existing or create new ShoppingListRecipe with that meal plan and link entry to it')
+    
+    # Pricing fields for order workflow
+    unit_price = CustomDecimalField(required=False, allow_null=True, help_text='Price per unit')
+    line_total = CustomDecimalField(read_only=True, help_text='Total amount (amount × unit_price)')
 
     def get_fields(self, *args, **kwargs):
         fields = super().get_fields(*args, **kwargs)
@@ -1664,7 +1832,8 @@ class ShoppingListEntrySerializer(WritableNestedModelSerializer):
         model = ShoppingListEntry
         fields = (
             'id', 'list_recipe', 'food', 'unit', 'amount', 'order', 'checked', 'ingredient',
-            'list_recipe_data', 'created_by', 'created_at', 'updated_at', 'completed_at', 'delay_until', 'mealplan_id'
+            'list_recipe_data', 'created_by', 'created_at', 'updated_at', 'completed_at', 'delay_until', 'mealplan_id',
+            'unit_price', 'line_total'
         )
         read_only_fields = ('id', 'created_by', 'created_at')
 
