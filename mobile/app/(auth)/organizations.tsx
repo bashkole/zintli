@@ -19,20 +19,34 @@ export default function OrganizationsScreen() {
 
   const loadOrganizations = async () => {
     try {
+      console.log('🔄 Loading organizations...');
       const orgs = await backendService.getOrganizations();
-      console.log('📋 Loaded organizations:', orgs?.length || 0, orgs);
-      // Ensure orgs is always an array
-      setOrganizations(Array.isArray(orgs) ? orgs : []);
+      console.log('📋 Loaded organizations in screen:', orgs?.length || 0, orgs);
+      // Ensure orgs is always an array and filter out invalid entries
+      const validOrgs = Array.isArray(orgs) ? orgs.filter(org => org && org.id) : [];
+      console.log('📋 Valid organizations:', validOrgs.length, validOrgs.map(o => ({ id: o.id, name: o.name })));
+      setOrganizations(validOrgs);
     } catch (error) {
-      console.error('Error loading organizations:', error);
+      console.error('❌ Error loading organizations:', error);
       setOrganizations([]); // Set empty array on error
     }
   };
 
   const onRefresh = async () => {
+    console.log('🔄 Pull-to-refresh triggered');
     setRefreshing(true);
-    await loadOrganizations();
-    setRefreshing(false);
+    try {
+      // Clear cache before refreshing
+      const apiService = require('../../src/services/api').default;
+      apiService.clearCache();
+      console.log('🗑️ Cache cleared for refresh');
+      await loadOrganizations();
+    } catch (error) {
+      console.error('❌ Error during refresh:', error);
+    } finally {
+      setRefreshing(false);
+      console.log('✅ Refresh completed');
+    }
   };
 
   useEffect(() => {
@@ -237,10 +251,16 @@ export default function OrganizationsScreen() {
                 
                 <Pressable 
                   style={styles.manageButton}
-                  onPress={() => router.push({
-                    pathname: '/manage-organization',
-                    params: { id: org.id, name: org.name }
-                  })}
+                  onPress={() => {
+                    if (!org.id) {
+                      Alert.alert('Error', 'Invalid organization ID');
+                      return;
+                    }
+                    router.push({
+                      pathname: '/manage-organization',
+                      params: { id: String(org.id), name: org.name || 'Organization' }
+                    });
+                  }}
                 >
                   <Text style={styles.manageButtonText}>Manage Organization</Text>
                   <Ionicons name="chevron-forward" size={20} color={COLORS.primary} />

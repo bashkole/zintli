@@ -249,19 +249,59 @@ class BackendAPIService {
     await this.ensureToken();
     console.log('📖 Fetching ingredients from database...');
     
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.LIST, {
+    const endpoint = API_ENDPOINTS.DJANGO.FOOD.LIST;
+    console.log('🌐 Ingredient API Endpoint:', endpoint);
+    
+    const response = await apiService.djangoRequest(endpoint, {
       method: 'GET',
       cache: true,
     });
 
+    const rawDataStr = response.data ? JSON.stringify(response.data, null, 2) : 'null';
+    console.log('📡 Ingredient API Response:', {
+      success: response.success,
+      status: response.status,
+      hasData: !!response.data,
+      dataKeys: response.data ? Object.keys(response.data) : [],
+      resultsLength: response.data?.results?.length,
+      count: response.data?.count,
+      rawData: rawDataStr.substring(0, 500)
+    });
+
     if (!response.success) {
-      console.warn('⚠️ Failed to fetch ingredients');
+      console.warn('⚠️ Failed to fetch ingredients:', response.error || response.status);
       return [];
     }
 
-    // Django returns paginated results: { count, results: [...] }
-    const foods = response.data?.results || response.data || [];
+    // Handle both Django format: { count, results: [...] } and Express format: { success: true, data: [...] }
+    let foods: any[] = [];
+    
+    if (response.data?.results && Array.isArray(response.data.results)) {
+      // Django paginated format
+      foods = response.data.results;
+    } else if (response.data?.data && Array.isArray(response.data.data)) {
+      // Express API format: { success: true, data: [...] }
+      foods = response.data.data;
+    } else if (Array.isArray(response.data)) {
+      // Direct array response
+      foods = response.data;
+    } else if (response.data && typeof response.data === 'object') {
+      // Try to extract any array from the response
+      foods = [];
+      console.warn('⚠️ Unexpected ingredient response format:', Object.keys(response.data));
+    }
+    
     console.log(`✅ Loaded ${foods.length} foods from database`);
+    
+    if (foods.length === 0) {
+      console.warn('⚠️ No ingredients returned from API. Response structure:', {
+        hasResults: !!response.data?.results,
+        hasData: !!response.data,
+        dataType: typeof response.data,
+        dataIsArray: Array.isArray(response.data),
+        fullResponse: JSON.stringify(response.data, null, 2)
+      });
+    }
     
     // Log first food item BEFORE transformation to see raw API data
     if (foods.length > 0) {
@@ -379,19 +419,41 @@ class BackendAPIService {
       return [];
     }
 
-    const units = response.data?.results || response.data || [];
+    // Handle different response formats:
+    // Django paginated: {count, results: [...]}
+    // Django simple: {success: true, data: [...]}
+    // Direct array: [...]
+    let units: any[] = [];
+    if (Array.isArray(response.data)) {
+      units = response.data;
+    } else if (response.data?.results && Array.isArray(response.data.results)) {
+      units = response.data.results;
+    } else if (response.data?.data && Array.isArray(response.data.data)) {
+      units = response.data.data;
+    } else if (response.data && typeof response.data === 'object') {
+      // Last resort: try to extract array from response
+      console.warn('⚠️ Unexpected units response format:', Object.keys(response.data));
+    }
+    
     console.log(`✅ Loaded ${units.length} units from database`);
     
     // Update cache (ensure units is an array before forEach)
-    if (Array.isArray(units)) {
+    if (Array.isArray(units) && units.length > 0) {
       units.forEach((unit: any) => {
         if (unit && unit.name) {
           this.unitCache.set(unit.name.toLowerCase(), unit);
         }
       });
+    } else {
+      console.warn('⚠️ No units found in response:', {
+        hasData: !!response.data,
+        dataType: typeof response.data,
+        isArray: Array.isArray(response.data),
+        dataKeys: response.data ? Object.keys(response.data) : []
+      });
     }
     
-    return Array.isArray(units) ? units : [];
+    return units;
   }
 
   /**
@@ -451,26 +513,32 @@ class BackendAPIService {
   /**
    * Get all supplier accounts for current user
    */
-  async getSupplierAccounts(): Promise<any[]> {
-    await this.ensureToken();
-    console.log('🏪 Fetching supplier accounts from database...');
-    
-    const response = await apiService.djangoRequest(
-      API_ENDPOINTS.DJANGO.SUPPLIER_ACCOUNTS.LIST, 
-      {
+  async getSupplierAccounts(supplierId?: number): Promise<any[]> {
+    try {
+      await this.ensureToken();
+      const url = supplierId 
+        ? `/api/supplier-account/?supermarket=${supplierId}`
+        : API_ENDPOINTS.DJANGO.SUPPLIER_ACCOUNTS.LIST;
+      
+      console.log(`📖 Fetching supplier accounts from database${supplierId ? ` for supplier ${supplierId}` : ''}...`);
+      
+      const response = await apiService.djangoRequest(url, {
         method: 'GET',
         cache: true,
-      }
-    );
+      });
 
-    if (!response.success) {
-      console.warn('⚠️ Failed to fetch supplier accounts');
+      if (!response.success) {
+        console.warn('⚠️ Failed to fetch supplier accounts:', response.error);
+        return [];
+      }
+
+      const accounts = response.data?.results || response.data || [];
+      console.log(`✅ Loaded ${accounts.length} supplier accounts`);
+      return Array.isArray(accounts) ? accounts : [];
+    } catch (error) {
+      console.error('❌ Failed to fetch supplier accounts:', error);
       return [];
     }
-
-    const accounts = response.data?.results || response.data || [];
-    console.log(`✅ Loaded ${accounts.length} supplier accounts from database`);
-    return Array.isArray(accounts) ? accounts : [];
   }
 
   /**
@@ -647,14 +715,33 @@ class BackendAPIService {
     });
 
     if (!response.success) {
-      console.warn('⚠️ Failed to fetch shopping lists');
+      console.warn('⚠️ Failed to fetch shopping lists:', response.error);
       return [];
     }
 
-    // Django returns paginated results: { count, results: [...] }
-    const lists = response.data?.results || response.data || [];
+    // Handle different response formats (Django paginated or Express API)
+    const rawDataStr = response.data ? JSON.stringify(response.data, null, 2) : 'null';
+    console.log('📡 Shopping lists API Response:', {
+      hasData: !!response.data,
+      dataKeys: response.data ? Object.keys(response.data) : [],
+      rawData: rawDataStr.substring(0, 300)
+    });
+
+    let lists: any[] = [];
+    
+    if (response.data?.results && Array.isArray(response.data.results)) {
+      // Django paginated format: {count, results: [...]}
+      lists = response.data.results;
+    } else if (response.data?.data && Array.isArray(response.data.data)) {
+      // Express API format: {success: true, data: [...]}
+      lists = response.data.data;
+    } else if (Array.isArray(response.data)) {
+      // Direct array response
+      lists = response.data;
+    }
+    
     console.log(`✅ Loaded ${lists.length} shopping lists from database`);
-    return Array.isArray(lists) ? lists : [];
+    return lists;
   }
 
   async getShoppingList(id: number): Promise<ShoppingList | null> {
@@ -731,10 +818,71 @@ class BackendAPIService {
         return [];
       }
 
-      // Django returns paginated results: { count, results: [...] }
-      const orgs = response.data?.results || response.data || [];
+      // Log raw response for debugging
+      console.log('📡 Raw organizations response:', {
+        hasData: !!response.data,
+        dataType: typeof response.data,
+        dataKeys: response.data ? Object.keys(response.data) : [],
+        fullData: JSON.stringify(response.data, null, 2).substring(0, 500)
+      });
+
+      // Handle different response formats:
+      // apiService wraps: {data: serverResponse, status, success}
+      // Server response (updated): {success: true, data: {organizations: [...]}}
+      // Legacy: {success: true, data: {organization: {...}}}
+      let orgs: any[] = [];
+      const serverData = response.data;
+      
+      if (serverData?.results && Array.isArray(serverData.results)) {
+        // Django paginated format: {count, results: [...]}
+        orgs = serverData.results;
+        console.log('📋 Parsed as Django paginated format');
+      } else if (serverData?.data?.organizations && Array.isArray(serverData.data.organizations)) {
+        // Express API organizations array: {success: true, data: {organizations: [...]}}
+        orgs = serverData.data.organizations;
+        console.log('📋 Parsed as Express API organizations array format:', orgs.length, 'organizations');
+      } else if (serverData?.data?.organization) {
+        // Express API single organization (legacy): {success: true, data: {organization: {...}}}
+        const org = serverData.data.organization;
+        if (org && (org.id || org.name)) {
+          orgs = [org];
+          console.log('📋 Parsed as Express API single organization format (legacy):', org.name);
+        } else {
+          console.warn('⚠️ Organization object is invalid:', org);
+        }
+      } else if (serverData?.organization) {
+        // Direct organization in data: {organization: {...}}
+        const org = serverData.organization;
+        if (org && (org.id || org.name)) {
+          orgs = [org];
+          console.log('📋 Parsed as direct organization format:', org.name);
+        } else {
+          console.warn('⚠️ Organization object is invalid:', org);
+        }
+      } else if (serverData?.data && Array.isArray(serverData.data)) {
+        // Express API array format: {data: [...]}
+        orgs = serverData.data;
+        console.log('📋 Parsed as Express API array format');
+      } else if (Array.isArray(serverData)) {
+        // Direct array response
+        orgs = serverData;
+        console.log('📋 Parsed as direct array format');
+      } else if (serverData && typeof serverData === 'object') {
+        // Single organization object or try to extract
+        if (serverData.id || serverData.name) {
+          orgs = [serverData];
+          console.log('📋 Parsed as single organization object');
+        } else {
+          console.warn('⚠️ Unexpected response format, cannot parse organizations');
+          orgs = [];
+        }
+      }
+      
       console.log(`✅ Loaded ${orgs.length} organizations from database`);
-      return Array.isArray(orgs) ? orgs : [];
+      if (orgs.length > 0) {
+        console.log('📋 Organizations data:', orgs.map(o => ({ id: o.id, name: o.name })));
+      }
+      return orgs;
     } catch (error) {
       console.error('❌ Failed to fetch organizations:', error);
       return [];
@@ -754,25 +902,60 @@ class BackendAPIService {
       });
 
       if (!response.success) {
-        throw new Error(response.error || 'Failed to create organization');
+        // Extract error message from nested error structure
+        let errorMessage = 'Failed to create organization';
+        
+        // Check response.error first (from apiService)
+        if (response.error) {
+          if (typeof response.error === 'string') {
+            errorMessage = response.error;
+          } else if (response.error.message) {
+            errorMessage = response.error.message;
+          }
+        }
+        
+        // Check errorData if available (from apiService)
+        const errorData = (response as any).errorData;
+        if (errorData) {
+          if (typeof errorData === 'string') {
+            errorMessage = errorData;
+          } else if (errorData.message) {
+            errorMessage = errorData.message;
+          } else if (errorData.error?.message) {
+            errorMessage = errorData.error.message;
+          }
+        }
+        
+        // Check for 409 conflict (duplicate name) and provide user-friendly message
+        if (response.status === 409) {
+          errorMessage = 'An organization with this name already exists. Please choose a different name.';
+        }
+        
+        throw new Error(errorMessage);
       }
 
       // CRITICAL: Clear cache so next GET returns fresh data
       apiService.clearCache();
       console.log('✅ Organization created in database, cache cleared');
       return response.data;
-    } catch (error) {
+    } catch (error: any) {
       console.error('❌ Failed to create organization:', error);
-      throw error;
+      // Re-throw with proper error message if it's already an Error object
+      if (error instanceof Error) {
+        throw error;
+      }
+      throw new Error(error.message || 'Failed to create organization');
     }
   }
 
-  async deleteOrganization(id: number): Promise<void> {
+  async deleteOrganization(id: string | number): Promise<void> {
     try {
       await this.ensureToken();
-      console.log(`🗑️ Deleting organization ${id} from database`);
+      // Convert to string if number (for UUID support)
+      const orgId = String(id);
+      console.log(`🗑️ Deleting organization ${orgId} from database`);
       
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, `/api/organization/${id}/`), {
+      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, `/api/organization/${orgId}/`), {
         method: 'DELETE',
       });
 
@@ -782,7 +965,7 @@ class BackendAPIService {
 
       // CRITICAL: Clear cache so next GET returns fresh data
       apiService.clearCache();
-      console.log(`✅ Organization ${id} deleted from database, cache cleared`);
+      console.log(`✅ Organization ${orgId} deleted from database, cache cleared`);
     } catch (error: any) {
       console.error(`❌ Failed to delete organization ${id}:`, error);
       throw error;
@@ -933,19 +1116,101 @@ class BackendAPIService {
       await this.ensureToken();
       console.log('📖 Fetching suppliers (Supermarkets) from database...');
       
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/supplier/'), {
+      // Request max page size to get all suppliers in one request
+      // Django DefaultPagination supports page_size up to 200 (max_page_size)
+      // NOTE: Django router registers as 'supermarket' not 'supplier'
+      const url = buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/supermarket/?page_size=200');
+      console.log('🌐 Supplier API URL:', url);
+      
+      const response = await apiService.request(url, {
         method: 'GET',
         cache: true,
       });
 
+      const rawDataStr = response.data ? JSON.stringify(response.data, null, 2) : 'null';
+      console.log('📡 Supplier API Response:', {
+        success: response.success,
+        status: response.status,
+        hasData: !!response.data,
+        dataKeys: response.data ? Object.keys(response.data) : [],
+        resultsLength: response.data?.results?.length,
+        count: response.data?.count,
+        rawData: rawDataStr.substring(0, 500)
+      });
+
       if (!response.success) {
-        console.warn('⚠️ Failed to fetch suppliers');
+        console.warn('⚠️ Failed to fetch suppliers:', response.error || response.status);
         return [];
       }
 
-      // Django returns paginated results: { count, results: [...] }
-      const suppliers = response.data?.results || response.data || [];
-      console.log(`✅ Loaded ${suppliers.length} suppliers from database`);
+      // Handle both Django format: { count, results: [...] } and Express format: { success: true, data: [...] }
+      let suppliers: any[] = [];
+      let totalCount = 0;
+      
+      if (response.data?.results && Array.isArray(response.data.results)) {
+        // Django paginated format
+        suppliers = response.data.results;
+        totalCount = response.data.count || suppliers.length;
+      } else if (response.data?.data && Array.isArray(response.data.data)) {
+        // Express API format: { success: true, data: [...] }
+        suppliers = response.data.data;
+        totalCount = suppliers.length;
+      } else if (Array.isArray(response.data)) {
+        // Direct array response
+        suppliers = response.data;
+        totalCount = suppliers.length;
+      } else if (response.data && typeof response.data === 'object') {
+        // Try to extract any array from the response
+        suppliers = [];
+        totalCount = 0;
+        console.warn('⚠️ Unexpected supplier response format:', Object.keys(response.data));
+      }
+      
+      console.log(`✅ Loaded ${suppliers.length} of ${totalCount} suppliers from database`);
+      
+      if (suppliers.length > 0) {
+        console.log('📦 First supplier sample:', JSON.stringify(suppliers[0], null, 2));
+      } else {
+        console.warn('⚠️ No suppliers returned from API. Response structure:', {
+          hasResults: !!response.data?.results,
+          hasData: !!response.data,
+          dataType: typeof response.data,
+          dataIsArray: Array.isArray(response.data)
+        });
+      }
+      
+      // If there are more suppliers than the page size, fetch remaining pages
+      if (totalCount > suppliers.length && response.data?.next) {
+        console.log(`📄 Fetching remaining suppliers (${totalCount - suppliers.length} more)...`);
+        const allSuppliers = [...suppliers];
+        let nextUrl = response.data.next;
+        let page = 2;
+        
+        while (nextUrl && allSuppliers.length < totalCount) {
+          try {
+            const nextResponse = await apiService.request(nextUrl, {
+              method: 'GET',
+              cache: true,
+            });
+            
+            if (nextResponse.success && nextResponse.data?.results) {
+              allSuppliers.push(...nextResponse.data.results);
+              nextUrl = nextResponse.data.next;
+              page++;
+              console.log(`📄 Page ${page}: Loaded ${nextResponse.data.results.length} more suppliers (${allSuppliers.length}/${totalCount})`);
+            } else {
+              break;
+            }
+          } catch (error) {
+            console.error(`❌ Failed to fetch page ${page}:`, error);
+            break;
+          }
+        }
+        
+        console.log(`✅ Loaded all ${allSuppliers.length} suppliers from database`);
+        return Array.isArray(allSuppliers) ? allSuppliers : [];
+      }
+      
       return Array.isArray(suppliers) ? suppliers : [];
     } catch (error) {
       console.error('❌ Failed to fetch suppliers:', error);
@@ -958,7 +1223,7 @@ class BackendAPIService {
       await this.ensureToken();
       console.log('🔨 Creating supplier (Supermarket) in database:', data.name);
       
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/supplier/'), {
+      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/supermarket/'), {
         method: 'POST',
         body: {
           name: data.name,
@@ -993,7 +1258,7 @@ class BackendAPIService {
       if (data.opening_hours !== undefined) body.opening_hours = data.opening_hours;
       if (data.logo_uri !== undefined) body.logo_uri = data.logo_uri;
       
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, `/api/supplier/${id}/`), {
+      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, `/api/supermarket/${id}/`), {
         method: 'PATCH',
         body,
       });
@@ -1012,12 +1277,14 @@ class BackendAPIService {
     }
   }
 
-  async deleteSupplier(id: number): Promise<void> {
+  async deleteSupplier(id: string | number): Promise<void> {
     try {
       await this.ensureToken();
-      console.log(`🗑️ Deleting supplier ${id} from database`);
+      // Convert to string if number (for UUID support)
+      const supplierId = String(id);
+      console.log(`🗑️ Deleting supplier ${supplierId} from database`);
       
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, `/api/supplier/${id}/`), {
+      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, `/api/supermarket/${supplierId}/`), {
         method: 'DELETE',
       });
 
@@ -1027,41 +1294,13 @@ class BackendAPIService {
 
       // CRITICAL: Clear cache so next GET returns fresh data
       apiService.clearCache();
-      console.log(`✅ Supplier ${id} deleted from database, cache cleared`);
+      console.log(`✅ Supplier ${supplierId} deleted from database, cache cleared`);
     } catch (error: any) {
       console.error(`❌ Failed to delete supplier ${id}:`, error);
       throw error;
     }
   }
 
-  async getSupplierAccounts(supplierId?: number): Promise<any[]> {
-    try {
-      await this.ensureToken();
-      const url = supplierId 
-        ? `/api/supplier-account/?supermarket=${supplierId}`
-        : '/api/supplier-account/';
-      
-      console.log(`📖 Fetching supplier accounts from database${supplierId ? ` for supplier ${supplierId}` : ''}...`);
-      
-      const response = await apiService.djangoRequest(url, {
-        method: 'GET',
-        cache: true,
-      });
-
-      if (!response.success) {
-        console.warn('⚠️ Failed to fetch supplier accounts:', response.error);
-        return [];
-      }
-
-      const accounts = response.data?.results || response.data || [];
-      console.log(`✅ Loaded ${accounts.length} supplier accounts`);
-      console.log('📋 Accounts data:', accounts);
-      return Array.isArray(accounts) ? accounts : [];
-    } catch (error) {
-      console.error('❌ Failed to fetch supplier accounts:', error);
-      return [];
-    }
-  }
 
   async createSupplierAccount(data: any): Promise<any> {
     try {
@@ -1183,6 +1422,79 @@ class BackendAPIService {
   async getSiteTaxRates(siteId: string): Promise<any[]> {
     console.log('⚠️ Get site tax rates API not implemented yet');
     return [];
+  }
+
+  /**
+   * ========================================================================
+   * REPORTS & ANALYTICS
+   * ========================================================================
+   */
+
+  async getCostSummary(params: {
+    siteId?: string;
+    startDate: Date;
+    endDate: Date;
+  }): Promise<any> {
+    try {
+      await this.ensureToken();
+      const queryParams = new URLSearchParams({
+        from: params.startDate.toISOString().split('T')[0],
+        to: params.endDate.toISOString().split('T')[0],
+        ...(params.siteId && { site_id: params.siteId }),
+      });
+      
+      const response = await apiService.request(`/reports/cost-summary?${queryParams}`);
+      return response.data;
+    } catch (error) {
+      console.error('Failed to fetch cost summary:', error);
+      return { totalGross: 0, totalNet: 0, totalTax: 0, breakdown: [] };
+    }
+  }
+
+  async getExpenseAnalytics(params: {
+    siteId?: string;
+    supplierId?: string;
+    startDate: Date;
+    endDate: Date;
+  }): Promise<any> {
+    try {
+      await this.ensureToken();
+      const queryParams = new URLSearchParams({
+        period_start: params.startDate.toISOString().split('T')[0],
+        period_end: params.endDate.toISOString().split('T')[0],
+        ...(params.siteId && { site_id: params.siteId }),
+        ...(params.supplierId && { supplier_id: params.supplierId }),
+      });
+      
+      const response = await apiService.request(`/expense-analytics?${queryParams}`);
+      return response.data;
+    } catch (error) {
+      console.error('Failed to fetch expense analytics:', error);
+      return { grossTotal: 0, netTotal: 0, taxTotal: 0, categories: [] };
+    }
+  }
+
+  async getSupplierPerformance(params: {
+    siteId?: string;
+    supplierId?: string;
+    startDate: Date;
+    endDate: Date;
+  }): Promise<any[]> {
+    try {
+      await this.ensureToken();
+      const queryParams = new URLSearchParams({
+        from: params.startDate.toISOString().split('T')[0],
+        to: params.endDate.toISOString().split('T')[0],
+        ...(params.siteId && { site_id: params.siteId }),
+        ...(params.supplierId && { supplier_id: params.supplierId }),
+      });
+      
+      const response = await apiService.request(`/reports/supplier-performance?${queryParams}`);
+      return response.data;
+    } catch (error) {
+      console.error('Failed to fetch supplier performance:', error);
+      return [];
+    }
   }
 }
 

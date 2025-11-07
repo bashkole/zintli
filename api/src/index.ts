@@ -24,7 +24,7 @@ import { reconciliationRoutes } from '@/api/routes/reconciliation';
 import { reportsRoutes } from '@/api/routes/reports';
 import { foodRoutes } from '@/api/routes/food';
 import { unitRoutes } from '@/api/routes/units';
-import { shoppingRoutes } from '@/api/routes/shopping';
+import { shoppingRoutes, shoppingListRecipeRoutes, shoppingListEntryRoutes } from '@/api/routes/shopping';
 import { config } from '@/config/config';
 import { logger } from '@/utils/logger';
 import { connectDatabase } from '@/config/database';
@@ -104,7 +104,10 @@ app.use('/api/locations', locationRoutes);
 app.use('/api/v1/recipes', recipeRoutes);
 app.use('/api/recipe', recipeRoutes);
 app.use('/api/v1/suppliers', supplierRoutes);
+// TEMPORARY: Re-enabled supplier routes until Django backend is running
+// TODO: Once Django backend is running on port 18080, remove these and use /api/supermarket/
 app.use('/api/supplier', supplierRoutes);
+app.use('/api/supermarket', supplierRoutes); // Alias for Django compatibility
 app.use('/api/supplier-account', supplierRoutes);
 app.use('/api/v1/costing', costingRoutes);
 app.use('/api/v1/pricing', pricingRoutes);
@@ -112,10 +115,15 @@ app.use('/api/v1/uploads', uploadRoutes);
 app.use('/api/v1/profitability', profitabilityRoutes);
 app.use('/api/v1/reconciliation', reconciliationRoutes);
 app.use('/api/v1/reports', reportsRoutes);
-// Legacy Django-style routes for mobile compatibility
+// TEMPORARY: Re-enabled Django-style routes until Django backend is running on port 18080
+// TODO: Once Django backend is running, remove these routes and let Django handle them
+// These routes are temporary proxies/stubs until Django backend is properly set up
 app.use('/api/food', foodRoutes);
 app.use('/api/unit', unitRoutes);
 app.use('/api/shopping-list', shoppingRoutes);
+// Alias for Django compatibility - frontend expects /api/shopping-list-recipe/
+app.use('/api/shopping-list-recipe', shoppingListRecipeRoutes);
+app.use('/api/shopping-list-entry', shoppingListEntryRoutes);
 
 // Error handling
 app.use(notFoundHandler);

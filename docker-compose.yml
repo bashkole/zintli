@@ -40,7 +40,9 @@ services:
       REDIS_URL: redis://redis:6379
     ports:
       - "3000:3000"
-      - "18080:3000"
+      # NOTE: Port 18080 removed - Django backend should run on port 18080
+      # Express API only runs on port 3000 for /api/v1/* endpoints
+      # - "18080:3000"
     depends_on:
       - postgres
       - redis

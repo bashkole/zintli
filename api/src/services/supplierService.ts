@@ -66,7 +66,8 @@ export class SupplierService {
 
     const where: any = {
       organizationId,
-      ...(isActive !== undefined && { isActive }),
+      // Default to only active suppliers unless explicitly requesting inactive
+      isActive: isActive !== undefined ? isActive : true,
       ...(search && {
         OR: [
           { name: { contains: search, mode: 'insensitive' } },

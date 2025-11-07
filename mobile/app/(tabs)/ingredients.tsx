@@ -44,9 +44,24 @@ export default function IngredientsScreen() {
       }
       
       // Ensure ingredients is always an array
-      setIngredients(Array.isArray(allIngredients) ? allIngredients : []);
+      const finalIngredients = Array.isArray(allIngredients) ? allIngredients : [];
+      setIngredients(finalIngredients);
+      
+      console.log('📊 Final ingredients count:', finalIngredients.length);
+      console.log('📊 Ingredient names:', finalIngredients.map(i => i?.name).filter(Boolean));
+      
+      if (finalIngredients.length === 0) {
+        console.warn('⚠️ WARNING: No ingredients to display!');
+        console.warn('⚠️ Raw allIngredients length:', allIngredients?.length || 0);
+        console.warn('⚠️ Raw allIngredients type:', typeof allIngredients);
+        console.warn('⚠️ Raw allIngredients:', JSON.stringify(allIngredients, null, 2));
+      }
     } catch (error) {
       console.error('❌ Failed to load ingredients:', error);
+      console.error('❌ Error details:', {
+        message: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined
+      });
       setIngredients([]); // Set empty array on error
     } finally {
       setLoading(false);

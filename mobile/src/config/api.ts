@@ -79,11 +79,13 @@ export const API_ENDPOINTS = {
       DELETE: (id: number) => `/api/supplier-account/${id}/`,
     },
     SHOPPING: {
-      LIST: '/api/shopping-list/',
-      CREATE: '/api/shopping-list/',
-      UPDATE: (id: number) => `/api/shopping-list/${id}/`,
-      DELETE: (id: number) => `/api/shopping-list/${id}/`,
+      // Django uses shopping-list-recipe for the list container
+      LIST: '/api/shopping-list-recipe/',
+      CREATE: '/api/shopping-list-recipe/',
+      UPDATE: (id: number) => `/api/shopping-list-recipe/${id}/`,
+      DELETE: (id: number) => `/api/shopping-list-recipe/${id}/`,
       ENTRY: {
+        // Django uses shopping-list-entry for individual items
         LIST: '/api/shopping-list-entry/',
         CREATE: '/api/shopping-list-entry/',
         UPDATE: (id: number) => `/api/shopping-list-entry/${id}/`,

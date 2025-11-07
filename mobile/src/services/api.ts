@@ -207,10 +207,26 @@ class ApiService {
           return this.request<T>(url, { ...options, retries: retries - 1 });
         }
 
+        // Extract error message from various possible structures
+        let errorMessage = 'Request failed';
+        if (responseData.message) {
+          errorMessage = responseData.message;
+        } else if (responseData.detail) {
+          errorMessage = responseData.detail;
+        } else if (responseData.error) {
+          if (typeof responseData.error === 'string') {
+            errorMessage = responseData.error;
+          } else if (responseData.error.message) {
+            errorMessage = responseData.error.message;
+          }
+        }
+        
         return {
-          error: responseData.message || responseData.detail || 'Request failed',
+          error: errorMessage,
           status: response.status,
           success: false,
+          // Include full error object for detailed error handling
+          errorData: responseData.error || responseData,
         };
       }
 

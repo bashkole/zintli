@@ -173,4 +173,28 @@ router.get('/:id/locations', authenticateToken, organizationController.getOrgani
  */
 router.post('/:id/locations', authenticateToken, validateRequest(createLocationSchema), organizationController.createLocation);
 
+/**
+ * @swagger
+ * /api/v1/organizations/{id}:
+ *   delete:
+ *     summary: Delete organization
+ *     tags: [Organizations]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Organization deleted successfully
+ *       403:
+ *         description: Insufficient permissions
+ *       404:
+ *         description: Organization not found
+ *       401:
+ *         description: Unauthorized
+ */
+router.delete('/:id', authenticateToken, organizationController.deleteOrganization);
+
 export { router as organizationRoutes };

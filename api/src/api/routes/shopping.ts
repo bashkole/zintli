@@ -2,9 +2,13 @@ import { Router } from 'express';
 import { authenticateToken } from '@/api/middleware/auth';
 
 const router = Router();
+const recipeRouter = Router();
+const entryRouter = Router();
 
 // Apply authentication middleware to all routes
 router.use(authenticateToken);
+recipeRouter.use(authenticateToken);
+entryRouter.use(authenticateToken);
 
 /**
  * @swagger
@@ -124,7 +128,17 @@ router.delete('/:id', (req, res) => {
  *       401:
  *         description: Unauthorized
  */
+// Route for /api/shopping-list/recipe
 router.get('/recipe', (req, res) => {
+  res.json({
+    success: true,
+    data: [],
+    message: 'Shopping list recipes - not yet implemented'
+  });
+});
+
+// Routes for /api/shopping-list-recipe/ (mounted directly at /api/shopping-list-recipe)
+recipeRouter.get('/', (req, res) => {
   res.json({
     success: true,
     data: [],
@@ -164,6 +178,13 @@ router.post('/recipe', (req, res) => {
   });
 });
 
+recipeRouter.post('/', (req, res) => {
+  res.status(501).json({
+    success: false,
+    message: 'Shopping list recipe creation - not yet implemented'
+  });
+});
+
 /**
  * @swagger
  * /api/shopping-list-recipe/{id}:
@@ -185,6 +206,13 @@ router.post('/recipe', (req, res) => {
  *         description: Unauthorized
  */
 router.put('/recipe/:id', (req, res) => {
+  res.status(501).json({
+    success: false,
+    message: 'Shopping list recipe update - not yet implemented'
+  });
+});
+
+recipeRouter.put('/:id', (req, res) => {
   res.status(501).json({
     success: false,
     message: 'Shopping list recipe update - not yet implemented'
@@ -218,6 +246,13 @@ router.delete('/recipe/:id', (req, res) => {
   });
 });
 
+recipeRouter.delete('/:id', (req, res) => {
+  res.status(501).json({
+    success: false,
+    message: 'Shopping list recipe deletion - not yet implemented'
+  });
+});
+
 /**
  * @swagger
  * /api/shopping-list-entry:
@@ -231,6 +266,15 @@ router.delete('/recipe/:id', (req, res) => {
  *         description: Unauthorized
  */
 router.get('/entry', (req, res) => {
+  res.json({
+    success: true,
+    data: [],
+    message: 'Shopping list entries - not yet implemented'
+  });
+});
+
+// Routes for /api/shopping-list-entry/ (mounted directly)
+entryRouter.get('/', (req, res) => {
   res.json({
     success: true,
     data: [],
@@ -272,6 +316,13 @@ router.post('/entry', (req, res) => {
   });
 });
 
+entryRouter.post('/', (req, res) => {
+  res.status(501).json({
+    success: false,
+    message: 'Shopping list entry creation - not yet implemented'
+  });
+});
+
 /**
  * @swagger
  * /api/shopping-list-entry/{id}:
@@ -293,6 +344,13 @@ router.post('/entry', (req, res) => {
  *         description: Unauthorized
  */
 router.put('/entry/:id', (req, res) => {
+  res.status(501).json({
+    success: false,
+    message: 'Shopping list entry update - not yet implemented'
+  });
+});
+
+entryRouter.put('/:id', (req, res) => {
   res.status(501).json({
     success: false,
     message: 'Shopping list entry update - not yet implemented'
@@ -326,4 +384,11 @@ router.delete('/entry/:id', (req, res) => {
   });
 });
 
-export { router as shoppingRoutes };
+entryRouter.delete('/:id', (req, res) => {
+  res.status(501).json({
+    success: false,
+    message: 'Shopping list entry deletion - not yet implemented'
+  });
+});
+
+export { router as shoppingRoutes, recipeRouter as shoppingListRecipeRoutes, entryRouter as shoppingListEntryRoutes };

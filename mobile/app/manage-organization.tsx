@@ -10,20 +10,35 @@ import { confirmDelete } from '../src/utils/confirmDelete';
 export default function ManageOrganizationScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
-  const orgId = parseInt(params.id as string);
+  const orgId = params.id as string; // UUID string, not number
   const orgName = params.name as string;
   
   const [users, setUsers] = useState<any[]>([]);
   const [recipes, setRecipes] = useState<any[]>([]);
 
   useEffect(() => {
+    // Validate params before loading
+    if (!params.id || !orgId || orgId.trim() === '') {
+      Alert.alert('Error', 'Invalid organization ID', [
+        { text: 'OK', onPress: () => router.back() }
+      ]);
+      return;
+    }
+    
+    if (!orgName) {
+      Alert.alert('Error', 'Organization name not provided', [
+        { text: 'OK', onPress: () => router.back() }
+      ]);
+      return;
+    }
+    
     loadData();
   }, []);
 
   const loadData = async () => {
     // Load users for this organization
     const allUsers = await backendService.getUsers();
-    const orgUsers = allUsers.filter(u => u.organization_id === orgId);
+    const orgUsers = allUsers.filter(u => u.organization_id === orgId || u.organizationId === orgId);
     setUsers(orgUsers);
     
     // Recipes will be loaded when backend is connected

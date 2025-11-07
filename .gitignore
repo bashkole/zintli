@@ -1,5 +1,6 @@
 # Node.js
 node_modules/
+**/node_modules/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -39,6 +40,7 @@ web-build/
 
 # Logs
 logs/
+**/logs/
 *.log
 
 # Temporary files
@@ -52,4 +54,9 @@ logs/
 # Symlinks to external directories (if intentional)
 # Uncomment if you want to ignore mobile symlink:
 # mobile
+
+# Allow tracked templates
+!config/examples/.env.root.example
+!config/examples/.env.smtp.example
+!api/.env.example
 

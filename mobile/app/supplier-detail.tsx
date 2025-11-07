@@ -98,6 +98,30 @@ export default function SupplierDetailScreen() {
   };
 
   const handleDeleteSupplier = async () => {
+    console.log('🗑️ Delete supplier called with:', { supplierId, supplier: supplier?.id, supplierName: supplier?.name });
+    
+    if (!supplierId) {
+      console.error('❌ Supplier ID is missing from params');
+      Alert.alert('Error', 'Invalid supplier ID: ID is missing');
+      return;
+    }
+    
+    // Supplier IDs are UUIDs (strings), not numbers
+    const id = String(supplierId);
+    if (!id || id.trim() === '') {
+      console.error('❌ Supplier ID is invalid:', supplierId);
+      Alert.alert('Error', `Invalid supplier ID: "${supplierId}"`);
+      return;
+    }
+    
+    if (!supplier || !supplier.id) {
+      console.error('❌ Supplier data is missing:', { supplier, supplierId });
+      Alert.alert('Error', 'Supplier data not loaded. Please try again.');
+      return;
+    }
+    
+    console.log('✅ Valid supplier ID for deletion:', id);
+
     Alert.alert(
       'Delete Supplier',
       `Are you sure you want to delete "${supplier?.name}"? This cannot be undone.`,
@@ -108,7 +132,7 @@ export default function SupplierDetailScreen() {
           style: 'destructive',
           onPress: async () => {
             try {
-              await backendService.deleteSupplier(Number(supplierId));
+              await backendService.deleteSupplier(id);
               Alert.alert('Success', 'Supplier deleted successfully');
               router.back();
             } catch (error: any) {

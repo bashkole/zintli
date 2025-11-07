@@ -48,8 +48,16 @@ export default function SuppliersScreen() {
       console.log('📋 Loaded accounts:', accountsData?.length || 0);
       console.log('📋 Account data:', accountsData);
       
-      // Parse description field to extract structured data
-      const parsedSuppliers = suppliersData.map((supplier: any) => {
+      // Filter out suppliers without valid IDs and parse description field
+      const validSuppliers = suppliersData.filter((supplier: any) => {
+        if (!supplier || !supplier.id) {
+          console.warn('⚠️ Skipping supplier without valid ID:', supplier);
+          return false;
+        }
+        return true;
+      });
+      
+      const parsedSuppliers = validSuppliers.map((supplier: any) => {
         const parsed = parseSupplierDescription(supplier.description || '');
         
         // Find account barcode for this supplier
@@ -81,8 +89,20 @@ export default function SuppliersScreen() {
       
       setSuppliers(parsedSuppliers);
       console.log('✅ Suppliers loaded with account counts and barcodes');
+      console.log('📊 Final suppliers count:', parsedSuppliers.length);
+      console.log('📊 Supplier names:', parsedSuppliers.map(s => s.name));
+      
+      if (parsedSuppliers.length === 0) {
+        console.warn('⚠️ WARNING: No suppliers to display!');
+        console.warn('⚠️ Raw suppliersData length:', suppliersData?.length || 0);
+        console.warn('⚠️ Raw suppliersData:', JSON.stringify(suppliersData, null, 2));
+      }
     } catch (error) {
-      console.error('Failed to load suppliers:', error);
+      console.error('❌ Failed to load suppliers:', error);
+      console.error('❌ Error details:', {
+        message: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined
+      });
       setSuppliers([]);
     }
     setLoading(false);
@@ -130,11 +150,18 @@ export default function SuppliersScreen() {
 
 
   const handleEdit = (supplier: any) => {
+    if (!supplier || !supplier.id) {
+      console.error('❌ Cannot edit supplier: Invalid supplier data', supplier);
+      Alert.alert('Error', 'Invalid supplier data. Cannot edit.');
+      return;
+    }
+    
+    console.log('📝 Editing supplier:', { id: supplier.id, name: supplier.name });
     const parsed = parseSupplierDescription(supplier.description || '');
     router.push({
       pathname: '/edit-supplier',
       params: {
-        id: supplier.id,
+        id: String(supplier.id),
         name: supplier.name,
         email: parsed.email,
         phone: parsed.phone,
@@ -229,8 +256,28 @@ export default function SuppliersScreen() {
           />
         }
       >
-        {filteredSuppliers.map((supplier) => (
-          <View key={supplier.id} style={styles.supplierCard}>
+        {filteredSuppliers.map((supplier) => {
+          // Double-check supplier has valid ID before rendering
+          if (!supplier || !supplier.id) {
+            console.error('❌ Supplier without valid ID in render:', supplier);
+            return null;
+          }
+          
+          return (
+          <Pressable 
+            key={supplier.id || `supplier-${supplier.name}-${Math.random()}`} 
+            style={styles.supplierCard}
+            onPress={() => {
+              if (!supplier.id) {
+                Alert.alert('Error', 'Invalid supplier ID');
+                return;
+              }
+              router.push({
+                pathname: '/supplier-detail',
+                params: { id: String(supplier.id), name: supplier.name || 'Supplier' }
+              });
+            }}
+          >
             <View style={styles.supplierHeader}>
               <View style={styles.supplierIcon}>
                 {supplier.logo ? (
@@ -253,17 +300,14 @@ export default function SuppliersScreen() {
                 )}
               </View>
               <View style={styles.actionIcons}>
+                {/* Only Edit button - card is clickable to view details */}
                 <Pressable 
-                  style={styles.manageButton}
-                  onPress={() => router.push({
-                    pathname: '/supplier-detail',
-                    params: { id: supplier.id, name: supplier.name }
-                  })}
+                  onPress={(e) => {
+                    e.stopPropagation(); // Prevent card navigation
+                    handleEdit(supplier);
+                  }} 
+                  style={styles.iconButton}
                 >
-                  <Ionicons name="settings" size={16} color={COLORS.primary} />
-                  <Text style={styles.manageButtonText}>Manage</Text>
-                </Pressable>
-                <Pressable onPress={() => handleEdit(supplier)} style={styles.iconButton}>
                   <Ionicons name="create-outline" size={20} color={COLORS.primary} />
                 </Pressable>
               </View>
@@ -297,8 +341,9 @@ export default function SuppliersScreen() {
               )}
             </View>
 
-          </View>
-        ))}
+          </Pressable>
+          );
+        })}
 
         <Text style={styles.pullHint}>Pull down to refresh</Text>
       </ScrollView>

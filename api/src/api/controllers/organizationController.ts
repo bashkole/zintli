@@ -12,24 +12,14 @@ export const organizationController = {
         throw new CustomError('User not authenticated', 401);
       }
 
-      // Get user's organization
+      // Get all organizations the user created OR belongs to
       const user = await prisma.user.findUnique({
         where: { id: userId },
-        include: {
-          organization: {
-            include: {
-              locations: {
-                where: { isActive: true },
-                select: {
-                  id: true,
-                  name: true,
-                  address: true,
-                  isActive: true,
-                  createdAt: true,
-                },
-              },
-            },
-          },
+        select: { 
+          organizationId: true,
+          role: {
+            select: { name: true }
+          }
         },
       });
 
@@ -37,10 +27,49 @@ export const organizationController = {
         throw new CustomError('User not found', 404);
       }
 
+      // For super_admin, return all organizations
+      // For other users, return organizations they created OR belong to
+      // Always filter to active organizations only
+      const whereClause = user.role?.name === 'super_admin' 
+        ? { isActive: true }
+        : {
+            isActive: true,
+            OR: [
+              { createdBy: userId },
+              { id: user.organizationId || undefined },
+            ].filter(Boolean),
+          };
+
+      const organizations = await prisma.organization.findMany({
+        where: whereClause,
+        include: {
+          locations: {
+            where: { isActive: true },
+            select: {
+              id: true,
+              name: true,
+              address: true,
+              isActive: true,
+              createdAt: true,
+            },
+          },
+          _count: {
+            select: {
+              users: true,
+              locations: true,
+              recipes: true,
+            },
+          },
+        },
+        orderBy: {
+          createdAt: 'desc',
+        },
+      });
+
       res.json({
         success: true,
         data: {
-          organization: user.organization,
+          organizations: organizations,
         },
       });
     } catch (error) {
@@ -57,14 +86,26 @@ export const organizationController = {
         throw new CustomError('User not authenticated', 401);
       }
 
-      // Check if organization name already exists
-      const existingOrg = await prisma.organization.findUnique({
-        where: { name },
+      // Check if organization name already exists (case-insensitive)
+      // Get all organizations and do case-insensitive comparison
+      const allOrgs = await prisma.organization.findMany({
+        select: { id: true, name: true },
       });
+      
+      const trimmedName = name.trim();
+      const existingOrg = allOrgs.find(
+        org => org.name.toLowerCase().trim() === trimmedName.toLowerCase()
+      );
 
       if (existingOrg) {
         throw new CustomError('Organization name already exists', 409);
       }
+
+      // Get user to check if they already have an organization
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { organizationId: true },
+      });
 
       // Create organization
       const organization = await prisma.organization.create({
@@ -75,8 +116,29 @@ export const organizationController = {
         },
         include: {
           locations: true,
+          _count: {
+            select: {
+              users: true,
+              locations: true,
+              recipes: true,
+            },
+          },
         },
       });
+
+      // If user doesn't have an organization, assign them to the new one
+      // This allows users to create and switch organizations
+      if (!user?.organizationId) {
+        await prisma.user.update({
+          where: { id: userId },
+          data: { organizationId: organization.id },
+        });
+        
+        logger.info('User assigned to new organization', {
+          userId,
+          organizationId: organization.id,
+        });
+      }
 
       logger.info('Organization created successfully', { 
         organizationId: organization.id, 
@@ -332,6 +394,116 @@ export const organizationController = {
         success: true,
         message: 'Location created successfully',
         data: { location },
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async deleteOrganization(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { id } = req.params;
+      const userId = (req as any).user?.userId;
+
+      if (!userId) {
+        throw new CustomError('User not authenticated', 401);
+      }
+
+      // Verify user has permission to delete
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        include: {
+          role: true,
+        },
+      });
+
+      if (!user) {
+        throw new CustomError('User not found', 404);
+      }
+
+      // Check if organization exists and user has access
+      const organization = await prisma.organization.findUnique({
+        where: { id },
+        include: {
+          _count: {
+            select: {
+              users: true,
+              locations: true,
+              recipes: true,
+            },
+          },
+        },
+      });
+
+      if (!organization) {
+        throw new CustomError('Organization not found', 404);
+      }
+
+      // Only allow deletion if:
+      // 1. User is super_admin, OR
+      // 2. User created the organization, OR
+      // 3. User belongs to the organization and is organization_admin
+      const canDelete = 
+        user.role?.name === 'super_admin' ||
+        organization.createdBy === userId ||
+        (user.organizationId === id && ['organization_admin', 'super_admin'].includes(user.role?.name || ''));
+
+      if (!canDelete) {
+        throw new CustomError('Insufficient permissions to delete organization', 403);
+      }
+
+      // Prevent deletion of demo organization
+      if (id === '11111111-1111-1111-1111-111111111111' || organization.name === 'Zintli Demo Organization') {
+        throw new CustomError('Cannot delete the demo organization. This is a system-protected organization.', 403);
+      }
+
+      // Check if organization has users
+      if (organization._count.users > 0) {
+        // Get all users in this organization
+        const users = await prisma.user.findMany({
+          where: { organizationId: id },
+          select: { id: true, email: true },
+        });
+
+        // If there are users, we need to handle them before deletion
+        // Option 1: Reassign to another organization if user created multiple
+        // Option 2: Delete users (if user is the creator and only user)
+        // Option 3: Soft delete (set isActive: false)
+        
+        // For now, we'll use soft delete for organizations with users
+        // This preserves data integrity while allowing "deletion"
+        await prisma.organization.update({
+          where: { id },
+          data: { isActive: false },
+        });
+
+        logger.info('Organization soft deleted (deactivated)', {
+          organizationId: id,
+          name: organization.name,
+          deletedBy: userId,
+          usersCount: users.length,
+        });
+
+        return res.json({
+          success: true,
+          message: 'Organization deactivated successfully. It cannot be deleted while it has active users.',
+        });
+      }
+
+      // No users - safe to hard delete
+      await prisma.organization.delete({
+        where: { id },
+      });
+
+      logger.info('Organization deleted successfully', {
+        organizationId: id,
+        name: organization.name,
+        deletedBy: userId,
+      });
+
+      res.json({
+        success: true,
+        message: 'Organization deleted successfully',
       });
     } catch (error) {
       next(error);
