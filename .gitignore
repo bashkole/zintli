@@ -1,48 +1,15 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
-venv/
-env/
-ENV/
-
-# Django
-*.log
-local_settings.py
-db.sqlite3
-db.sqlite3-journal
-media/
-staticfiles/
-
-# Node
+# Node.js
 node_modules/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-package-lock.json
 .pnpm-debug.log*
+# Note: package-lock.json should be tracked, so not ignoring it
 
 # Expo / React Native
 .expo/
 .expo-shared/
+.expo/web/cache/
 dist/
 web-build/
 *.jks
@@ -56,6 +23,7 @@ web-build/
 .env
 .env.local
 .env.*.local
+.env.example
 
 # IDE
 .vscode/
@@ -63,58 +31,25 @@ web-build/
 *.swp
 *.swo
 *~
-.DS_Store
 
-# Testing
-coverage/
-.nyc_output/
-*.lcov
+# OS
+.DS_Store
+.AppleDouble
+.LSOverride
 
 # Logs
 logs/
 *.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
 
 # Temporary files
 *.tmp
 *.temp
 .cache/
 
-# Database files
-*.db
-*.sqlite
-*.sqlite3
+# Backup directories
+*-backup-*/
 
-# Compiled files
-*.com
-*.class
-*.dll
-*.exe
-*.o
-*.so
-
-# macOS
-.DS_Store
-.AppleDouble
-.LSOverride
-
-# Docker
-.docker/
-
-# Large data files
-*.zip
-*.tar.gz
-*.rar
-FoodData_*.zip
-
-# Documentation drafts (keep only in docs/)
-/*-*.md
-!README.md
-!CHANGELOG.md
-!LICENSE.md
-!CONTRIBUTING.md
+# Symlinks to external directories (if intentional)
+# Uncomment if you want to ignore mobile symlink:
+# mobile
 

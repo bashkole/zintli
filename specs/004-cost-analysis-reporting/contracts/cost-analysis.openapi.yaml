@@ -1,0 +1,62 @@
+openapi: 3.1.0
+info:
+  title: Cost Analysis & Reporting API
+  version: 0.1.0
+servers:
+  - url: https://api.zintli.app
+paths:
+  /costs/recipes/{recipeId}:
+    get:
+      summary: Get current cost breakdown for a recipe
+      parameters:
+        - in: path
+          name: recipeId
+          required: true
+          schema:
+            type: string
+      responses:
+        '200': { description: OK }
+  /prices:
+    get:
+      summary: List supplier prices for a product
+      parameters:
+        - in: query
+          name: productId
+          required: true
+          schema:
+            type: string
+      responses:
+        '200': { description: OK }
+  /uploads/sales:
+    post:
+      summary: Upload sales CSV
+      responses:
+        '202': { description: Accepted }
+  /uploads/stock:
+    post:
+      summary: Upload stock CSV
+      responses:
+        '202': { description: Accepted }
+  /reports/cost:
+    get:
+      summary: Generate cost report for period/location
+      parameters:
+        - in: query
+          name: start
+          schema: { type: string, format: date }
+        - in: query
+          name: end
+          schema: { type: string, format: date }
+        - in: query
+          name: locationId
+          schema: { type: string }
+      responses:
+        '200': { description: OK }
+  /alerts/prices:
+    get:
+      summary: List recent price alerts
+      responses:
+        '200': { description: OK }
+components: {}
+
+

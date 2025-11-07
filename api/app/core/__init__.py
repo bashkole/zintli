@@ -1,4 +1,0 @@
-"""
-Core utilities and configuration
-"""
-

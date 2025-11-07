@@ -1,0 +1,1301 @@
+openapi: 3.0.3
+info:
+  title: Zintli Food Service Platform API
+  description: API for mobile-first food service platform with multi-location support
+  version: 1.0.0
+  contact:
+    name: Zintli Development Team
+    email: dev@zintli.app
+  license:
+    name: Proprietary
+
+servers:
+  - url: https://api.zintli.app/v1
+    description: Production server
+  - url: https://staging-api.zintli.app/v1
+    description: Staging server
+  - url: http://localhost:3000/v1
+    description: Development server
+
+security:
+  - BearerAuth: []
+
+paths:
+  # Authentication Endpoints
+  /auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register a new user
+      description: Create a new user account with email and password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserRegistrationRequest'
+      responses:
+        '201':
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserRegistrationResponse'
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Login user
+      description: Authenticate user with email and password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/refresh:
+    post:
+      tags:
+        - Authentication
+      summary: Refresh access token
+      description: Get new access token using refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: Token refreshed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshTokenResponse'
+        '401':
+          description: Invalid refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/logout:
+    post:
+      tags:
+        - Authentication
+      summary: Logout user
+      description: Invalidate user session and refresh token
+      responses:
+        '200':
+          description: Logout successful
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/forgot-password:
+    post:
+      tags:
+        - Authentication
+      summary: Request password reset
+      description: Send password reset email to user
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+      responses:
+        '200':
+          description: Password reset email sent
+        '404':
+          description: Email not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/reset-password:
+    post:
+      tags:
+        - Authentication
+      summary: Reset password
+      description: Reset user password with token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '200':
+          description: Password reset successful
+        '400':
+          description: Invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # User Management Endpoints
+  /users/profile:
+    get:
+      tags:
+        - Users
+      summary: Get user profile
+      description: Get current user's profile information
+      responses:
+        '200':
+          description: User profile retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    put:
+      tags:
+        - Users
+      summary: Update user profile
+      description: Update current user's profile information
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserProfileUpdate'
+      responses:
+        '200':
+          description: Profile updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # Organization Management Endpoints
+  /organizations:
+    get:
+      tags:
+        - Organizations
+      summary: Get user's organization
+      description: Get organization information for current user
+      responses:
+        '200':
+          description: Organization retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    put:
+      tags:
+        - Organizations
+      summary: Update organization
+      description: Update organization information (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationUpdate'
+      responses:
+        '200':
+          description: Organization updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden - insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # Location Management Endpoints
+  /locations:
+    get:
+      tags:
+        - Locations
+      summary: Get locations
+      description: Get all locations accessible to current user
+      responses:
+        '200':
+          description: Locations retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Location'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    post:
+      tags:
+        - Locations
+      summary: Create location
+      description: Create a new location (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationCreate'
+      responses:
+        '201':
+          description: Location created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Location'
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden - insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /locations/{locationId}:
+    get:
+      tags:
+        - Locations
+      summary: Get location by ID
+      description: Get specific location information
+      parameters:
+        - name: locationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Location retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Location'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden - insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Location not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    put:
+      tags:
+        - Locations
+      summary: Update location
+      description: Update location information (admin/manager only)
+      parameters:
+        - name: locationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationUpdate'
+      responses:
+        '200':
+          description: Location updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Location'
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden - insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Location not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # Recipe Management Endpoints
+  /recipes:
+    get:
+      tags:
+        - Recipes
+      summary: Get recipes
+      description: Get recipes accessible to current user with filtering and pagination
+      parameters:
+        - name: locationId
+          in: query
+          description: Filter by location ID
+          schema:
+            type: string
+            format: uuid
+        - name: search
+          in: query
+          description: Search in recipe names and descriptions
+          schema:
+            type: string
+        - name: tags
+          in: query
+          description: Filter by tags (comma-separated)
+          schema:
+            type: string
+        - name: page
+          in: query
+          description: Page number for pagination
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          description: Number of items per page
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Recipes retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipeListResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    post:
+      tags:
+        - Recipes
+      summary: Create recipe
+      description: Create a new recipe
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecipeCreate'
+      responses:
+        '201':
+          description: Recipe created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recipe'
+        '400':
+          description: Invalid input data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /recipes/{recipeId}:
+    get:
+      tags:
+        - Recipes
+      summary: Get recipe by ID
+      description: Get specific recipe information
+      parameters:
+        - name: recipeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Recipe retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recipe'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden - insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Recipe not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    put:
+      tags:
+        - Recipes
+      summary: Update recipe
+      description: Update recipe information (optimistic locking)
+      parameters:
+        - name: recipeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecipeUpdate'
+      responses:
+        '200':
+          description: Recipe updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recipe'
+        '400':
+          description: Invalid input data or version conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden - insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Recipe not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Version conflict - recipe was modified by another user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    delete:
+      tags:
+        - Recipes
+      summary: Delete recipe
+      description: Soft delete a recipe
+      parameters:
+        - name: recipeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Recipe deleted successfully
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden - insufficient permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Recipe not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    # Authentication Schemas
+    UserRegistrationRequest:
+      type: object
+      required:
+        - email
+        - password
+        - firstName
+        - lastName
+        - organizationName
+      properties:
+        email:
+          type: string
+          format: email
+          example: chef@restaurant.com
+        password:
+          type: string
+          minLength: 8
+          example: SecurePass123!
+        firstName:
+          type: string
+          minLength: 1
+          example: John
+        lastName:
+          type: string
+          minLength: 1
+          example: Smith
+        organizationName:
+          type: string
+          minLength: 1
+          example: Downtown Restaurant Group
+
+    UserRegistrationResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/UserProfile'
+        tokens:
+          $ref: '#/components/schemas/AuthTokens'
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: chef@restaurant.com
+        password:
+          type: string
+          example: SecurePass123!
+
+    LoginResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/UserProfile'
+        tokens:
+          $ref: '#/components/schemas/AuthTokens'
+
+    RefreshTokenRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+    RefreshTokenResponse:
+      type: object
+      properties:
+        tokens:
+          $ref: '#/components/schemas/AuthTokens'
+
+    ForgotPasswordRequest:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+          example: chef@restaurant.com
+
+    ResetPasswordRequest:
+      type: object
+      required:
+        - token
+        - password
+      properties:
+        token:
+          type: string
+          example: abc123def456
+        password:
+          type: string
+          minLength: 8
+          example: NewSecurePass123!
+
+    AuthTokens:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        refreshToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        expiresIn:
+          type: integer
+          example: 15552000
+
+    # User Schemas
+    UserProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 123e4567-e89b-12d3-a456-426614174000
+        email:
+          type: string
+          format: email
+          example: chef@restaurant.com
+        firstName:
+          type: string
+          example: John
+        lastName:
+          type: string
+          example: Smith
+        role:
+          $ref: '#/components/schemas/Role'
+        organization:
+          $ref: '#/components/schemas/Organization'
+        locations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Location'
+        isActive:
+          type: boolean
+          example: true
+        lastLogin:
+          type: string
+          format: date-time
+          example: 2025-01-27T10:30:00Z
+        createdAt:
+          type: string
+          format: date-time
+          example: 2025-01-27T08:00:00Z
+        updatedAt:
+          type: string
+          format: date-time
+          example: 2025-01-27T10:30:00Z
+
+    UserProfileUpdate:
+      type: object
+      properties:
+        firstName:
+          type: string
+          minLength: 1
+          example: John
+        lastName:
+          type: string
+          minLength: 1
+          example: Smith
+
+    # Organization Schemas
+    Organization:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 123e4567-e89b-12d3-a456-426614174000
+        name:
+          type: string
+          example: Downtown Restaurant Group
+        description:
+          type: string
+          example: Multi-location restaurant group specializing in fine dining
+        address:
+          $ref: '#/components/schemas/Address'
+        phone:
+          type: string
+          example: +1-555-0123
+        email:
+          type: string
+          format: email
+          example: info@downtownrestaurant.com
+        settings:
+          type: object
+          example:
+            timezone: "America/New_York"
+            currency: "USD"
+        isActive:
+          type: boolean
+          example: true
+        createdAt:
+          type: string
+          format: date-time
+          example: 2025-01-27T08:00:00Z
+        updatedAt:
+          type: string
+          format: date-time
+          example: 2025-01-27T10:30:00Z
+
+    OrganizationUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          example: Downtown Restaurant Group
+        description:
+          type: string
+          example: Multi-location restaurant group specializing in fine dining
+        address:
+          $ref: '#/components/schemas/Address'
+        phone:
+          type: string
+          example: +1-555-0123
+        email:
+          type: string
+          format: email
+          example: info@downtownrestaurant.com
+        settings:
+          type: object
+          example:
+            timezone: "America/New_York"
+            currency: "USD"
+
+    # Location Schemas
+    Location:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 123e4567-e89b-12d3-a456-426614174000
+        organizationId:
+          type: string
+          format: uuid
+          example: 123e4567-e89b-12d3-a456-426614174000
+        name:
+          type: string
+          example: Downtown Location
+        description:
+          type: string
+          example: Main downtown restaurant location
+        address:
+          $ref: '#/components/schemas/Address'
+        phone:
+          type: string
+          example: +1-555-0124
+        email:
+          type: string
+          format: email
+          example: downtown@restaurant.com
+        settings:
+          type: object
+          example:
+            timezone: "America/New_York"
+            operatingHours: "9:00-22:00"
+        isActive:
+          type: boolean
+          example: true
+        createdAt:
+          type: string
+          format: date-time
+          example: 2025-01-27T08:00:00Z
+        updatedAt:
+          type: string
+          format: date-time
+          example: 2025-01-27T10:30:00Z
+
+    LocationCreate:
+      type: object
+      required:
+        - name
+        - address
+      properties:
+        name:
+          type: string
+          minLength: 1
+          example: Downtown Location
+        description:
+          type: string
+          example: Main downtown restaurant location
+        address:
+          $ref: '#/components/schemas/Address'
+        phone:
+          type: string
+          example: +1-555-0124
+        email:
+          type: string
+          format: email
+          example: downtown@restaurant.com
+        settings:
+          type: object
+          example:
+            timezone: "America/New_York"
+            operatingHours: "9:00-22:00"
+
+    LocationUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          example: Downtown Location
+        description:
+          type: string
+          example: Main downtown restaurant location
+        address:
+          $ref: '#/components/schemas/Address'
+        phone:
+          type: string
+          example: +1-555-0124
+        email:
+          type: string
+          format: email
+          example: downtown@restaurant.com
+        settings:
+          type: object
+          example:
+            timezone: "America/New_York"
+            operatingHours: "9:00-22:00"
+
+    # Recipe Schemas
+    Recipe:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 123e4567-e89b-12d3-a456-426614174000
+        organizationId:
+          type: string
+          format: uuid
+          example: 123e4567-e89b-12d3-a456-426614174000
+        locationId:
+          type: string
+          format: uuid
+          nullable: true
+          example: 123e4567-e89b-12d3-a456-426614174000
+        name:
+          type: string
+          example: Classic Margherita Pizza
+        description:
+          type: string
+          example: Traditional Italian pizza with fresh mozzarella and basil
+        ingredients:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ingredient'
+        instructions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Instruction'
+        servings:
+          type: integer
+          minimum: 1
+          example: 4
+        prepTime:
+          type: integer
+          minimum: 0
+          example: 30
+        cookTime:
+          type: integer
+          minimum: 0
+          example: 15
+        difficulty:
+          type: string
+          enum: [easy, medium, hard]
+          example: medium
+        tags:
+          type: array
+          items:
+            type: string
+          example: [pizza, italian, vegetarian]
+        isShared:
+          type: boolean
+          example: true
+        version:
+          type: integer
+          example: 3
+        createdBy:
+          type: string
+          format: uuid
+          example: 123e4567-e89b-12d3-a456-426614174000
+        createdAt:
+          type: string
+          format: date-time
+          example: 2025-01-27T08:00:00Z
+        updatedAt:
+          type: string
+          format: date-time
+          example: 2025-01-27T10:30:00Z
+
+    RecipeCreate:
+      type: object
+      required:
+        - name
+        - ingredients
+        - instructions
+      properties:
+        name:
+          type: string
+          minLength: 1
+          example: Classic Margherita Pizza
+        description:
+          type: string
+          example: Traditional Italian pizza with fresh mozzarella and basil
+        ingredients:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ingredient'
+          minItems: 1
+        instructions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Instruction'
+          minItems: 1
+        servings:
+          type: integer
+          minimum: 1
+          default: 1
+          example: 4
+        prepTime:
+          type: integer
+          minimum: 0
+          example: 30
+        cookTime:
+          type: integer
+          minimum: 0
+          example: 15
+        difficulty:
+          type: string
+          enum: [easy, medium, hard]
+          example: medium
+        tags:
+          type: array
+          items:
+            type: string
+          example: [pizza, italian, vegetarian]
+        locationId:
+          type: string
+          format: uuid
+          nullable: true
+          example: 123e4567-e89b-12d3-a456-426614174000
+        isShared:
+          type: boolean
+          default: false
+          example: true
+
+    RecipeUpdate:
+      type: object
+      required:
+        - version
+      properties:
+        name:
+          type: string
+          minLength: 1
+          example: Classic Margherita Pizza
+        description:
+          type: string
+          example: Traditional Italian pizza with fresh mozzarella and basil
+        ingredients:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ingredient'
+          minItems: 1
+        instructions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Instruction'
+          minItems: 1
+        servings:
+          type: integer
+          minimum: 1
+          example: 4
+        prepTime:
+          type: integer
+          minimum: 0
+          example: 30
+        cookTime:
+          type: integer
+          minimum: 0
+          example: 15
+        difficulty:
+          type: string
+          enum: [easy, medium, hard]
+          example: medium
+        tags:
+          type: array
+          items:
+            type: string
+          example: [pizza, italian, vegetarian]
+        locationId:
+          type: string
+          format: uuid
+          nullable: true
+          example: 123e4567-e89b-12d3-a456-426614174000
+        isShared:
+          type: boolean
+          example: true
+        version:
+          type: integer
+          example: 3
+
+    RecipeListResponse:
+      type: object
+      properties:
+        recipes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Recipe'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    # Supporting Schemas
+    Ingredient:
+      type: object
+      required:
+        - name
+        - quantity
+        - unit
+      properties:
+        name:
+          type: string
+          example: Fresh mozzarella
+        quantity:
+          type: number
+          minimum: 0
+          example: 200
+        unit:
+          type: string
+          example: grams
+        notes:
+          type: string
+          example: Use fresh mozzarella for best results
+
+    Instruction:
+      type: object
+      required:
+        - step
+        - description
+      properties:
+        step:
+          type: integer
+          minimum: 1
+          example: 1
+        description:
+          type: string
+          example: Preheat oven to 450°F (230°C)
+        duration:
+          type: integer
+          minimum: 0
+          example: 15
+        temperature:
+          type: integer
+          example: 450
+
+    Address:
+      type: object
+      required:
+        - street
+        - city
+        - country
+      properties:
+        street:
+          type: string
+          example: 123 Main Street
+        city:
+          type: string
+          example: New York
+        state:
+          type: string
+          example: NY
+        postalCode:
+          type: string
+          example: 10001
+        country:
+          type: string
+          example: United States
+
+    Role:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 123e4567-e89b-12d3-a456-426614174000
+        name:
+          type: string
+          example: chef
+        description:
+          type: string
+          example: Recipe creation and management
+        permissions:
+          type: array
+          items:
+            type: string
+          example: [recipe:create, recipe:read, recipe:update]
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          example: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          example: 20
+        total:
+          type: integer
+          minimum: 0
+          example: 150
+        totalPages:
+          type: integer
+          minimum: 0
+          example: 8
+        hasNext:
+          type: boolean
+          example: true
+        hasPrev:
+          type: boolean
+          example: false
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          example: Validation failed
+        message:
+          type: string
+          example: The provided data is invalid
+        details:
+          type: object
+          additionalProperties: true
+          example:
+            field: "email"
+            reason: "Invalid email format"

@@ -1,0 +1,126 @@
+openapi: 3.1.0
+info:
+  title: Supplier Management API
+  version: 0.1.0
+servers:
+  - url: https://api.zintli.app
+paths:
+  /suppliers:
+    get:
+      summary: List suppliers
+      parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [active, inactive]
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create supplier
+      responses:
+        '201':
+          description: Created
+  /suppliers/{id}:
+    get:
+      summary: Get supplier
+      responses:
+        '200':
+          description: OK
+    patch:
+      summary: Update supplier
+      responses:
+        '200':
+          description: OK
+    delete:
+      summary: Delete supplier
+      responses:
+        '204':
+          description: No Content
+  /products:
+    get:
+      summary: List products
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create product
+      responses:
+        '201':
+          description: Created
+  /orders:
+    get:
+      summary: List orders
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create order
+      responses:
+        '201':
+          description: Created
+  /orders/{id}:
+    get:
+      summary: Get order
+      responses:
+        '200':
+          description: OK
+    patch:
+      summary: Update order
+      responses:
+        '200':
+          description: OK
+  /orders/{id}/submit:
+    post:
+      summary: Submit order
+      responses:
+        '200':
+          description: Submitted
+  /deliveries:
+    get:
+      summary: List deliveries
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create delivery
+      responses:
+        '201':
+          description: Created
+  /invoices:
+    get:
+      summary: List invoices
+      responses:
+        '200':
+          description: OK
+    post:
+      summary: Create invoice
+      responses:
+        '201':
+          description: Created
+  /price-changes:
+    post:
+      summary: Record price change
+      responses:
+        '201':
+          description: Created
+  /credits:
+    post:
+      summary: Record credit
+      responses:
+        '201':
+          description: Created
+  /performance:
+    get:
+      summary: Supplier performance metrics
+      responses:
+        '200':
+          description: OK
+components: {}
+
+

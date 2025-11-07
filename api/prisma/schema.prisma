@@ -1,0 +1,757 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String   @id @default(uuid())
+  email          String   @unique
+  passwordHash   String   @map("password_hash")
+  firstName      String   @map("first_name")
+  lastName       String   @map("last_name")
+  phone          String?
+  isActive       Boolean  @default(true) @map("is_active")
+  emailVerified  Boolean  @default(false) @map("email_verified")
+  lastLoginAt    DateTime? @map("last_login_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  organizationId String   @map("organization_id")
+  roleId         String   @map("role_id")
+  profileData    Json?    @map("profile_data")
+  
+  // Enhanced security fields
+  failedLoginAttempts Int      @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime? @map("locked_until")
+  passwordChangedAt  DateTime? @map("password_changed_at")
+  twoFactorEnabled   Boolean   @default(false) @map("two_factor_enabled")
+  twoFactorSecret    String?   @map("two_factor_secret")
+  preferences        Json?     @default("{}")
+
+  // Relations
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  role           Role         @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  createdRecipes Recipe[]     @relation("RecipeCreator")
+  sessions       Session[]
+  locationAssignments UserLocationAssignment[]
+  createdOrganizations Organization[] @relation("OrganizationCreator")
+  createdLocations Location[] @relation("LocationCreator")
+  assignedLocationAssignments UserLocationAssignment[] @relation("LocationAssignmentCreator")
+  emailVerificationTokens EmailVerificationToken[]
+  passwordResetTokens PasswordResetToken[]
+  auditLogs      AuditLog[]
+  salesUploads   SalesUpload[]
+  stockUploads   StockUpload[]
+  costReports    CostReport[]
+  acknowledgedPriceAlerts PriceAlert[]
+
+  @@map("users")
+}
+
+model Organization {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  domain      String?
+  isActive    Boolean  @default(true) @map("is_active")
+  settings    Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  createdBy   String   @map("created_by")
+
+  // Relations
+  creator     User       @relation("OrganizationCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  users       User[]
+  locations   Location[]
+  recipes     Recipe[]
+  roles       Role[]
+  suppliers   Supplier[]
+  products    Product[]
+  orders      Order[]
+  deliveries  Delivery[]
+  invoices    Invoice[]
+  creditNotes CreditNote[]
+  priceChanges PriceChange[]
+  performanceMetrics PerformanceMetric[]
+  supplierPrices SupplierPrice[]
+  recipeCosts RecipeCost[]
+  salesUploads SalesUpload[]
+  salesRecords SalesRecord[]
+  stockUploads StockUpload[]
+  stockRecords StockRecord[]
+  costReports CostReport[]
+  priceAlerts PriceAlert[]
+
+  @@map("organizations")
+}
+
+model Location {
+  id             String   @id @default(uuid())
+  name           String
+  address        Json
+  isActive       Boolean  @default(true) @map("is_active")
+  settings       Json?
+  organizationId String   @map("organization_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  createdBy      String   @map("created_by")
+
+  // Relations
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  creator        User         @relation("LocationCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  recipes        Recipe[]
+  userAssignments UserLocationAssignment[]
+  supplierAccounts SupplierAccount[]
+  orders         Order[]
+  deliveries     Delivery[]
+  invoices       Invoice[]
+  performanceMetrics PerformanceMetric[]
+  recipeCosts    RecipeCost[]
+  salesRecords   SalesRecord[]
+  stockRecords   StockRecord[]
+  costReports    CostReport[]
+  priceAlerts    PriceAlert[]
+
+  @@unique([name, organizationId])
+  @@map("locations")
+}
+
+model Role {
+  id             String   @id @default(uuid())
+  name           String
+  description    String?
+  permissions    Json
+  isSystemRole   Boolean  @default(false) @map("is_system_role")
+  organizationId String?  @map("organization_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  users          User[]
+
+  @@unique([name, organizationId])
+  @@map("roles")
+}
+
+model Recipe {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  locationId     String?  @map("location_id")
+  name           String
+  description    String?
+  ingredients    Json
+  instructions   Json
+  servings       Int      @default(1)
+  prepTime       Int?     @map("prep_time")
+  cookTime       Int?     @map("cook_time")
+  difficulty     Difficulty?
+  tags           Json     @default("[]")
+  isShared       Boolean  @default(false) @map("is_shared")
+  version        Int      @default(1)
+  createdBy      String   @map("created_by")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  location       Location?    @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  creator        User         @relation("RecipeCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  recipeCosts    RecipeCost[]
+  salesRecords   SalesRecord[]
+
+  @@map("recipes")
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  userId       String   @map("user_id")
+  refreshToken String   @map("refresh_token")
+  accessToken  String   @map("access_token")
+  expiresAt    DateTime @map("expires_at")
+  deviceInfo   Json     @map("device_info")
+  ipAddress    String   @map("ip_address")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  lastUsedAt   DateTime @default(now()) @map("last_used_at")
+
+  // Relations
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model UserLocationAssignment {
+  id         String   @id @default(uuid())
+  userId     String   @map("user_id")
+  locationId String   @map("location_id")
+  isActive   Boolean  @default(true) @map("is_active")
+  assignedAt DateTime @default(now()) @map("assigned_at")
+  assignedBy String   @map("assigned_by")
+
+  // Relations
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  assigner   User     @relation("LocationAssignmentCreator", fields: [assignedBy], references: [id], onDelete: Restrict)
+
+  @@unique([userId, locationId])
+  @@map("user_location_assignments")
+}
+
+model EmailVerificationToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  usedAt    DateTime? @map("used_at")
+
+  // Relations
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("email_verification_tokens")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  usedAt    DateTime? @map("used_at")
+
+  // Relations
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_reset_tokens")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?  @map("user_id")
+  action    String
+  resource  String
+  resourceId String? @map("resource_id")
+  details   Json?
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("audit_logs")
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+// Supplier Management Models
+
+model Supplier {
+  id             String   @id @default(uuid())
+  name           String
+  contactPerson  String?  @map("contact_person")
+  email          String?
+  phone          String?
+  address        Json?
+  organizationId String   @map("organization_id")
+  isActive       Boolean  @default(true) @map("is_active")
+  notes          String?
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  accounts       SupplierAccount[]
+  products       SupplierProduct[]
+  orders         Order[]
+  deliveries     Delivery[]
+  invoices       Invoice[]
+  priceChanges   PriceChange[]
+  performanceMetrics PerformanceMetric[]
+  supplierPrices SupplierPrice[]
+  priceAlerts    PriceAlert[]
+
+  @@map("suppliers")
+}
+
+model SupplierAccount {
+  id           String   @id @default(uuid())
+  supplierId   String   @map("supplier_id")
+  locationId   String   @map("location_id")
+  accountNumber String? @map("account_number")
+  creditTerms  String?
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  supplier     Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  location     Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@unique([supplierId, locationId])
+  @@map("supplier_accounts")
+}
+
+model Product {
+  id             String   @id @default(uuid())
+  name           String
+  description    String?
+  category       String
+  sku            String?  @unique
+  unit           String
+  organizationId String   @map("organization_id")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  supplierProducts SupplierProduct[]
+  orderLines     OrderLine[]
+  deliveryLines  DeliveryLine[]
+  supplierPrices SupplierPrice[]
+  stockRecords   StockRecord[]
+  priceAlerts    PriceAlert[]
+  priceChanges   PriceChange[]
+
+  @@map("products")
+}
+
+model SupplierProduct {
+  id           String   @id @default(uuid())
+  supplierId   String   @map("supplier_id")
+  productId    String   @map("product_id")
+  supplierSku  String?  @map("supplier_sku")
+  price        Decimal  @db.Decimal(10,4)
+  unit         String
+  quantity     Int
+  unitPrice    Decimal  @db.Decimal(10,4) @map("unit_price")
+  isAvailable  Boolean  @default(true) @map("is_available")
+  lastUpdated  DateTime @default(now()) @map("last_updated")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  // Relations
+  supplier     Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([supplierId, productId])
+  @@map("supplier_products")
+}
+
+model Order {
+  id             String      @id @default(uuid())
+  orderNumber    String      @unique @map("order_number")
+  supplierId     String      @map("supplier_id")
+  locationId     String      @map("location_id")
+  status         OrderStatus @default(PENDING)
+  totalAmount    Decimal     @db.Decimal(10,2) @map("total_amount")
+  notes          String?
+  requestedBy    String      @map("requested_by")
+  approvedBy     String?     @map("approved_by")
+  approvedAt     DateTime?   @map("approved_at")
+  expectedDate   DateTime?   @map("expected_date")
+  organizationId String      @map("organization_id")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  supplier       Supplier    @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  location       Location    @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  orderLines     OrderLine[]
+  deliveries     Delivery[]
+
+  @@map("orders")
+}
+
+model OrderLine {
+  id        String  @id @default(uuid())
+  orderId   String  @map("order_id")
+  productId String  @map("product_id")
+  quantity  Int
+  unitPrice Decimal @db.Decimal(10,4) @map("unit_price")
+  totalPrice Decimal @db.Decimal(10,2) @map("total_price")
+  notes     String?
+
+  // Relations
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@map("order_lines")
+}
+
+model Delivery {
+  id             String         @id @default(uuid())
+  deliveryNumber String         @unique @map("delivery_number")
+  orderId        String?        @map("order_id")
+  supplierId     String         @map("supplier_id")
+  locationId     String         @map("location_id")
+  status         DeliveryStatus @default(PENDING)
+  deliveredAt    DateTime?      @map("delivered_at")
+  receivedBy     String?        @map("received_by")
+  notes          String?
+  organizationId String         @map("organization_id")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  order          Order?         @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  supplier       Supplier       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  location       Location       @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  deliveryLines  DeliveryLine[]
+  invoices       Invoice[]
+
+  @@map("deliveries")
+}
+
+model DeliveryLine {
+  id          String  @id @default(uuid())
+  deliveryId  String  @map("delivery_id")
+  productId   String  @map("product_id")
+  quantity    Int
+  unitPrice   Decimal @db.Decimal(10,4) @map("unit_price")
+  totalPrice  Decimal @db.Decimal(10,2) @map("total_price")
+  notes       String?
+
+  // Relations
+  delivery    Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@map("delivery_lines")
+}
+
+model Invoice {
+  id             String        @id @default(uuid())
+  invoiceNumber  String        @unique @map("invoice_number")
+  supplierId     String        @map("supplier_id")
+  deliveryId     String?       @map("delivery_id")
+  locationId     String        @map("location_id")
+  status         InvoiceStatus @default(PENDING)
+  totalAmount    Decimal       @db.Decimal(10,2) @map("total_amount")
+  dueDate        DateTime?     @map("due_date")
+  paidAt         DateTime?     @map("paid_at")
+  notes          String?
+  organizationId String        @map("organization_id")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  supplier       Supplier      @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  delivery       Delivery?     @relation(fields: [deliveryId], references: [id], onDelete: SetNull)
+  location       Location      @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  creditNotes    CreditNote[]
+
+  @@map("invoices")
+}
+
+model CreditNote {
+  id             String   @id @default(uuid())
+  creditNumber   String   @unique @map("credit_number")
+  invoiceId      String   @map("invoice_id")
+  amount         Decimal  @db.Decimal(10,2)
+  reason         String
+  notes          String?
+  organizationId String   @map("organization_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  // Relations
+  invoice        Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("credit_notes")
+}
+
+model PriceChange {
+  id           String   @id @default(uuid())
+  supplierId   String   @map("supplier_id")
+  productId    String   @map("product_id")
+  oldPrice     Decimal  @db.Decimal(10,4) @map("old_price")
+  newPrice     Decimal  @db.Decimal(10,4) @map("new_price")
+  changeType   PriceChangeType @map("change_type")
+  effectiveDate DateTime @map("effective_date")
+  reason       String?
+  approvedBy   String?  @map("approved_by")
+  approvedAt   DateTime? @map("approved_at")
+  organizationId String @map("organization_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  // Relations
+  supplier     Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("price_changes")
+}
+
+model PerformanceMetric {
+  id             String   @id @default(uuid())
+  supplierId     String   @map("supplier_id")
+  locationId     String   @map("location_id")
+  period         String   // e.g., "2024-01", "2024-Q1"
+  deliveryTime   Decimal? @db.Decimal(5,2) @map("delivery_time") // Average days
+  qualityScore   Decimal? @db.Decimal(3,2) @map("quality_score") // 0-10 scale
+  reliability    Decimal? @db.Decimal(5,2) // Percentage
+  totalOrders    Int      @map("total_orders")
+  onTimeOrders   Int      @map("on_time_orders")
+  organizationId String   @map("organization_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  // Relations
+  supplier       Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  location       Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([supplierId, locationId, period])
+  @@map("performance_metrics")
+}
+
+// Enums for supplier management
+enum OrderStatus {
+  PENDING
+  APPROVED
+  ORDERED
+  IN_TRANSIT
+  DELIVERED
+  CANCELLED
+}
+
+enum DeliveryStatus {
+  PENDING
+  IN_TRANSIT
+  DELIVERED
+  PARTIALLY_DELIVERED
+  CANCELLED
+}
+
+enum InvoiceStatus {
+  PENDING
+  APPROVED
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum PriceChangeType {
+  INCREASE
+  DECREASE
+  TEMPORARY
+  PERMANENT
+}
+
+// Cost Analysis and Reporting Models
+
+model SupplierPrice {
+  id             String   @id @default(uuid())
+  supplierId     String   @map("supplier_id")
+  productId      String   @map("product_id")
+  price          Decimal  @db.Decimal(10,4)
+  unit           String
+  effectiveDate  DateTime @map("effective_date")
+  endDate        DateTime? @map("end_date")
+  isActive       Boolean  @default(true) @map("is_active")
+  organizationId String   @map("organization_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  supplier       Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([supplierId, productId, effectiveDate])
+  @@map("supplier_prices")
+}
+
+model RecipeCost {
+  id             String   @id @default(uuid())
+  recipeId       String   @map("recipe_id")
+  locationId     String?  @map("location_id")
+  totalCost      Decimal  @db.Decimal(10,4) @map("total_cost")
+  costPerServing Decimal @db.Decimal(10,4) @map("cost_per_serving")
+  ingredientCosts Json    @map("ingredient_costs") // Array of {productId, quantity, unit, unitPrice, totalCost}
+  calculatedAt   DateTime @map("calculated_at")
+  organizationId String   @map("organization_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  recipe         Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  location       Location? @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([recipeId, locationId, calculatedAt])
+  @@map("recipe_costs")
+}
+
+model SalesUpload {
+  id             String   @id @default(uuid())
+  fileName       String   @map("file_name")
+  fileSize       Int      @map("file_size")
+  status         UploadStatus @default(PENDING)
+  totalRecords   Int?     @map("total_records")
+  processedRecords Int?   @map("processed_records")
+  errorRecords   Int?     @map("error_records")
+  errors         Json?    // Array of error details
+  uploadedBy     String   @map("uploaded_by")
+  organizationId String   @map("organization_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  processedAt    DateTime? @map("processed_at")
+
+  // Relations
+  uploader       User     @relation(fields: [uploadedBy], references: [id], onDelete: Restrict)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  salesRecords   SalesRecord[]
+
+  @@map("sales_uploads")
+}
+
+model SalesRecord {
+  id             String   @id @default(uuid())
+  uploadId       String   @map("upload_id")
+  recipeId       String   @map("recipe_id")
+  locationId     String   @map("location_id")
+  date           DateTime
+  quantity       Int
+  unitPrice      Decimal  @db.Decimal(10,4) @map("unit_price")
+  totalAmount    Decimal  @db.Decimal(10,2) @map("total_amount")
+  organizationId String   @map("organization_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  // Relations
+  upload         SalesUpload @relation(fields: [uploadId], references: [id], onDelete: Cascade)
+  recipe         Recipe      @relation(fields: [recipeId], references: [id], onDelete: Restrict)
+  location       Location    @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("sales_records")
+}
+
+model StockUpload {
+  id             String   @id @default(uuid())
+  fileName       String   @map("file_name")
+  fileSize       Int      @map("file_size")
+  status         UploadStatus @default(PENDING)
+  totalRecords   Int?     @map("total_records")
+  processedRecords Int?   @map("processed_records")
+  errorRecords   Int?     @map("error_records")
+  errors         Json?    // Array of error details
+  uploadedBy     String   @map("uploaded_by")
+  organizationId String   @map("organization_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  processedAt    DateTime? @map("processed_at")
+
+  // Relations
+  uploader       User     @relation(fields: [uploadedBy], references: [id], onDelete: Restrict)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  stockRecords   StockRecord[]
+
+  @@map("stock_uploads")
+}
+
+model StockRecord {
+  id             String   @id @default(uuid())
+  uploadId       String   @map("upload_id")
+  productId      String   @map("product_id")
+  locationId     String   @map("location_id")
+  date           DateTime
+  quantity       Decimal  @db.Decimal(10,4)
+  unit           String
+  unitCost       Decimal? @db.Decimal(10,4) @map("unit_cost")
+  totalValue     Decimal? @db.Decimal(10,2) @map("total_value")
+  organizationId String   @map("organization_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  // Relations
+  upload         StockUpload @relation(fields: [uploadId], references: [id], onDelete: Cascade)
+  product        Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  location       Location    @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("stock_records")
+}
+
+model CostReport {
+  id             String   @id @default(uuid())
+  name           String
+  type           ReportType
+  period         String   // e.g., "2024-01", "2024-Q1", "2024"
+  locationId     String?  @map("location_id")
+  data           Json     // Report data and metrics
+  filePath       String?  @map("file_path")
+  fileFormat     String?  @map("file_format") // PDF, Excel, CSV
+  generatedBy    String   @map("generated_by")
+  organizationId String   @map("organization_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  // Relations
+  location       Location? @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  generator      User      @relation(fields: [generatedBy], references: [id], onDelete: Restrict)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("cost_reports")
+}
+
+model PriceAlert {
+  id             String   @id @default(uuid())
+  productId      String   @map("product_id")
+  supplierId     String?  @map("supplier_id")
+  locationId     String?  @map("location_id")
+  alertType      AlertType @map("alert_type")
+  threshold      Decimal  @db.Decimal(10,4)
+  currentPrice   Decimal  @db.Decimal(10,4) @map("current_price")
+  previousPrice  Decimal? @db.Decimal(10,4) @map("previous_price")
+  isActive       Boolean  @default(true) @map("is_active")
+  triggeredAt    DateTime? @map("triggered_at")
+  acknowledgedAt DateTime? @map("acknowledged_at")
+  acknowledgedBy String?  @map("acknowledged_by")
+  organizationId String   @map("organization_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  // Relations
+  product        Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  supplier       Supplier?   @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  location       Location?   @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  acknowledger   User?       @relation(fields: [acknowledgedBy], references: [id], onDelete: SetNull)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("price_alerts")
+}
+
+// Additional enums for cost analysis
+enum UploadStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum ReportType {
+  DAILY_COST
+  WEEKLY_COST
+  MONTHLY_COST
+  QUARTERLY_COST
+  PROFITABILITY
+  STOCK_RECONCILIATION
+  PRICE_ANALYSIS
+  COST_VARIANCE
+}
+
+enum AlertType {
+  PRICE_INCREASE
+  PRICE_DECREASE
+  COST_THRESHOLD
+  PROFIT_MARGIN
+  STOCK_VARIANCE
+}

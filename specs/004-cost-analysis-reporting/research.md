@@ -1,0 +1,38 @@
+# Research: Cost Analysis & Reporting
+
+## Decisions
+
+- Cost Engine: Server-side Node.js service calculating recipe costs from supplier prices
+- Data Stores: PostgreSQL (normalized price history, recipe ingredients), Redis cache
+- Uploads: CSV via async jobs (chunked parsing; row-level validation)
+- Contracts: OpenAPI 3.1; webhooks for price alerts
+- Frontend: React Native with offline cached views of recent costs
+
+## Rationale
+
+- Server-side calculations ensure consistency, auditability, and performance at scale.
+- Price history in Postgres supports trend and variance analysis efficiently.
+- Async CSV processing avoids request timeouts and improves UX with job status.
+- OpenAPI enables integration with external systems and contract-first development.
+
+## Alternatives Considered
+
+- Client-side costing: reduces server load but risks inconsistency and audit gaps.
+- No cache: acceptable for small loads, but Redis improves P95 and reduces DB hits.
+- Synchronous uploads: simpler but risks timeouts for large files.
+
+## Clarifications Resolved
+
+- Missing supplier prices: use last known price; flag unknowns; allow manual override.
+- Currency handling: store prices in source currency + normalized base currency for reports.
+- CSV limits: max 10MB; provide templates; row-level error feedback.
+- Retention: detailed price/cost 1 year; summaries 3 years.
+- Multi-location: all data scoped by tenant/location; cross-location reports via aggregations.
+
+## Risks and Mitigations
+
+- Large datasets slowing reports → precompute recent aggregates; add indexes; paginate.
+- CSV data quality issues → strong schema validation; clear error exports.
+- Price volatility → alerts with thresholds; rolling averages for trends.
+
+

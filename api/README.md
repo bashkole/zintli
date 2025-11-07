@@ -1,213 +1,173 @@
-# Zintli FastAPI Backend
+# Zintli Platform API
 
-AI-powered backend for product scraping, nutritional analysis, and cost management.
+Backend API for the Zintli mobile-first food service platform.
 
-## Quick Start
+## Features
 
-### Local Development
+- **Authentication**: JWT-based authentication with refresh tokens
+- **User Management**: Role-based access control and multi-location support
+- **Recipe Management**: Create, store, and manage recipes with ingredients
+- **Organization Management**: Multi-location organization support
+- **Database**: PostgreSQL with Prisma ORM
+- **Caching**: Redis for session management and caching
+- **API Documentation**: Swagger/OpenAPI documentation
+- **Testing**: Comprehensive test suite with Jest
+- **Security**: Password hashing, rate limiting, CORS protection
 
-```bash
-# Create virtual environment
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+## Tech Stack
 
-# Install dependencies
-pip install -r requirements.txt
+- **Runtime**: Node.js 18+
+- **Framework**: Express.js with TypeScript
+- **Database**: PostgreSQL with Prisma ORM
+- **Cache**: Redis
+- **Authentication**: JWT with bcrypt password hashing
+- **Validation**: Joi schema validation
+- **Logging**: Winston logger
+- **Testing**: Jest with Supertest
+- **Documentation**: Swagger/OpenAPI
 
-# Copy environment file
-cp .env.example .env
+## Getting Started
 
-# Run server
-uvicorn main:app --reload
+### Prerequisites
 
-# Or use Python directly
-python main.py
-```
+- Node.js 18+
+- PostgreSQL 15+
+- Redis 7+
+- npm 9+
 
-Server will start at: http://localhost:8000
+### Installation
 
-- **Docs**: http://localhost:8000/docs
-- **ReDoc**: http://localhost:8000/redoc
-- **Health**: http://localhost:8000/health
+1. Clone the repository
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
 
-### Docker
+3. Copy environment file:
+   ```bash
+   cp .env.example .env
+   ```
 
-```bash
-# Build image
-docker build -t zintli-api .
+4. Update environment variables in `.env`
 
-# Run container
-docker run -p 8000:8000 --env-file .env zintli-api
-```
+5. Set up the database:
+   ```bash
+   npm run db:migrate
+   npm run db:generate
+   ```
 
-### Docker Compose
+6. Start the development server:
+   ```bash
+   npm run dev
+   ```
 
-Add to main docker-compose.yml:
+### Docker Setup
 
-```yaml
-  api:
-    build:
-      context: ./api
-    container_name: zintli_api
-    restart: unless-stopped
-    env_file:
-      - ./api/.env
-    ports:
-      - "8000:8000"
-    depends_on:
-      - db_recipes
-      - redis
-      - mongodb
-    networks:
-      - zintli_network
-```
+1. Start services with Docker Compose:
+   ```bash
+   docker-compose up -d
+   ```
+
+2. Run database migrations:
+   ```bash
+   docker-compose exec api npm run db:migrate
+   ```
+
+## API Documentation
+
+Once the server is running, visit:
+- **Swagger UI**: http://localhost:3000/api-docs
+- **Health Check**: http://localhost:3000/health
+
+## Available Scripts
+
+- `npm run dev` - Start development server with hot reload
+- `npm run build` - Build the application
+- `npm run start` - Start production server
+- `npm run test` - Run tests
+- `npm run test:watch` - Run tests in watch mode
+- `npm run test:coverage` - Run tests with coverage
+- `npm run lint` - Run ESLint
+- `npm run lint:fix` - Fix ESLint issues
+- `npm run db:migrate` - Run database migrations
+- `npm run db:generate` - Generate Prisma client
+- `npm run db:seed` - Seed the database
+- `npm run db:studio` - Open Prisma Studio
 
 ## Project Structure
 
 ```
 api/
-├── main.py                 # FastAPI application entry point
-├── requirements.txt        # Python dependencies
-├── Dockerfile             # Docker configuration
-├── .env.example           # Environment template
-│
-├── app/
-│   ├── __init__.py
-│   ├── core/              # Core utilities
-│   │   ├── config.py      # Configuration
-│   │   ├── database.py    # Database connection
-│   │   └── security.py    # Auth & security
-│   │
-│   ├── models/            # SQLAlchemy models
-│   │   ├── product.py
-│   │   ├── recipe.py
-│   │   └── ...
-│   │
-│   ├── schemas/           # Pydantic schemas
-│   │   ├── product.py
-│   │   ├── recipe.py
-│   │   └── ...
-│   │
-│   ├── api/               # API routes
-│   │   └── v1/
-│   │       ├── health.py  # Health checks
-│   │       ├── products.py
-│   │       ├── scraping.py
-│   │       ├── nutrition.py
-│   │       └── costs.py
-│   │
-│   ├── services/          # Business logic
-│   │   ├── ai_scraping.py
-│   │   ├── nutrition_calculator.py
-│   │   └── cost_analyzer.py
-│   │
-│   └── tasks/             # Celery tasks
-│       └── scraping_tasks.py
-│
-└── tests/
-    ├── unit/
-    └── integration/
+├── src/
+│   ├── api/
+│   │   ├── controllers/     # Request handlers
+│   │   ├── middleware/      # Express middleware
+│   │   └── routes/          # API routes
+│   ├── config/              # Configuration files
+│   ├── models/              # Data models (if needed)
+│   ├── services/            # Business logic
+│   └── utils/               # Utility functions
+├── prisma/
+│   └── schema.prisma        # Database schema
+├── tests/
+│   ├── unit/                # Unit tests
+│   ├── integration/         # Integration tests
+│   └── contract/            # Contract tests
+└── package.json
 ```
-
-## API Endpoints
-
-### Health Checks
-- `GET /health` - Full health check
-- `GET /health/ping` - Simple ping
-- `GET /health/ready` - Readiness check
-- `GET /health/live` - Liveness check
-
-### Products (Coming Soon)
-- `POST /ai/v1/products` - Create product
-- `GET /ai/v1/products` - List products
-- `GET /ai/v1/products/{id}` - Get product
-- `PUT /ai/v1/products/{id}` - Update product
-- `DELETE /ai/v1/products/{id}` - Delete product
-
-### AI Scraping (Coming Soon)
-- `POST /ai/v1/scrape/url` - Scrape product from URL
-- `POST /ai/v1/scrape/batch` - Batch scrape
-- `GET /ai/v1/scrape/status/{job_id}` - Check status
-
-### Nutrition (Coming Soon)
-- `POST /ai/v1/nutrition/calculate` - Calculate recipe nutrition
-- `GET /ai/v1/nutrition/product/{id}` - Get product nutrition
-
-### Costs (Coming Soon)
-- `POST /ai/v1/costs/recipe` - Calculate recipe cost
-- `GET /ai/v1/costs/analysis/{id}` - Get cost analysis
 
 ## Environment Variables
 
-See `.env.example` for all configuration options.
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `NODE_ENV` | Environment | `development` |
+| `PORT` | Server port | `3000` |
+| `DATABASE_URL` | PostgreSQL connection string | Required |
+| `REDIS_URL` | Redis connection string | `redis://localhost:6379` |
+| `JWT_SECRET` | JWT signing secret | Required |
+| `JWT_ACCESS_EXPIRY` | Access token expiry | `15m` |
+| `JWT_REFRESH_EXPIRY` | Refresh token expiry | `6M` |
+| `CORS_ORIGINS` | Allowed CORS origins | `http://localhost:3000,http://localhost:3001` |
 
-Required:
-- `DATABASE_URL` - PostgreSQL connection string
-- `MONGODB_URL` - MongoDB connection string
-- `REDIS_URL` - Redis connection string
-- `SECRET_KEY` - JWT secret key
+## API Endpoints
 
-Optional:
-- `LITELLM_API_KEY` - LiteLLM API key for AI scraping
-- `DEBUG` - Enable debug mode
-- `CORS_ORIGINS` - Allowed CORS origins
+### Authentication
+- `POST /api/v1/auth/register` - Register new user
+- `POST /api/v1/auth/login` - Login user
+- `POST /api/v1/auth/refresh` - Refresh access token
+- `POST /api/v1/auth/logout` - Logout user
+
+### Users (Placeholder)
+- `GET /api/v1/users` - Get users (to be implemented)
+
+### Organizations (Placeholder)
+- `GET /api/v1/organizations` - Get organizations (to be implemented)
+
+### Locations (Placeholder)
+- `GET /api/v1/locations` - Get locations (to be implemented)
+
+### Recipes (Placeholder)
+- `GET /api/v1/recipes` - Get recipes (to be implemented)
 
 ## Testing
 
+Run the test suite:
 ```bash
-# Run all tests
-pytest
-
-# Run with coverage
-pytest --cov=app tests/
-
-# Run specific test file
-pytest tests/unit/test_health.py
+npm test
 ```
 
-## Development
-
-### Adding New Endpoints
-
-1. Create route file in `app/api/v1/`
-2. Define Pydantic schemas in `app/schemas/`
-3. Implement business logic in `app/services/`
-4. Add route to main.py
-5. Write tests in `tests/`
-
-### Database Migrations
-
+Run tests with coverage:
 ```bash
-# Create migration
-alembic revision --autogenerate -m "description"
-
-# Apply migrations
-alembic upgrade head
-
-# Rollback
-alembic downgrade -1
+npm run test:coverage
 ```
 
-## Deployment
+## Contributing
 
-See `FASTAPI-MIGRATION-PLAN.md` for deployment strategy.
+1. Follow the existing code style
+2. Write tests for new features
+3. Update documentation as needed
+4. Ensure all tests pass before submitting
 
-## Documentation
+## License
 
-- API Docs: http://localhost:8000/docs (Swagger UI)
-- Alternative Docs: http://localhost:8000/redoc (ReDoc)
-- OpenAPI JSON: http://localhost:8000/openapi.json
-
-## Support
-
-For issues or questions, check:
-1. Health endpoint: `/health`
-2. Application logs
-3. FastAPI documentation
-4. Project README files
-
----
-
-**Status**: ✅ Basic Setup Complete  
-**Next**: Implement product and scraping endpoints
-
+Proprietary - Zintli Development Team

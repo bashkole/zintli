@@ -1,30 +1,24 @@
-FROM python:3.11-slim
+FROM node:18-alpine
 
-# Set working directory
+# Install OpenSSL for Prisma
+RUN apk add --no-cache openssl
+
 WORKDIR /app
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    gcc \
-    postgresql-client \
-    && rm -rf /var/lib/apt/lists/*
+# Copy package files
+COPY package*.json ./
 
-# Copy requirements
-COPY requirements.txt .
+# Install dependencies
+RUN npm install
 
-# Install Python dependencies
-RUN pip install --no-cache-dir -r requirements.txt
-
-# Copy application code
+# Copy source code
 COPY . .
 
+# Generate Prisma client
+RUN npx prisma generate
+
 # Expose port
-EXPOSE 8000
+EXPOSE 3000
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD python -c "import requests; requests.get('http://localhost:8000/health')"
-
-# Run application
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
-
+# Start the application with ts-node (skip build step for now)
+CMD ["npx", "ts-node", "-r", "tsconfig-paths/register", "src/index.ts"]
