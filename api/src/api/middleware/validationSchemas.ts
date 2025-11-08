@@ -6,8 +6,8 @@ export const registerSchema = Joi.object({
     .messages({
       'string.pattern.base': 'Password must contain at least one lowercase letter, one uppercase letter, one number, and one special character'
     }),
-  firstName: Joi.string().min(1).max(100).required(),
-  lastName: Joi.string().min(1).max(100).required(),
+  firstName: Joi.string().min(1).max(100).optional().allow('', null),
+  lastName: Joi.string().min(1).max(100).optional().allow('', null),
   organizationId: Joi.string().uuid().required(),
   roleId: Joi.string().uuid().required(),
 });
@@ -51,6 +51,21 @@ export const updateProfileSchema = Joi.object({
   phone: Joi.string().optional().allow(''),
   profileData: Joi.object().optional(),
   preferences: Joi.object().optional(),
+});
+
+export const createUserSchema = Joi.object({
+  email: Joi.string().email().required(),
+  password: Joi.string().min(8).pattern(new RegExp('^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[@$!%*?&])[A-Za-z\\d@$!%*?&]'))
+    .optional()
+    .allow('', null)
+    .messages({
+      'string.pattern.base': 'Password must contain at least one lowercase letter, one uppercase letter, one number, and one special character'
+    }),
+  firstName: Joi.string().min(1).max(100).required(),
+  lastName: Joi.string().min(1).max(100).required(),
+  roleId: Joi.string().uuid().required(),
+  organizationId: Joi.string().uuid().optional(),
+  phone: Joi.string().optional().allow(''),
 });
 
 export const assignToLocationSchema = Joi.object({
@@ -211,6 +226,9 @@ export const updateSupplierSchema = Joi.object({
   address: Joi.object().optional(),
   isActive: Joi.boolean().optional(),
   notes: Joi.string().max(1000).optional(),
+  description: Joi.string().max(2000).optional().allow(''),
+  logoUri: Joi.string().uri().optional().allow('', null),
+  logo_uri: Joi.string().uri().optional().allow('', null),
   accounts: Joi.array().items(
     Joi.object({
       locationId: Joi.string().uuid().required(),

@@ -5,7 +5,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import apiService from './api';
-import { API_ENDPOINTS } from '../config/api';
+import { API_ENDPOINTS, API_CONFIG, buildUrl } from '../config/api';
 
 export interface Organization {
   id?: number;
@@ -205,6 +205,14 @@ class BackendService {
       console.error('Failed to initialize backend service:', error);
       this.initialized = true; // Continue with empty arrays
     }
+  }
+
+  private unwrapPayload<T>(payload: any): T {
+    if (payload && typeof payload === 'object' && payload !== null && 'data' in payload) {
+      return (payload as { data: T }).data;
+    }
+
+    return payload as T;
   }
 
   /**
@@ -858,9 +866,16 @@ class BackendService {
         to: params.endDate.toISOString().split('T')[0],
         ...(params.siteId && { site_id: params.siteId }),
       });
-      
-      const response = await apiService.request(`/reports/cost-summary?${queryParams}`);
-      return response.data;
+
+      const baseUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/reports/cost-summary');
+      const url = `${baseUrl}?${queryParams.toString()}`;
+
+      const response = await apiService.request(url, {
+        method: 'GET',
+        cache: true,
+      });
+
+      return this.unwrapPayload(response.data);
     } catch (error) {
       console.error('Failed to fetch cost summary:', error);
       return { totalGross: 0, totalNet: 0, totalTax: 0, breakdown: [] };
@@ -880,9 +895,16 @@ class BackendService {
         ...(params.siteId && { site_id: params.siteId }),
         ...(params.supplierId && { supplier_id: params.supplierId }),
       });
-      
-      const response = await apiService.request(`/reports/supplier-performance?${queryParams}`);
-      return response.data;
+
+      const baseUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/reports/supplier-performance');
+      const url = `${baseUrl}?${queryParams.toString()}`;
+
+      const response = await apiService.request(url, {
+        method: 'GET',
+        cache: true,
+      });
+
+      return this.unwrapPayload(response.data);
     } catch (error) {
       console.error('Failed to fetch supplier performance:', error);
       return [];
@@ -944,9 +966,16 @@ class BackendService {
         ...(params.siteId && { site_id: params.siteId }),
         ...(params.supplierId && { supplier_id: params.supplierId }),
       });
-      
-      const response = await apiService.request(`/expense-analytics?${queryParams}`);
-      return response.data;
+
+      const baseUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/reports/expense-analytics');
+      const url = `${baseUrl}?${queryParams.toString()}`;
+
+      const response = await apiService.request(url, {
+        method: 'GET',
+        cache: true,
+      });
+
+      return this.unwrapPayload(response.data);
     } catch (error) {
       console.error('Failed to fetch expense analytics:', error);
       return { grossTotal: 0, netTotal: 0, taxTotal: 0, categories: [] };

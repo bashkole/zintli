@@ -92,7 +92,7 @@ export default function EditSupplierScreen() {
         logo_uri: logoUri,
       };
 
-      await backendService.updateSupplier(Number(supplierId), supplierData);
+      await backendService.updateSupplier(supplierId, supplierData);
       
       Alert.alert('Success', 'Supplier updated successfully', [
         { text: 'OK', onPress: () => router.back() }

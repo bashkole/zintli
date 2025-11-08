@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { locationController } from '@/api/controllers/locationController';
+import { locationController, legacySiteController } from '@/api/controllers/locationController';
 import { validateRequest } from '@/api/middleware/validateRequest';
 import { authenticateToken } from '@/api/middleware/auth';
 import { 
@@ -217,4 +217,14 @@ router.delete('/:id/users/:userId', authenticateToken, locationController.remove
  */
 router.post('/:id/switch', authenticateToken, locationController.switchToLocation);
 
-export { router as locationRoutes };
+const legacySiteRouter = Router();
+
+legacySiteRouter.use(authenticateToken);
+legacySiteRouter.get('/', legacySiteController.listSites);
+legacySiteRouter.post('/', legacySiteController.createSite);
+legacySiteRouter.get('/:id', legacySiteController.getSiteById);
+legacySiteRouter.put('/:id', legacySiteController.updateSite);
+legacySiteRouter.patch('/:id', legacySiteController.partialUpdateSite);
+legacySiteRouter.delete('/:id', legacySiteController.deleteSite);
+
+export { router as locationRoutes, legacySiteRouter as legacySiteRoutes };

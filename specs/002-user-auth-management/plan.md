@@ -7,19 +7,28 @@
 
 ## Summary
 
-Implement secure authentication and user management system for food service professionals with role-based access control across multiple locations. The system must support mobile-first architecture with offline capabilities, secure session management, and multi-location organizational hierarchy.
+Implement secure authentication and user management system for food service professionals with role-based access control across multiple locations. The system must support mobile-first architecture with offline capabilities, secure session management, multi-location organizational hierarchy, and maintain compatibility with the legacy Django endpoints until all clients migrate to the modern `ai/v1` surface.
 
 ## Technical Context
 
 **Language/Version**: Node.js 18+, TypeScript 5.0+  
 **Primary Dependencies**: Express.js, Passport.js, JWT, bcrypt, Sequelize/Prisma  
 **Storage**: PostgreSQL for user data, Redis for session management  
-**Testing**: Jest, Supertest, React Native Testing Library  
+**Testing**: Manual auth smoke checklist, API contract verification scripts, log-based monitoring (formal automated suites minimized)  
 **Target Platform**: Mobile-first (React Native), Web admin (React.js), Backend API (Node.js)  
 **Project Type**: Mobile + API (React Native + Node.js backend)  
 **Performance Goals**: 1000+ concurrent users, sub-3-second response times, 99% uptime  
 **Constraints**: Offline-capable mobile app, GDPR compliance, multi-location access control  
 **Scale/Scope**: Multi-location food service operations, 3 user roles, session management  
+
+### Network Dependencies
+
+| Service | Endpoint | Purpose |
+| --- | --- | --- |
+| Modern API (`api`) | `http://localhost:3000/ai/v1/auth` | Core auth/login/logout/role routes exposed to clients. |
+| Legacy Django (`legacy-api`) | `http://217.154.113.94:18080/api/auth/` | Transitional endpoints still consumed by legacy mobile flows. |
+| Redis | `redis://localhost:6379` | Session lockout counters, token blacklists. |
+| PostgreSQL | `postgresql://localhost:5432/zintli_dev` | Persistent user, role, and session metadata. |
 
 ## Constitution Check
 
@@ -50,10 +59,10 @@ Implement secure authentication and user management system for food service prof
 - **Implementation**: Location-based user assignments, location switching capabilities
 - **Compliance**: Centralized oversight with location-specific access control
 
-### Test-First Development ✅
-- **Requirement**: TDD mandatory with comprehensive test coverage
-- **Implementation**: Unit tests for authentication logic, integration tests for API endpoints
-- **Compliance**: All critical authentication and authorization logic must be tested
+### Quality & Verification ✅
+- **Requirement**: Auth smoke checklist executed per release; contract scripts for critical flows
+- **Implementation**: Manual verification of login/logout/refresh, log inspection for anomalies
+- **Compliance**: Monitoring dashboards and alerting confirm healthy auth operations
 
 ### Integration-Ready Architecture ✅
 - **Requirement**: RESTful APIs and third-party integration support

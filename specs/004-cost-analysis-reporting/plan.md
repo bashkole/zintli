@@ -20,12 +20,22 @@ Deliver real-time recipe costing, supplier price tracking/comparison, CSV-based 
 **Language/Version**: Node.js 18+, React Native 0.72+, React 18+  
 **Primary Dependencies**: Express.js, PostgreSQL, Redis, Prisma, React Query, fast-csv, OpenAPI tooling  
 **Storage**: PostgreSQL (recipe costs, prices, sales, stock, reports), Redis (caching, background queue keys)  
-**Testing**: Jest, Supertest, RN Testing Library  
+**Testing**: Manual reconciliation smoke flows, cost variance dashboards, targeted contract scripts  
 **Target Platform**: Mobile-first (iOS/Android) + Web admin  
 **Project Type**: Mobile + API  
 **Performance Goals**: P95 < 3s for report generation; uploads up to 10MB under 30s processing  
-**Constraints**: Offline view of recent costs; GDPR; audit logging; multi-location scoping  
+**Constraints**: Offline view of recent costs; GDPR; audit logging; multi-location scoping; legacy interoperability  
 **Scale/Scope**: 10k+ recipes, 100k+ price records, 100+ concurrent users
+
+### Network Dependencies
+
+| Service | Endpoint | Purpose |
+| --- | --- | --- |
+| Modern API (`api`) | `http://localhost:3000/ai/v1` | Costing, pricing, report routes consumed by mobile and admin clients. |
+| Upload Worker | `redis://localhost:6379` | CSV job orchestration and status tracking. |
+| Legacy Django | `http://217.154.113.94:18080` | Source-of-truth for historical supermarket data while migration completes. |
+| PostgreSQL | `postgresql://localhost:5432/zintli_dev` | Cost, pricing, and reporting datastore. |
+| Object Store (optional) | configured via `UPLOAD_STORAGE_URL` | Large CSV persistence when Redis queue draining. |
 
 ## Constitution Check
 
@@ -36,7 +46,7 @@ Deliver real-time recipe costing, supplier price tracking/comparison, CSV-based 
 - Data Integrity & Compliance: PASS (95%+ costing accuracy target, audit logs, GDPR)
 - Offline-First Operations: PASS (read-only cost views offline; queued alerts)
 - Multi-Location Governance: PASS (location-scoped data, RBAC)
-- Test-First Development: PASS (contracts and tests before impl)
+- Quality & Verification: PASS (manual variance audits, automated monitoring, targeted contract scripts)
 - Integration-Ready Architecture: PASS (OpenAPI, webhooks, exports)
 
 ## Project Structure

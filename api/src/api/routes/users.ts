@@ -12,25 +12,66 @@ const router = Router();
 
 /**
  * @swagger
- * /api/user:
+ * /api/v1/users:
  *   get:
- *     summary: Get users list (legacy endpoint)
+ *     summary: List organization users
+ *     tags: [Users]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: search
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: role
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: includeInactive
+ *         schema:
+ *           type: boolean
+ *       - in: query
+ *         name: organizationId
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *     responses:
+ *       200:
+ *         description: Users retrieved successfully
+ *       401:
+ *         description: Unauthorized
+ */
+router.get('/', authenticateToken, userController.listUsers);
+
+/**
+ * @swagger
+ * /api/v1/users:
+ *   post:
+ *     summary: Create user in organization
  *     tags: [Users]
  *     security:
  *       - bearerAuth: []
  *     responses:
- *       200:
- *         description: Users list retrieved successfully
+ *       201:
+ *         description: User created successfully
+ *       400:
+ *         description: Invalid input data
  *       401:
  *         description: Unauthorized
  */
-router.get('/', authenticateToken, (req, res) => {
-  res.json({
-    success: true,
-    data: [],
-    message: 'User list endpoint - use /api/user/profile for current user profile'
-  });
-});
+router.post('/', authenticateToken, userController.createUser);
+
+// Legacy compatibility endpoint for mobile client expecting /api/user/create_user/
+router.post('/create_user', authenticateToken, userController.createUser);
+router.post('/create_user/', authenticateToken, userController.createUser);
 
 /**
  * @swagger

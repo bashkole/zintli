@@ -171,6 +171,205 @@ export const reportsController = {
   },
 
   /**
+   * Get cost summary analytics
+   */
+  async getCostSummary(req: Request, res: Response) {
+    try {
+      const organizationId = req.user?.organizationId;
+
+      if (!organizationId) {
+        return res.status(401).json({
+          success: false,
+          message: 'Organization ID not found'
+        });
+      }
+
+      const { from, to, site_id } = req.query;
+
+      if (typeof from !== 'string' || typeof to !== 'string') {
+        return res.status(400).json({
+          success: false,
+          message: 'Query parameters "from" and "to" are required ISO date strings'
+        });
+      }
+
+      const startDate = new Date(from);
+      const endDate = new Date(to);
+
+      if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+        return res.status(400).json({
+          success: false,
+          message: 'Query parameters "from" and "to" must be valid ISO date strings'
+        });
+      }
+
+      if (startDate > endDate) {
+        return res.status(400).json({
+          success: false,
+          message: '"from" date must be before or equal to "to" date'
+        });
+      }
+
+      const locationId =
+        typeof site_id === 'string' && site_id.length > 0 ? site_id : undefined;
+
+      const summary = await reportingService.getCostSummary(
+        organizationId,
+        startDate,
+        endDate,
+        locationId
+      );
+
+      res.json({
+        success: true,
+        data: summary
+      });
+    } catch (error) {
+      console.error('Error fetching cost summary:', error);
+      res.status(500).json({
+        success: false,
+        message: error instanceof Error ? error.message : 'Internal server error'
+      });
+    }
+  },
+
+  /**
+   * Get expense analytics
+   */
+  async getExpenseAnalytics(req: Request, res: Response) {
+    try {
+      const organizationId = req.user?.organizationId;
+
+      if (!organizationId) {
+        return res.status(401).json({
+          success: false,
+          message: 'Organization ID not found'
+        });
+      }
+
+      const { period_start, period_end, site_id, supplier_id } = req.query;
+
+      if (typeof period_start !== 'string' || typeof period_end !== 'string') {
+        return res.status(400).json({
+          success: false,
+          message: 'Query parameters "period_start" and "period_end" are required ISO date strings'
+        });
+      }
+
+      const startDate = new Date(period_start);
+      const endDate = new Date(period_end);
+
+      if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+        return res.status(400).json({
+          success: false,
+          message: 'Query parameters "period_start" and "period_end" must be valid ISO date strings'
+        });
+      }
+
+      if (startDate > endDate) {
+        return res.status(400).json({
+          success: false,
+          message: '"period_start" must be before or equal to "period_end"'
+        });
+      }
+
+      const locationId =
+        typeof site_id === 'string' && site_id.length > 0 ? site_id : undefined;
+      const supplierId =
+        typeof supplier_id === 'string' && supplier_id.length > 0 ? supplier_id : undefined;
+
+      const analytics = await reportingService.getExpenseAnalytics(
+        organizationId,
+        startDate,
+        endDate,
+        {
+          locationId,
+          supplierId
+        }
+      );
+
+      res.json({
+        success: true,
+        data: analytics
+      });
+    } catch (error) {
+      console.error('Error fetching expense analytics:', error);
+      res.status(500).json({
+        success: false,
+        message: error instanceof Error ? error.message : 'Internal server error'
+      });
+    }
+  },
+
+  /**
+   * Get supplier performance analytics
+   */
+  async getSupplierPerformance(req: Request, res: Response) {
+    try {
+      const organizationId = req.user?.organizationId;
+
+      if (!organizationId) {
+        return res.status(401).json({
+          success: false,
+          message: 'Organization ID not found'
+        });
+      }
+
+      const { from, to, site_id, supplier_id } = req.query;
+
+      if (typeof from !== 'string' || typeof to !== 'string') {
+        return res.status(400).json({
+          success: false,
+          message: 'Query parameters "from" and "to" are required ISO date strings'
+        });
+      }
+
+      const startDate = new Date(from);
+      const endDate = new Date(to);
+
+      if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+        return res.status(400).json({
+          success: false,
+          message: 'Query parameters "from" and "to" must be valid ISO date strings'
+        });
+      }
+
+      if (startDate > endDate) {
+        return res.status(400).json({
+          success: false,
+          message: '"from" date must be before or equal to "to" date'
+        });
+      }
+
+      const locationId =
+        typeof site_id === 'string' && site_id.length > 0 ? site_id : undefined;
+      const supplierId =
+        typeof supplier_id === 'string' && supplier_id.length > 0 ? supplier_id : undefined;
+
+      const performance = await reportingService.getSupplierPerformance(
+        organizationId,
+        startDate,
+        endDate,
+        {
+          locationId,
+          supplierId
+        }
+      );
+
+      res.json({
+        success: true,
+        data: performance
+      });
+    } catch (error) {
+      console.error('Error fetching supplier performance:', error);
+      res.status(500).json({
+        success: false,
+        message: error instanceof Error ? error.message : 'Internal server error'
+      });
+    }
+  },
+
+  /**
    * Get report details
    */
   async getReport(req: Request, res: Response) {

@@ -13,7 +13,7 @@ import { authRoutes } from '@/api/routes/auth';
 import { userRoutes } from '@/api/routes/users';
 import { roleRoutes } from '@/api/routes/roles';
 import { organizationRoutes } from '@/api/routes/organizations';
-import { locationRoutes } from '@/api/routes/locations';
+import { locationRoutes, legacySiteRoutes } from '@/api/routes/locations';
 import { recipeRoutes } from '@/api/routes/recipes';
 import supplierRoutes from '@/api/routes/suppliers';
 import { costingRoutes } from '@/api/routes/costing';
@@ -101,9 +101,11 @@ app.use('/api/organizations', organizationRoutes);
 app.use('/api/organization', organizationRoutes);
 app.use('/api/v1/locations', locationRoutes);
 app.use('/api/locations', locationRoutes);
+app.use('/api/site', legacySiteRoutes);
 app.use('/api/v1/recipes', recipeRoutes);
 app.use('/api/recipe', recipeRoutes);
 app.use('/api/v1/suppliers', supplierRoutes);
+app.use('/ai/v1/suppliers', supplierRoutes);
 // TEMPORARY: Re-enabled supplier routes until Django backend is running
 // TODO: Once Django backend is running on port 18080, remove these and use /api/supermarket/
 app.use('/api/supplier', supplierRoutes);

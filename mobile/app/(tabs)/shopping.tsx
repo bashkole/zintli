@@ -82,7 +82,14 @@ export default function ShoppingScreen() {
                     <Text style={styles.listSupplier}>{list.supplier}</Text>
                   </View>
                   <View style={styles.listBadge}>
-                    <Text style={styles.listItemCount}>{list.items} items</Text>
+                    <Text style={styles.listItemCount}>
+                      {(typeof list.itemCount === 'number'
+                        ? list.itemCount
+                        : Array.isArray(list.items)
+                          ? list.items.length
+                          : list.items || 0
+                      )} items
+                    </Text>
                   </View>
                 </View>
                 <Pressable 

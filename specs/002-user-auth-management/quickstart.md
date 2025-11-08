@@ -37,25 +37,28 @@ Create `.env` file in the project root:
 
 ```env
 # Database
-DATABASE_URL=postgresql://zintli_user:secure_password@localhost:5432/zintli_auth
+DATABASE_URL=postgresql://zintli:password@localhost:5432/zintli_dev
 REDIS_URL=redis://localhost:6379
+
+# Server
+PORT=3000
+NODE_ENV=development
+LEGACY_API_BASE_URL=http://localhost:18080
 
 # JWT Configuration
 JWT_SECRET=your-super-secret-jwt-key-here
 JWT_REFRESH_SECRET=your-super-secret-refresh-key-here
-JWT_EXPIRES_IN=1h
-JWT_REFRESH_EXPIRES_IN=7d
+JWT_EXPIRES_IN=180d
+JWT_REFRESH_EXPIRES_IN=180d
 
 # Email Configuration
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=your-email@gmail.com
-SMTP_PASS=your-app-password
+EMAIL_HOST=smtp.gmail.com
+EMAIL_PORT=587
+EMAIL_USER=your-email@gmail.com
+EMAIL_PASS=your-app-password
 
-# API Configuration
-API_PORT=3000
-API_HOST=localhost
-CORS_ORIGIN=http://localhost:3000
+# CORS Configuration
+CORS_ORIGINS=http://localhost:3001,http://localhost:19000
 
 # Security
 BCRYPT_ROUNDS=12

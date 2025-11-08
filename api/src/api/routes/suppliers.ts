@@ -2,6 +2,16 @@ import { Router } from 'express';
 import { SupplierController } from '../controllers/supplierController';
 import { authenticateToken } from '../middleware/auth';
 import { validateRequest } from '../middleware/validateRequest';
+import {
+  createSupplierSchema as createSupplierValidationSchema,
+  updateSupplierSchema as updateSupplierValidationSchema,
+  createProductSchema as createProductValidationSchema,
+  updateProductSchema as updateProductValidationSchema,
+  createOrderSchema as createOrderValidationSchema,
+  createDeliverySchema as createDeliveryValidationSchema,
+  createInvoiceSchema as createInvoiceValidationSchema,
+  createPriceChangeSchema as createPriceChangeValidationSchema,
+} from '@/api/middleware/validationSchemas';
 
 const router = Router();
 const supplierController = new SupplierController();
@@ -10,8 +20,8 @@ const supplierController = new SupplierController();
 router.use(authenticateToken);
 
 // Supplier routes
-router.post('/', 
-  // validateRequest('body', 'createSupplier'),
+router.post('/',
+  validateRequest(createSupplierValidationSchema),
   supplierController.createSupplier.bind(supplierController)
 );
 
@@ -23,8 +33,13 @@ router.get('/:id',
   supplierController.getSupplierById.bind(supplierController)
 );
 
-router.put('/:id', 
-  validateRequest('body', 'updateSupplier'),
+router.put('/:id',
+  validateRequest(updateSupplierValidationSchema),
+  supplierController.updateSupplier.bind(supplierController)
+);
+
+router.patch('/:id',
+  validateRequest(updateSupplierValidationSchema),
   supplierController.updateSupplier.bind(supplierController)
 );
 
@@ -33,8 +48,8 @@ router.delete('/:id',
 );
 
 // Product routes
-router.post('/products', 
-  validateRequest('body', 'createProduct'),
+router.post('/products',
+  validateRequest(createProductValidationSchema),
   supplierController.createProduct.bind(supplierController)
 );
 
@@ -46,8 +61,8 @@ router.get('/products/:id',
   supplierController.getProductById.bind(supplierController)
 );
 
-router.put('/products/:id', 
-  validateRequest('body', 'updateProduct'),
+router.put('/products/:id',
+  validateRequest(updateProductValidationSchema),
   supplierController.updateProduct.bind(supplierController)
 );
 
@@ -56,8 +71,8 @@ router.delete('/products/:id',
 );
 
 // Order routes
-router.post('/orders', 
-  validateRequest('body', 'createOrder'),
+router.post('/orders',
+  validateRequest(createOrderValidationSchema),
   supplierController.createOrder.bind(supplierController)
 );
 
@@ -74,8 +89,8 @@ router.patch('/orders/:id/status',
 );
 
 // Delivery routes
-router.post('/deliveries', 
-  validateRequest('body', 'createDelivery'),
+router.post('/deliveries',
+  validateRequest(createDeliveryValidationSchema),
   supplierController.createDelivery.bind(supplierController)
 );
 
@@ -88,8 +103,8 @@ router.patch('/deliveries/:id/status',
 );
 
 // Invoice routes
-router.post('/invoices', 
-  validateRequest('body', 'createInvoice'),
+router.post('/invoices',
+  validateRequest(createInvoiceValidationSchema),
   supplierController.createInvoice.bind(supplierController)
 );
 
@@ -102,8 +117,8 @@ router.patch('/invoices/:id/status',
 );
 
 // Price change routes
-router.post('/price-changes', 
-  validateRequest('body', 'createPriceChange'),
+router.post('/price-changes',
+  validateRequest(createPriceChangeValidationSchema),
   supplierController.createPriceChange.bind(supplierController)
 );
 

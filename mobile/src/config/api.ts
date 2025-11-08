@@ -9,15 +9,20 @@ const getEnvVar = (key: string, defaultValue: string): string => {
   return process.env[key] || defaultValue;
 };
 
-// Hardcoded for now since .env not loading properly in Expo
-// TODO: Fix .env loading or use app.config.js
-const API_BASE_URL = 'http://217.154.113.94:18080';
-const FASTAPI_BASE_URL = 'http://217.154.113.94:8000';
+// Hardcoded defaults until Expo env loading is stabilized
+const LEGACY_API_BASE_URL_DEFAULT = 'http://217.154.113.94:18080';
+const MODERN_API_BASE_URL_DEFAULT = 'http://localhost:3000';
+
+const legacyBaseUrl = getEnvVar('LEGACY_API_BASE_URL', LEGACY_API_BASE_URL_DEFAULT);
+const modernBaseUrl = getEnvVar('MODERN_API_BASE_URL', MODERN_API_BASE_URL_DEFAULT);
 
 export const API_CONFIG = {
   // Base URLs
-  DJANGO_BASE_URL: getEnvVar('API_BASE_URL', API_BASE_URL),
-  FASTAPI_BASE_URL: getEnvVar('FASTAPI_BASE_URL', FASTAPI_BASE_URL),
+  LEGACY_BASE_URL: legacyBaseUrl,
+  MODERN_BASE_URL: modernBaseUrl,
+  // Backwards compatibility
+  DJANGO_BASE_URL: getEnvVar('API_BASE_URL', legacyBaseUrl),
+  FASTAPI_BASE_URL: getEnvVar('FASTAPI_BASE_URL', modernBaseUrl),
   
   // Timeouts
   REQUEST_TIMEOUT: 30000, // 30 seconds
@@ -94,8 +99,8 @@ export const API_ENDPOINTS = {
     },
   },
   
-  // FastAPI Backend (new - AI features)
-  FASTAPI: {
+  // Modern API (Node/Express `ai/v1` surface)
+  MODERN: {
     BASE: API_CONFIG.FASTAPI_BASE_URL,
     HEALTH: '/health',
     PRODUCTS: {

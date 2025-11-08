@@ -83,6 +83,63 @@ class BackendAPIService {
     }
   }
 
+  private unwrapPayload<T>(payload: any): T {
+    if (payload && typeof payload === 'object' && payload !== null && 'data' in payload) {
+      return (payload as { data: T }).data;
+    }
+
+    return payload as T;
+  }
+
+  private extractListResponse(payload: any): { items: any[]; total: number; next?: string } {
+    if (!payload) {
+      return { items: [], total: 0 };
+    }
+
+    if (Array.isArray(payload)) {
+      return { items: payload, total: payload.length };
+    }
+
+    if (payload.results && Array.isArray(payload.results)) {
+      return {
+        items: payload.results,
+        total: typeof payload.count === 'number' ? payload.count : payload.results.length,
+        next: typeof payload.next === 'string' && payload.next.length > 0 ? payload.next : undefined,
+      };
+    }
+
+    if (payload.data && Array.isArray(payload.data)) {
+      const paginationNext =
+        typeof payload.pagination?.next === 'string' && payload.pagination.next.length > 0
+          ? payload.pagination.next
+          : undefined;
+
+      return {
+        items: payload.data,
+        total: typeof payload.total === 'number'
+          ? payload.total
+          : Array.isArray(payload.data)
+            ? payload.data.length
+            : 0,
+        next: paginationNext,
+      };
+    }
+
+    if (payload.items && Array.isArray(payload.items)) {
+      return {
+        items: payload.items,
+        total: typeof payload.total === 'number' ? payload.total : payload.items.length,
+        next: typeof payload.next === 'string' && payload.next.length > 0 ? payload.next : undefined,
+      };
+    }
+
+    return {
+      items: [],
+      total: typeof payload.total === 'number' ? payload.total : 0,
+      next: typeof payload.next === 'string' && payload.next.length > 0 ? payload.next : undefined,
+    };
+  }
+
   /**
    * Clear all caches for immediate refresh
    */
@@ -513,16 +570,15 @@ class BackendAPIService {
   /**
    * Get all supplier accounts for current user
    */
-  async getSupplierAccounts(supplierId?: number): Promise<any[]> {
+  async getSupplierAccounts(supplierId?: string | number): Promise<any[]> {
     try {
       await this.ensureToken();
-      const url = supplierId 
-        ? `/api/supplier-account/?supermarket=${supplierId}`
-        : API_ENDPOINTS.DJANGO.SUPPLIER_ACCOUNTS.LIST;
-      
-      console.log(`📖 Fetching supplier accounts from database${supplierId ? ` for supplier ${supplierId}` : ''}...`);
-      
-      const response = await apiService.djangoRequest(url, {
+      const supplierFilter = supplierId !== undefined ? String(supplierId) : undefined;
+
+      const apiUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/suppliers/account');
+      console.log(`📖 Fetching supplier accounts from unified API${supplierFilter ? ` for supplier ${supplierFilter}` : ''}...`);
+
+      const response = await apiService.request(apiUrl, {
         method: 'GET',
         cache: true,
       });
@@ -532,9 +588,25 @@ class BackendAPIService {
         return [];
       }
 
-      const accounts = response.data?.results || response.data || [];
-      console.log(`✅ Loaded ${accounts.length} supplier accounts`);
-      return Array.isArray(accounts) ? accounts : [];
+      const rawAccounts = response.data?.data ?? response.data ?? [];
+      const accounts = Array.isArray(rawAccounts) ? rawAccounts : [];
+
+      const filteredAccounts = supplierFilter
+        ? accounts.filter((account) => {
+            const normalizedFilter = supplierFilter.toLowerCase();
+            const supplierIdMatch =
+              (typeof account.supplierId === 'string' && account.supplierId.toLowerCase() === normalizedFilter) ||
+              (typeof account.supplier_id === 'string' && account.supplier_id.toLowerCase() === normalizedFilter);
+            const nestedSupplierMatch =
+              account.supplier &&
+              ((typeof account.supplier.id === 'string' && account.supplier.id.toLowerCase() === normalizedFilter) ||
+               (typeof account.supplier.supermarket_id === 'string' && account.supplier.supermarket_id.toLowerCase() === normalizedFilter));
+            return supplierIdMatch || nestedSupplierMatch;
+          })
+        : accounts;
+
+      console.log(`✅ Loaded ${filteredAccounts.length} supplier accounts${supplierFilter ? ` after filtering` : ''}`);
+      return filteredAccounts;
     } catch (error) {
       console.error('❌ Failed to fetch supplier accounts:', error);
       return [];
@@ -719,29 +791,94 @@ class BackendAPIService {
       return [];
     }
 
-    // Handle different response formats (Django paginated or Express API)
-    const rawDataStr = response.data ? JSON.stringify(response.data, null, 2) : 'null';
+    const payload = response.data;
+    const rawDataStr = payload ? JSON.stringify(payload, null, 2) : 'null';
     console.log('📡 Shopping lists API Response:', {
-      hasData: !!response.data,
-      dataKeys: response.data ? Object.keys(response.data) : [],
-      rawData: rawDataStr.substring(0, 300)
+      hasData: !!payload,
+      dataKeys: payload ? Object.keys(payload) : [],
+      rawData: rawDataStr.substring(0, 300),
     });
 
-    let lists: any[] = [];
-    
-    if (response.data?.results && Array.isArray(response.data.results)) {
-      // Django paginated format: {count, results: [...]}
-      lists = response.data.results;
-    } else if (response.data?.data && Array.isArray(response.data.data)) {
-      // Express API format: {success: true, data: [...]}
-      lists = response.data.data;
-    } else if (Array.isArray(response.data)) {
-      // Direct array response
-      lists = response.data;
+    const candidateArrays = [
+      payload?.results,
+      payload?.data?.results,
+      payload?.data?.shopping_lists,
+      payload?.data?.shoppingLists,
+      payload?.shopping_lists,
+      payload?.shoppingLists,
+      payload?.lists,
+      payload?.data,
+      payload,
+    ];
+
+    let lists: any[] | undefined;
+    for (const candidate of candidateArrays) {
+      if (Array.isArray(candidate)) {
+        lists = candidate;
+        break;
+      }
     }
-    
-    console.log(`✅ Loaded ${lists.length} shopping lists from database`);
-    return lists;
+
+    if (!Array.isArray(lists)) {
+      console.warn('⚠️ Unable to parse shopping lists from response payload');
+      return [];
+    }
+
+    const normalizeSupplierName = (list: any): string => {
+      if (typeof list?.supplier === 'string') {
+        return list.supplier;
+      }
+      return (
+        list?.supplier?.name ??
+        list?.preferred_supplier?.name ??
+        list?.supplier_name ??
+        list?.vendor?.name ??
+        ''
+      );
+    };
+
+    const normalizeId = (list: any): string => {
+      const candidate =
+        list?.id ??
+        list?.uuid ??
+        list?.pk ??
+        list?.list_id ??
+        list?.shopping_list_id ??
+        list?.slug ??
+        list?.code;
+
+      if (candidate === undefined || candidate === null) {
+        return '';
+      }
+
+      return String(candidate);
+    };
+
+    const normalizedLists = lists.map((list: any) => {
+      const itemsArray = Array.isArray(list?.items) ? list.items : undefined;
+      const rawItemCount =
+        list?.item_count ??
+        list?.items_count ??
+        list?.items ??
+        list?.total_items ??
+        0;
+      const numericItemCount =
+        typeof rawItemCount === 'number'
+          ? rawItemCount
+          : parseInt(String(rawItemCount), 10);
+      const itemCount = itemsArray?.length ?? (Number.isFinite(numericItemCount) ? numericItemCount : 0);
+
+      return {
+        ...list,
+        id: normalizeId(list),
+        name: list?.name ?? list?.title ?? `Shopping List ${normalizeId(list) || ''}`.trim(),
+        supplier: normalizeSupplierName(list),
+        itemCount,
+      };
+    });
+
+    console.log(`✅ Loaded ${normalizedLists.length} shopping lists from database`);
+    return normalizedLists;
   }
 
   async getShoppingList(id: number): Promise<ShoppingList | null> {
@@ -979,7 +1116,7 @@ class BackendAPIService {
       
       const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/user/'), {
         method: 'GET',
-        cache: true,
+        cache: false,
       });
 
       if (!response.success) {
@@ -987,20 +1124,84 @@ class BackendAPIService {
         return [];
       }
 
-      // Users API doesn't use pagination
-      const users = response.data || [];
+      const payload = response.data;
+
+      const findUsersArray = (value: unknown, depth = 0): any[] | null => {
+        if (!value || depth > 4) {
+          return null;
+        }
+
+        if (Array.isArray(value)) {
+          return value;
+        }
+
+        if (typeof value === 'object') {
+          const typed = value as Record<string, unknown>;
+
+          const preferredKeys = ['users', 'results', 'data', 'items'];
+          for (const key of preferredKeys) {
+            if (Array.isArray(typed[key])) {
+              return typed[key] as any[];
+            }
+          }
+
+          for (const key of Object.keys(typed)) {
+            const nested = findUsersArray(typed[key], depth + 1);
+            if (Array.isArray(nested)) {
+              return nested;
+            }
+          }
+        }
+
+        return null;
+      };
+
+      const usersArray = findUsersArray(payload);
+
+      if (!Array.isArray(usersArray)) {
+        console.warn('⚠️ Users payload is not an array. Response shape:', {
+          hasResults: Array.isArray(payload?.results),
+          hasUsersKey: Array.isArray(payload?.users),
+          hasDataUsers: Array.isArray(payload?.data?.users),
+          hasDataArray: Array.isArray(payload?.data),
+          payloadType: typeof payload,
+        });
+        return [];
+      }
+
+      const users = usersArray;
+
       console.log(`✅ Loaded ${users.length} users from database`);
       
-      // Transform to expected format
-      return users.map((u: any) => ({
-        id: u.id,
-        name: u.display_name || u.username,
-        email: u.email,
-        role: 'user', // Default, can be enhanced
-        organization_id: 1, // Will be from UserSpace
-        created_at: u.date_joined || new Date().toISOString(),
-        password_changed: false,
-      }));
+      return users.map((u: any) => {
+        const firstName = u.firstName || u.first_name || '';
+        const lastName = u.lastName || u.last_name || '';
+        const fullName = [firstName, lastName].filter(Boolean).join(' ').trim();
+        const fallbackName = u.name || u.display_name || u.username || u.email || 'User';
+        const roleObject = u.role && typeof u.role === 'object'
+          ? u.role
+          : {
+              id: u.roleId || u.role_id || undefined,
+              name: (typeof u.role === 'string' && u.role.trim()) ? u.role : undefined,
+            };
+        const legacyOrgId = u.organization_id || u.organizationId || u.organization?.id;
+        const normalizedOrgId =
+          legacyOrgId !== undefined && legacyOrgId !== null
+            ? String(legacyOrgId)
+            : null;
+
+        return {
+          id: u.id || u.user_id || u.uuid || u.pk,
+          name: fullName.length > 0 ? fullName : fallbackName,
+          email: u.email || u.username || '',
+          role: roleObject,
+          organization_id: normalizedOrgId || null,
+          created_at: u.createdAt || u.created_at || u.date_joined || new Date().toISOString(),
+          password_changed: Boolean(u.passwordChangedAt || u.password_changed_at || u.password_changed),
+          temp_password: u.temp_password,
+          raw: u,
+        };
+      });
     } catch (error) {
       console.error('❌ Failed to fetch users:', error);
       return [];
@@ -1029,17 +1230,28 @@ class BackendAPIService {
       // CRITICAL: Clear cache so next GET returns fresh data
       apiService.clearCache();
       console.log('✅ User created in database, cache cleared');
-      console.log('🔑 Temporary password:', response.data.temp_password);
+      const createdUserPayload = response.data?.user ?? response.data;
+      const tempPassword =
+        response.data?.temporaryPassword ??
+        response.data?.temp_password ??
+        createdUserPayload?.temporaryPassword ??
+        createdUserPayload?.temp_password;
+
+      const firstName = createdUserPayload?.firstName || createdUserPayload?.first_name || '';
+      const lastName = createdUserPayload?.lastName || createdUserPayload?.last_name || '';
+      const fullName = [firstName, lastName].filter(Boolean).join(' ').trim() || createdUserPayload?.name || name;
+
+      console.log('🔑 Temporary password:', tempPassword);
       
       return {
-        id: response.data.id,
-        name: response.data.name,
-        email: response.data.email,
-        role: response.data.role,
-        organization_id: organizationId,
-        created_at: new Date().toISOString(),
-        password_changed: false,
-        temp_password: response.data.temp_password,
+        id: createdUserPayload?.id,
+        name: fullName,
+        email: createdUserPayload?.email || email,
+        role: createdUserPayload?.role || role,
+        organization_id: createdUserPayload?.organizationId || createdUserPayload?.organization_id || organizationId,
+        created_at: createdUserPayload?.createdAt || createdUserPayload?.created_at || new Date().toISOString(),
+        password_changed: Boolean(createdUserPayload?.passwordChangedAt || createdUserPayload?.password_changed_at),
+        temp_password: tempPassword,
       };
     } catch (error: any) {
       console.error('❌ Failed to create user:', error);
@@ -1114,28 +1326,12 @@ class BackendAPIService {
   async getSuppliers(): Promise<any[]> {
     try {
       await this.ensureToken();
-      console.log('📖 Fetching suppliers (Supermarkets) from database...');
-      
-      // Request max page size to get all suppliers in one request
-      // Django DefaultPagination supports page_size up to 200 (max_page_size)
-      // NOTE: Django router registers as 'supermarket' not 'supplier'
-      const url = buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/supermarket/?page_size=200');
-      console.log('🌐 Supplier API URL:', url);
-      
-      const response = await apiService.request(url, {
+      console.log('📖 Fetching suppliers from unified API...');
+
+      const baseUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/suppliers');
+      const response = await apiService.request(baseUrl, {
         method: 'GET',
         cache: true,
-      });
-
-      const rawDataStr = response.data ? JSON.stringify(response.data, null, 2) : 'null';
-      console.log('📡 Supplier API Response:', {
-        success: response.success,
-        status: response.status,
-        hasData: !!response.data,
-        dataKeys: response.data ? Object.keys(response.data) : [],
-        resultsLength: response.data?.results?.length,
-        count: response.data?.count,
-        rawData: rawDataStr.substring(0, 500)
       });
 
       if (!response.success) {
@@ -1143,75 +1339,65 @@ class BackendAPIService {
         return [];
       }
 
-      // Handle both Django format: { count, results: [...] } and Express format: { success: true, data: [...] }
-      let suppliers: any[] = [];
-      let totalCount = 0;
-      
-      if (response.data?.results && Array.isArray(response.data.results)) {
-        // Django paginated format
-        suppliers = response.data.results;
-        totalCount = response.data.count || suppliers.length;
-      } else if (response.data?.data && Array.isArray(response.data.data)) {
-        // Express API format: { success: true, data: [...] }
-        suppliers = response.data.data;
-        totalCount = suppliers.length;
-      } else if (Array.isArray(response.data)) {
-        // Direct array response
-        suppliers = response.data;
-        totalCount = suppliers.length;
-      } else if (response.data && typeof response.data === 'object') {
-        // Try to extract any array from the response
-        suppliers = [];
-        totalCount = 0;
-        console.warn('⚠️ Unexpected supplier response format:', Object.keys(response.data));
-      }
-      
-      console.log(`✅ Loaded ${suppliers.length} of ${totalCount} suppliers from database`);
-      
-      if (suppliers.length > 0) {
-        console.log('📦 First supplier sample:', JSON.stringify(suppliers[0], null, 2));
-      } else {
-        console.warn('⚠️ No suppliers returned from API. Response structure:', {
-          hasResults: !!response.data?.results,
-          hasData: !!response.data,
-          dataType: typeof response.data,
-          dataIsArray: Array.isArray(response.data)
-        });
-      }
-      
-      // If there are more suppliers than the page size, fetch remaining pages
-      if (totalCount > suppliers.length && response.data?.next) {
-        console.log(`📄 Fetching remaining suppliers (${totalCount - suppliers.length} more)...`);
-        const allSuppliers = [...suppliers];
-        let nextUrl = response.data.next;
+      const payload = this.unwrapPayload(response.data);
+      const { items: initialItems, total, next } = this.extractListResponse(payload);
+
+      console.log(`✅ Loaded ${initialItems.length} of ${total} suppliers from unified API`);
+
+      const suppliers: any[] = Array.isArray(initialItems) ? [...initialItems] : [];
+
+      if (typeof next === 'string' && next.length > 0 && suppliers.length < total) {
+        console.log(`📄 Additional supplier pages detected (remaining ${total - suppliers.length}). Fetching...`);
+
+        let nextUrl: string | undefined = next;
         let page = 2;
-        
-        while (nextUrl && allSuppliers.length < totalCount) {
+
+        while (nextUrl && suppliers.length < total) {
+          const absoluteUrl = nextUrl.startsWith('http')
+            ? nextUrl
+            : buildUrl(API_CONFIG.FASTAPI_BASE_URL, nextUrl);
+
           try {
-            const nextResponse = await apiService.request(nextUrl, {
+            const nextResponse = await apiService.request(absoluteUrl, {
               method: 'GET',
               cache: true,
             });
-            
-            if (nextResponse.success && nextResponse.data?.results) {
-              allSuppliers.push(...nextResponse.data.results);
-              nextUrl = nextResponse.data.next;
-              page++;
-              console.log(`📄 Page ${page}: Loaded ${nextResponse.data.results.length} more suppliers (${allSuppliers.length}/${totalCount})`);
-            } else {
+
+            if (!nextResponse.success) {
+              console.warn(`⚠️ Failed to fetch supplier page ${page}:`, nextResponse.error);
               break;
             }
+
+            const nextPayload = this.unwrapPayload(nextResponse.data);
+            const { items, next: newNext } = this.extractListResponse(nextPayload);
+
+            if (Array.isArray(items) && items.length > 0) {
+              suppliers.push(...items);
+              console.log(`📄 Page ${page}: Loaded ${items.length} suppliers (${suppliers.length}/${total})`);
+            } else {
+              console.warn(`⚠️ Page ${page} returned no supplier items`);
+              break;
+            }
+
+            nextUrl = newNext;
+            page++;
           } catch (error) {
-            console.error(`❌ Failed to fetch page ${page}:`, error);
+            console.error(`❌ Failed to fetch supplier page ${page}:`, error);
             break;
           }
         }
-        
-        console.log(`✅ Loaded all ${allSuppliers.length} suppliers from database`);
-        return Array.isArray(allSuppliers) ? allSuppliers : [];
       }
-      
-      return Array.isArray(suppliers) ? suppliers : [];
+
+      if (suppliers.length === 0) {
+        console.warn('⚠️ No suppliers returned from unified API. Payload diagnostics:', {
+          hasData: !!payload,
+          payloadKeys: payload ? Object.keys(payload) : [],
+        });
+      } else {
+        console.log('📦 First supplier sample:', JSON.stringify(suppliers[0], null, 2));
+      }
+
+      return suppliers;
     } catch (error) {
       console.error('❌ Failed to fetch suppliers:', error);
       return [];
@@ -1222,8 +1408,8 @@ class BackendAPIService {
     try {
       await this.ensureToken();
       console.log('🔨 Creating supplier (Supermarket) in database:', data.name);
-      
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/supermarket/'), {
+
+      const response = await apiService.request(buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/suppliers'), {
         method: 'POST',
         body: {
           name: data.name,
@@ -1246,10 +1432,16 @@ class BackendAPIService {
     }
   }
 
-  async updateSupplier(id: number, data: any): Promise<any> {
+  async updateSupplier(id: string | number, data: any): Promise<any> {
     try {
       await this.ensureToken();
-      console.log(`🔧 Updating supplier ${id} in database:`, data.name);
+      const supplierId = String(id);
+
+      if (!supplierId || supplierId.trim() === '') {
+        throw new Error('Invalid supplier ID');
+      }
+
+      console.log(`🔧 Updating supplier ${supplierId} in database:`, data.name);
       
       const body: any = {};
       if (data.name) body.name = data.name;
@@ -1258,7 +1450,7 @@ class BackendAPIService {
       if (data.opening_hours !== undefined) body.opening_hours = data.opening_hours;
       if (data.logo_uri !== undefined) body.logo_uri = data.logo_uri;
       
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, `/api/supermarket/${id}/`), {
+      const response = await apiService.request(buildUrl(API_CONFIG.FASTAPI_BASE_URL, `/ai/v1/suppliers/${supplierId}`), {
         method: 'PATCH',
         body,
       });
@@ -1283,8 +1475,8 @@ class BackendAPIService {
       // Convert to string if number (for UUID support)
       const supplierId = String(id);
       console.log(`🗑️ Deleting supplier ${supplierId} from database`);
-      
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, `/api/supermarket/${supplierId}/`), {
+
+      const response = await apiService.request(buildUrl(API_CONFIG.FASTAPI_BASE_URL, `/ai/v1/suppliers/${supplierId}`), {
         method: 'DELETE',
       });
 
@@ -1442,9 +1634,16 @@ class BackendAPIService {
         to: params.endDate.toISOString().split('T')[0],
         ...(params.siteId && { site_id: params.siteId }),
       });
-      
-      const response = await apiService.request(`/reports/cost-summary?${queryParams}`);
-      return response.data;
+
+      const baseUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/reports/cost-summary');
+      const url = `${baseUrl}?${queryParams.toString()}`;
+
+      const response = await apiService.request(url, {
+        method: 'GET',
+        cache: true,
+      });
+
+      return this.unwrapPayload(response.data);
     } catch (error) {
       console.error('Failed to fetch cost summary:', error);
       return { totalGross: 0, totalNet: 0, totalTax: 0, breakdown: [] };
@@ -1465,9 +1664,16 @@ class BackendAPIService {
         ...(params.siteId && { site_id: params.siteId }),
         ...(params.supplierId && { supplier_id: params.supplierId }),
       });
-      
-      const response = await apiService.request(`/expense-analytics?${queryParams}`);
-      return response.data;
+
+      const baseUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/reports/expense-analytics');
+      const url = `${baseUrl}?${queryParams.toString()}`;
+
+      const response = await apiService.request(url, {
+        method: 'GET',
+        cache: true,
+      });
+
+      return this.unwrapPayload(response.data);
     } catch (error) {
       console.error('Failed to fetch expense analytics:', error);
       return { grossTotal: 0, netTotal: 0, taxTotal: 0, categories: [] };
@@ -1488,9 +1694,16 @@ class BackendAPIService {
         ...(params.siteId && { site_id: params.siteId }),
         ...(params.supplierId && { supplier_id: params.supplierId }),
       });
-      
-      const response = await apiService.request(`/reports/supplier-performance?${queryParams}`);
-      return response.data;
+
+      const baseUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/reports/supplier-performance');
+      const url = `${baseUrl}?${queryParams.toString()}`;
+
+      const response = await apiService.request(url, {
+        method: 'GET',
+        cache: true,
+      });
+
+      return this.unwrapPayload(response.data);
     } catch (error) {
       console.error('Failed to fetch supplier performance:', error);
       return [];

@@ -21,6 +21,23 @@ Based on the specification, this is a greenfield project with no existing starte
 |------|---------|-------------|---------|
 | 2025-01-27 | 1.0 | Initial architecture creation | Winston (Architect) |
 
+## Network & Port Matrix
+
+| Component | Description | Default Port(s) | Communication Notes |
+| --- | --- | --- | --- |
+| API Server (`api`) | Node/Express application handling `ai/v1` routes | `3000` (HTTP) | Bound locally; reverse proxy terminates TLS. Swagger available at `/api-docs`. |
+| Admin Web (`web`) | React/Next admin shell | `3001` (HTTP) | Consumes API via `API_URL` env (defaults to `http://localhost:3000/ai/v1`). |
+| React Native Metro | Development bundler for mobile | `19000` (HTTP), `19001` (WS) | Proxies API traffic to port `3000`; ensure Metro `.env` mirrors API base URL. |
+| Legacy Django (`legacy-django`) | Historic supermarket/auth service | `8000` (internal) | Runs inside Docker; exposed externally only through legacy proxy. |
+| Legacy Proxy (`legacy-api`) | Public bridge to Django service | `18080` (HTTP) | `LEGACY_API_BASE_URL` defaults to `http://217.154.113.94:18080`. Only background syncs should touch it. |
+| PostgreSQL | Primary relational datastore | `5432` (TCP) | Connections managed via `DATABASE_URL`. No direct public exposure. |
+| Redis | Cache + job coordination | `6379` (TCP) | Access controlled via `REDIS_URL`/`REDIS_PASSWORD`. |
+
+**Port Governance Rules**
+- `.env.example`, mobile config (`mobile/src/config/api.ts`), and server config (`api/src/config/config.ts`) must reference the same port assignments.
+- Introducing a new port requires updating this table, the constitution, and notifying platform operators.
+- Deploy pipelines run a “port drift” check comparing infrastructure manifests, client configs, and environment files.
+
 ## High Level Architecture
 
 ### Technical Summary

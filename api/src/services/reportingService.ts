@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, OrderStatus, DeliveryStatus } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import * as ExcelJS from 'exceljs';
 import * as PDFDocument from 'pdfkit';
@@ -32,6 +32,363 @@ export interface CostReportData {
 
 export class ReportingService {
   constructor(private prisma: PrismaClient) {}
+
+  private decimalToNumber(value: Decimal | number | null | undefined): number {
+    if (value === null || value === undefined) {
+      return 0;
+    }
+
+    if (value instanceof Decimal) {
+      return Number(value.toFixed(2));
+    }
+
+    if (typeof value === 'number') {
+      return Number(value.toFixed(2));
+    }
+
+    return Number(value);
+  }
+
+  private createCostBreakdown(amount: Decimal | number) {
+    const numericAmount = this.decimalToNumber(amount);
+
+    return {
+      grossCost: numericAmount,
+      netCost: numericAmount,
+      taxAmount: 0,
+      taxRate: 0,
+    };
+  }
+
+  private createCostBreakdownWithValue(amount: Decimal | number) {
+    const breakdown = this.createCostBreakdown(amount);
+
+    return {
+      value: breakdown.netCost,
+      ...breakdown,
+    };
+  }
+
+  async getCostSummary(
+    organizationId: string,
+    startDate: Date,
+    endDate: Date,
+    locationId?: string
+  ): Promise<any> {
+    const [costData, ordersCount, location] = await Promise.all([
+      this.getCostDataForPeriod(organizationId, startDate, endDate, locationId),
+      this.prisma.order.count({
+        where: {
+          organizationId,
+          status: OrderStatus.DELIVERED,
+          ...(locationId && { locationId }),
+          createdAt: {
+            gte: startDate,
+            lte: endDate,
+          },
+        },
+      }),
+      locationId
+        ? this.prisma.location.findFirst({
+            where: {
+              id: locationId,
+              organizationId,
+            },
+            select: {
+              name: true,
+            },
+          })
+        : null,
+    ]);
+
+    const averageOrderValue = ordersCount > 0
+      ? costData.totalSales.div(ordersCount)
+      : new Decimal(0);
+
+    return {
+      periodStart: startDate.toISOString(),
+      periodEnd: endDate.toISOString(),
+      siteId: locationId,
+      siteName: location?.name,
+      totalRevenue: this.createCostBreakdownWithValue(costData.totalSales),
+      totalCosts: this.createCostBreakdown(costData.totalCost),
+      profitMargin: {
+        gross: this.decimalToNumber(costData.grossMargin),
+        net: this.decimalToNumber(costData.grossMargin),
+      },
+      orders: ordersCount,
+      averageOrderValue: this.createCostBreakdownWithValue(averageOrderValue),
+    };
+  }
+
+  async getExpenseAnalytics(
+    organizationId: string,
+    startDate: Date,
+    endDate: Date,
+    filters: { locationId?: string; supplierId?: string } = {}
+  ): Promise<any> {
+    const { locationId, supplierId } = filters;
+
+    const invoices = await this.prisma.invoice.findMany({
+      where: {
+        organizationId,
+        ...(locationId && { locationId }),
+        ...(supplierId && { supplierId }),
+        createdAt: {
+          gte: startDate,
+          lte: endDate,
+        },
+      },
+      include: {
+        supplier: true,
+        creditNotes: true,
+      },
+    });
+
+    const totalSpend = invoices.reduce(
+      (sum, invoice) => sum.add(invoice.totalAmount),
+      new Decimal(0)
+    );
+
+    const totalCredits = invoices.reduce((sum, invoice) => {
+      const invoiceCredits = invoice.creditNotes.reduce(
+        (creditSum, credit) => creditSum.add(credit.amount),
+        new Decimal(0)
+      );
+      return sum.add(invoiceCredits);
+    }, new Decimal(0));
+
+    const netSpend = totalSpend.sub(totalCredits);
+
+    const categories = new Map<string, Decimal>();
+
+    invoices.forEach((invoice) => {
+      const key = invoice.supplier?.name ?? 'Unattributed';
+      const current = categories.get(key) ?? new Decimal(0);
+
+      const invoiceCredits = invoice.creditNotes.reduce(
+        (creditSum, credit) => creditSum.add(credit.amount),
+        new Decimal(0)
+      );
+
+      categories.set(key, current.add(invoice.totalAmount.sub(invoiceCredits)));
+    });
+
+    const netSpendNumber = this.decimalToNumber(netSpend);
+
+    const categoryBreakdowns = Array.from(categories.entries())
+      .map(([category, amount]) => {
+        const spendNumber = this.decimalToNumber(amount);
+        const percentage =
+          netSpendNumber > 0 ? (spendNumber / netSpendNumber) * 100 : 0;
+
+        return {
+          category,
+          spend: this.createCostBreakdown(amount),
+          percentage: Number(percentage.toFixed(2)),
+        };
+      })
+      .sort((a, b) => b.spend.grossCost - a.spend.grossCost);
+
+    return {
+      periodStart: startDate.toISOString(),
+      periodEnd: endDate.toISOString(),
+      siteId: locationId,
+      supplierId,
+      totalSpend: this.createCostBreakdown(netSpend),
+      budgetAmount: null,
+      varianceAmount: this.createCostBreakdownWithValue(new Decimal(0)),
+      invoiceCount: invoices.length,
+      categories: categoryBreakdowns,
+    };
+  }
+
+  async getSupplierPerformance(
+    organizationId: string,
+    startDate: Date,
+    endDate: Date,
+    filters: { locationId?: string; supplierId?: string } = {}
+  ): Promise<any[]> {
+    const { locationId, supplierId } = filters;
+
+    const [suppliers, orders, invoices, priceChanges] = await Promise.all([
+      this.prisma.supplier.findMany({
+        where: {
+          organizationId,
+          ...(supplierId && { id: supplierId }),
+        },
+        select: {
+          id: true,
+          name: true,
+        },
+      }),
+      this.prisma.order.findMany({
+        where: {
+          organizationId,
+          status: OrderStatus.DELIVERED,
+          ...(supplierId && { supplierId }),
+          ...(locationId && { locationId }),
+          createdAt: {
+            gte: startDate,
+            lte: endDate,
+          },
+        },
+        select: {
+          id: true,
+          supplierId: true,
+          expectedDate: true,
+          createdAt: true,
+          deliveries: {
+            where: {
+              status: DeliveryStatus.DELIVERED,
+            },
+            select: {
+              deliveredAt: true,
+            },
+          },
+        },
+      }),
+      this.prisma.invoice.findMany({
+        where: {
+          organizationId,
+          ...(supplierId && { supplierId }),
+          ...(locationId && { locationId }),
+          createdAt: {
+            gte: startDate,
+            lte: endDate,
+          },
+        },
+        include: {
+          creditNotes: true,
+        },
+      }),
+      this.prisma.priceChange.findMany({
+        where: {
+          organizationId,
+          ...(supplierId && { supplierId }),
+          effectiveDate: {
+            gte: startDate,
+            lte: endDate,
+          },
+        },
+      }),
+    ]);
+
+    const supplierLookup = new Map<string, { id: string; name: string }>();
+    suppliers.forEach((supplier) => supplierLookup.set(supplier.id, supplier));
+
+    type SupplierAggregate = {
+      supplierId: string;
+      supplierName: string;
+      orders: typeof orders;
+      invoices: typeof invoices;
+      priceChanges: typeof priceChanges;
+    };
+
+    const aggregates = new Map<string, SupplierAggregate>();
+
+    const ensureSupplier = (id: string): SupplierAggregate => {
+      if (!aggregates.has(id)) {
+        const supplier = supplierLookup.get(id);
+        aggregates.set(id, {
+          supplierId: id,
+          supplierName: supplier?.name ?? 'Unknown Supplier',
+          orders: [],
+          invoices: [],
+          priceChanges: [],
+        });
+      }
+      return aggregates.get(id)!;
+    };
+
+    orders.forEach((order) => {
+      const aggregate = ensureSupplier(order.supplierId);
+      aggregate.orders.push(order);
+    });
+
+    invoices.forEach((invoice) => {
+      const aggregate = ensureSupplier(invoice.supplierId);
+      aggregate.invoices.push(invoice);
+    });
+
+    priceChanges.forEach((change) => {
+      const aggregate = ensureSupplier(change.supplierId);
+      aggregate.priceChanges.push(change);
+    });
+
+    return Array.from(aggregates.values())
+      .map((aggregate) => {
+        const totalInvoiceAmount = aggregate.invoices.reduce(
+          (sum, invoice) => sum.add(invoice.totalAmount),
+          new Decimal(0)
+        );
+
+        const totalCredits = aggregate.invoices.reduce((sum, invoice) => {
+          const invoiceCredits = invoice.creditNotes.reduce(
+            (creditSum, credit) => creditSum.add(credit.amount),
+            new Decimal(0)
+          );
+          return sum.add(invoiceCredits);
+        }, new Decimal(0));
+
+        const netSpend = totalInvoiceAmount.sub(totalCredits);
+
+        const totalOrders = aggregate.orders.length;
+        const onTimeOrders = aggregate.orders.filter((order) => {
+          if (!order.expectedDate) {
+            return false;
+          }
+
+          const delivered = order.deliveries.find(
+            (delivery) => delivery.deliveredAt
+          );
+
+          if (!delivered?.deliveredAt) {
+            return false;
+          }
+
+          return delivered.deliveredAt <= order.expectedDate;
+        }).length;
+
+        const onTimeRate =
+          totalOrders > 0 ? (onTimeOrders / totalOrders) * 100 : 0;
+
+        const priceChangeCount = aggregate.priceChanges.length;
+        const priceStabilityScore = Math.max(
+          0,
+          Number((10 - Math.min(priceChangeCount, 10)).toFixed(2))
+        );
+
+        const creditNoteCount = aggregate.invoices.reduce(
+          (count, invoice) => count + invoice.creditNotes.length,
+          0
+        );
+
+        const qualityRating = Math.max(
+          0,
+          Number((5 - Math.min(creditNoteCount, 5)).toFixed(2))
+        );
+
+        const averageOrderValue = totalOrders > 0
+          ? netSpend.div(totalOrders)
+          : new Decimal(0);
+
+        return {
+          supplierId: aggregate.supplierId,
+          supplierName: aggregate.supplierName,
+          periodStart: startDate.toISOString(),
+          periodEnd: endDate.toISOString(),
+          siteId: locationId,
+          totalSpend: this.createCostBreakdown(netSpend),
+          onTimeDeliveryRate: Number(onTimeRate.toFixed(2)),
+          priceStabilityScore,
+          qualityRating,
+          totalOrders,
+          averageOrderValue: this.createCostBreakdownWithValue(averageOrderValue),
+        };
+      })
+      .sort((a, b) => b.totalSpend.grossCost - a.totalSpend.grossCost);
+  }
 
   /**
    * Generate daily cost report

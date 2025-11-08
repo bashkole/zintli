@@ -68,7 +68,8 @@ class ApiService {
     this.isRefreshing = true;
 
     try {
-      const response = await fetch(buildUrl(API_CONFIG.API_BASE_URL, API_ENDPOINTS.AUTH.REFRESH), {
+      const refreshUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/auth/refresh');
+      const response = await fetch(refreshUrl, {
         method: 'POST',
         headers: getDefaultHeaders(),
         body: JSON.stringify({ refreshToken: this.refreshToken }),
@@ -285,7 +286,7 @@ class ApiService {
     endpoint: string,
     options: ApiRequestOptions = {}
   ): Promise<ApiResponse<T>> {
-    const url = buildUrl(API_ENDPOINTS.FASTAPI.BASE, endpoint);
+    const url = buildUrl(API_ENDPOINTS.MODERN.BASE, endpoint);
     return this.request<T>(url, options);
   }
 
@@ -314,7 +315,7 @@ class ApiService {
     }
     
     try {
-      const url = buildUrl(API_ENDPOINTS.FASTAPI.BASE, API_ENDPOINTS.FASTAPI.HEALTH);
+      const url = buildUrl(API_ENDPOINTS.MODERN.BASE, API_ENDPOINTS.MODERN.HEALTH);
       const response = await fetch(url, {
         method: 'GET',
         headers: { 'Content-Type': 'application/json' }

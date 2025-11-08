@@ -6,6 +6,14 @@
 
 ## Technology Decisions
 
+### Network & Port Alignment
+- **Modern Auth API (`api`)** – `http://localhost:3000/ai/v1/auth`, primary contract for login, refresh, and role management.
+- **Legacy Django Auth** – `http://217.154.113.94:18080/api/auth/` (or `http://localhost:18080/api/auth/` locally) used only by legacy clients during migration.
+- **Redis** – `redis://localhost:6379` for token blacklists, lockouts, and rate limiting counters.
+- **PostgreSQL** – `postgresql://localhost:5432/zintli_dev` storing users, roles, locations, and refresh tokens.
+
+Updates to these endpoints must accompany constitution and quickstart revisions.
+
 ### Authentication Strategy
 
 **Decision**: JWT (JSON Web Tokens) with refresh token pattern  
@@ -183,31 +191,9 @@
 - Easy integration with monitoring
 - Compliance with security requirements
 
-## Testing Strategy
+## Verification Strategy
 
-### Unit Testing
-
-**Decision**: Jest with Supertest for API testing  
-**Rationale**:
-- Comprehensive testing framework
-- Good mocking capabilities
-- Fast execution
-- Excellent TypeScript support
-
-### Integration Testing
-
-**Decision**: Test database with Docker containers  
-**Rationale**:
-- Isolated test environment
-- Consistent test data
-- Easy cleanup between tests
-- Production-like environment
-
-### Mobile Testing
-
-**Decision**: React Native Testing Library with Detox for E2E  
-**Rationale**:
-- Component testing for UI
-- E2E testing for user flows
-- Cross-platform testing
-- Good documentation and community support
+- **Auth Smoke Checklist**: Manual walkthrough of login, refresh, role change, and logout flows each release.
+- **Contract Scripts**: Lightweight HTTP checks hit `/ai/v1/auth/*` endpoints to confirm status codes, CORS headers, and JWT payloads.
+- **Monitoring & Alerts**: Dashboards track 4xx/5xx spikes on port `3000` and legacy proxy failures on `18080`; alerts fire on sustained anomalies.
+- **Legacy Migration Audits**: Before retiring a Django endpoint, verify all clients point to the modern contract and update the documentation trail.

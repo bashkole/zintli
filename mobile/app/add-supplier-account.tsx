@@ -10,7 +10,7 @@ import backendService from '../src/services/backend-api';
 export default function AddSupplierAccountScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
-  const supplierId = params.supplierId;
+  const supplierId = params.supplierId as string;
   const supplierName = params.supplierName as string;
 
   const [accountNumber, setAccountNumber] = useState('');
@@ -74,7 +74,7 @@ export default function AddSupplierAccountScreen() {
     const accountBarcode = accountNumber;
 
     const accountData = {
-      supermarket: Number(supplierId),
+      supermarket: String(supplierId),
       account_number: accountNumber,
       account_barcode: accountBarcode,
       site: selectedSiteId, // Send site ID instead of site_name

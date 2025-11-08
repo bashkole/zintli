@@ -452,11 +452,6 @@ export const organizationController = {
         throw new CustomError('Insufficient permissions to delete organization', 403);
       }
 
-      // Prevent deletion of demo organization
-      if (id === '11111111-1111-1111-1111-111111111111' || organization.name === 'Zintli Demo Organization') {
-        throw new CustomError('Cannot delete the demo organization. This is a system-protected organization.', 403);
-      }
-
       // Check if organization has users
       if (organization._count.users > 0) {
         // Get all users in this organization

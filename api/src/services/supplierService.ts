@@ -35,11 +35,46 @@ import {
 const prisma = new PrismaClient();
 
 export class SupplierService {
+  private normalizeSupplierData(
+    data: CreateSupplierDto | UpdateSupplierDto,
+    options: { preserveAccounts?: boolean } = {}
+  ): Record<string, unknown> {
+    const { preserveAccounts = false } = options;
+    const normalized: Record<string, unknown> = { ...data };
+
+    if (!preserveAccounts) {
+      delete normalized.accounts;
+    }
+
+    if ('description' in normalized) {
+      const description = normalized.description as string | undefined;
+      delete normalized.description;
+      if (description !== undefined) {
+        const trimmed = description?.trim?.() ?? '';
+        normalized.notes =
+          normalized.notes !== undefined
+            ? normalized.notes
+            : trimmed.length > 0
+              ? trimmed
+              : '';
+      }
+    }
+
+    if ('logoUri' in normalized) {
+      // TODO: Persist logoUri once the suppliers table includes a dedicated column.
+      delete normalized.logoUri;
+    }
+
+    return normalized;
+  }
+
   // Supplier CRUD operations
   async createSupplier(organizationId: string, data: CreateSupplierDto): Promise<Supplier> {
+    const supplierData = this.normalizeSupplierData(data, { preserveAccounts: true });
+
     const supplier = await prisma.supplier.create({
       data: {
-        ...data,
+        ...(supplierData as CreateSupplierDto),
         organizationId,
         accounts: data.accounts ? {
           create: data.accounts.map(account => ({
@@ -125,9 +160,11 @@ export class SupplierService {
   }
 
   async updateSupplier(id: string, organizationId: string, data: UpdateSupplierDto): Promise<Supplier | null> {
+    const supplierData = this.normalizeSupplierData(data);
+
     const supplier = await prisma.supplier.updateMany({
       where: { id, organizationId },
-      data
+      data: supplierData
     });
 
     if (supplier.count === 0) return null;

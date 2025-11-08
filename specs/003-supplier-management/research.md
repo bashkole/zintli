@@ -9,7 +9,7 @@
 - Mobile Data Layer: React Query + SQLite (offline cache)
 - AuthN/Z: OAuth 2.0 + RBAC (role/location scoped)
 - API Style: REST with OpenAPI 3.1, webhooks for updates
-- Testing: Jest, Supertest, React Native Testing Library
+- Verification: Manual procurement smoke flows, supplier data integrity scripts, log dashboards
 - Observability: pino logging, health checks; OpenTelemetry later
 - Notifications: Webhooks + email (pluggable)
 
@@ -42,4 +42,11 @@
 - Multi-location leakage → enforce tenant/location scoping in all queries and indexes.
 - Supplier deactivation with pending orders → block new orders; allow fulfillment; UI warnings.
 
+## Network & Port Alignment
+- **Modern Supplier API (`api`)** – `http://localhost:3000/ai/v1/suppliers` for CRUD, pricing sync, and reporting endpoints.
+- **Legacy Supermarket API** – `http://217.154.113.94:18080/api/supermarket/` (or `http://localhost:18080/api/supermarket/`) until migration completes.
+- **Redis** – `redis://localhost:6379` backing supplier caches and queue orchestration.
+- **PostgreSQL** – `postgresql://localhost:5432/zintli_dev` holding supplier, pricing, and audit data.
+
+Document changes to any of these endpoints in the constitution and quickstarts before release.
 

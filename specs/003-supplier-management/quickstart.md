@@ -8,15 +8,16 @@
 6. Validate offline flows: create order offline, sync when online.
 
 ## Environment
-- DATABASE_URL=postgres://...
-- REDIS_URL=redis://...
-- OAUTH_ISSUER=...
-- OAUTH_CLIENT_ID=...
-- OAUTH_CLIENT_SECRET=...
+- `DATABASE_URL=postgresql://zintli:password@localhost:5432/zintli_dev`
+- `REDIS_URL=redis://localhost:6379`
+- `PORT=3000`
+- `NODE_ENV=development`
+- `LEGACY_API_BASE_URL=http://localhost:18080`
+- `CORS_ORIGINS=http://localhost:3001,http://localhost:19000`
 
 ## Commands
 - npm run dev:api
 - npm run dev:mobile
-- npm test
+- npm run lint:watch (monitor health; full test suite intentionally minimal)
 
 

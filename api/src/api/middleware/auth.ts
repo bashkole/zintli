@@ -9,6 +9,7 @@ export interface AuthenticatedRequest extends Request {
     userId: string;
     email: string;
     role: string;
+    organizationId?: string | null;
   };
 }
 
@@ -66,6 +67,12 @@ export const authenticateToken = async (
       throw new CustomError('User account is inactive', 401);
     }
 
+    const ownerEmail = config.appOwner.email;
+    const isAppOwner = user.email?.toLowerCase() === ownerEmail;
+    const resolvedRoleName = (user.role?.name || decoded.role || '').toLowerCase();
+    const effectiveRole = isAppOwner ? 'super_admin' : resolvedRoleName || 'staff';
+    const effectiveOrganizationId = isAppOwner ? null : user.organizationId;
+
     // Update session last used time
     if (session) {
       await prisma.session.update({
@@ -78,8 +85,8 @@ export const authenticateToken = async (
     req.user = {
       userId: user.id,
       email: user.email,
-      organizationId: user.organizationId,
-      role: user.role.name,
+      organizationId: effectiveOrganizationId,
+      role: effectiveRole,
     };
 
     next();

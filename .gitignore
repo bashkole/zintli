@@ -6,7 +6,7 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 # Note: package-lock.json should be tracked, so not ignoring it
-
+.bmad-core/
 # Expo / React Native
 .expo/
 .expo-shared/

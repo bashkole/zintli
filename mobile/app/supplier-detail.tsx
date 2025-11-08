@@ -33,8 +33,9 @@ export default function SupplierDetailScreen() {
 
   const loadSupplierDetails = async () => {
     try {
+      const normalizedSupplierId = String(supplierId);
       const allSuppliers = await backendService.getSuppliers();
-      const found = allSuppliers.find(s => s.id === Number(supplierId));
+      const found = allSuppliers.find(s => String(s.id) === normalizedSupplierId);
       
       if (found) {
         // Parse description field
@@ -63,10 +64,11 @@ export default function SupplierDetailScreen() {
 
   const loadAccounts = async () => {
     try {
-      console.log(`📖 Loading accounts for supplier ${supplierId}...`);
-      const allAccounts = await backendService.getSupplierAccounts(Number(supplierId));
+      const normalizedSupplierId = String(supplierId);
+      console.log(`📖 Loading accounts for supplier ${normalizedSupplierId}...`);
+      const allAccounts = await backendService.getSupplierAccounts(normalizedSupplierId);
       const accountsArray = Array.isArray(allAccounts) ? allAccounts : [];
-      console.log(`📋 Loaded ${accountsArray.length} accounts for supplier ${supplierId}`);
+      console.log(`📋 Loaded ${accountsArray.length} accounts for supplier ${normalizedSupplierId}`);
       console.log('Account data:', accountsArray);
       setAccounts(accountsArray);
     } catch (error) {
@@ -169,7 +171,7 @@ export default function SupplierDetailScreen() {
 
   const handleSaveHours = async () => {
     try {
-      await backendService.updateSupplier(Number(supplierId), {
+      await backendService.updateSupplier(supplierId, {
         name: supplier.name,
         opening_hours: hours,
       });

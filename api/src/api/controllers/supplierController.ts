@@ -23,8 +23,15 @@ export class SupplierController {
         return res.status(401).json({ error: 'Unauthorized' });
       }
 
-      const validatedData = createSupplierSchema.parse(req.body);
-      const supplier = await supplierService.createSupplier(organizationId, validatedData);
+      const payload = {
+        ...req.body,
+        logoUri: req.body.logoUri ?? req.body.logo_uri ?? undefined,
+      };
+
+      const validatedData = createSupplierSchema.parse(payload);
+      const { logoUri: _logoUri, ...data } = validatedData;
+
+      const supplier = await supplierService.createSupplier(organizationId, data);
       
       res.status(201).json({
         success: true,
@@ -115,8 +122,15 @@ export class SupplierController {
       }
 
       const { id } = req.params;
-      const validatedData = updateSupplierSchema.parse(req.body);
-      const supplier = await supplierService.updateSupplier(id, organizationId, validatedData);
+      const payload = {
+        ...req.body,
+        logoUri: req.body.logoUri ?? req.body.logo_uri ?? undefined,
+      };
+
+      const validatedData = updateSupplierSchema.parse(payload);
+      const { logoUri: _logoUri, ...data } = validatedData;
+
+      const supplier = await supplierService.updateSupplier(id, organizationId, data);
       
       if (!supplier) {
         return res.status(404).json({

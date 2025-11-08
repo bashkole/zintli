@@ -6,6 +6,17 @@
 
 ## Technology Stack Decisions
 
+## Network & Port Alignment
+
+- **Modern API (`api`)** – `http://localhost:3000/ai/v1` (reverse-proxied in staging/production). All new contracts live here and must be documented via OpenAPI.
+- **Admin Web (`web`)** – `http://localhost:3001`. Consumes the modern API; ensure `CORS_ORIGINS` includes this port.
+- **Legacy Django (`legacy-api`)** – `http://217.154.113.94:18080` (or `http://localhost:18080` when running locally). Only compatibility shims and migration jobs should call it.
+- **Redis** – `redis://localhost:6379` for caches and job coordination shared across services.
+- **PostgreSQL** – `postgresql://localhost:5432/zintli_dev` as the canonical relational store.
+- **Metro Bundler** – `19000/19001` for React Native development; proxy API calls to port `3000`.
+
+Port changes require updates to the constitution, this section, and the environment examples before deployment.
+
 ### Backend Architecture
 
 **Decision**: Node.js with Express.js framework  
@@ -176,23 +187,11 @@
 
 ## Testing Strategy
 
-### Backend Testing
-- Unit tests with Jest for all business logic
-- Integration tests with Supertest for API endpoints
-- Contract tests for API compatibility
-- Database migration testing
-
-### Mobile Testing
-- React Native Testing Library for component testing
-- E2E testing with Detox for critical user flows
-- Offline functionality testing
-- Performance testing on various devices
-
-### Web Testing
-- React Testing Library for component testing
-- Cypress for E2E testing of admin workflows
-- Cross-browser compatibility testing
-- Responsive design testing
+### Verification Approach
+- **Release Smoke Checklists**: Manual walkthrough of auth, organization management, and recipe CRUD before each deployment.
+- **Contract Scripts**: Targeted HTTP scripts validate critical `ai/v1` endpoints (`auth`, `organizations`, `recipes`) and legacy proxy health.
+- **Monitoring Dashboards**: Log streams and metrics alarms on ports `3000` and `18080` surface regressions quickly.
+- **Migration Audits**: When retiring a legacy route, document the change and re-run smoke scripts against both modern and legacy endpoints.
 
 ## Monitoring & Observability
 

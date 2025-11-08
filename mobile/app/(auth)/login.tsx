@@ -1,5 +1,6 @@
 import { View, Text, TextInput, Pressable, StyleSheet, Image, Alert } from 'react-native';
 import { useState } from 'react';
+import { API_CONFIG, buildUrl } from '../../src/config/api';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,10 +24,10 @@ export default function LoginScreen() {
       // Import API service
       const { default: apiService } = await import('../../src/services/api');
       
-      // Call Express API auth endpoint
-      const { buildUrl, API_CONFIG } = await import('../../src/config/api');
+      // Call unified API auth endpoint
+      const loginUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/auth/login');
       const response = await apiService.request(
-        buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/auth/login/'),
+        loginUrl,
         {
           method: 'POST',
           body: {
@@ -147,17 +148,7 @@ export default function LoginScreen() {
 
         <Pressable 
           style={styles.forgotButton}
-          onPress={() => Alert.alert(
-            'Reset Password',
-            'Enter your email address and we will send you a password reset link.',
-            [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Send Email', onPress: () => {
-                console.log('Password reset email sent to:', email);
-                Alert.alert('Email Sent', 'Check your email for password reset instructions');
-              }}
-            ]
-          )}
+          onPress={() => router.push('/reset-password')}
         >
           <Text style={styles.forgotText}>Forgot Password?</Text>
         </Pressable>

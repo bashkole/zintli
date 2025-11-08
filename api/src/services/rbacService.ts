@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '@/config/database';
+import { config } from '@/config/config';
 import { CustomError } from '@/api/middleware/errorHandler';
 import { AuthenticatedRequest } from '@/api/middleware/auth';
 
@@ -40,6 +41,14 @@ export const ROLE_PERMISSIONS: RolePermissions = {
 };
 
 export class RBACService {
+  private hasGlobalPrivileges(permissions: Permission[]): boolean {
+    return permissions.some(
+      (permission) =>
+        permission.resource === '*' &&
+        (permission.actions.includes('*') || permission.actions.length === 0)
+    );
+  }
+
   async getUserPermissions(userId: string): Promise<Permission[]> {
     try {
       const user = await prisma.user.findUnique({
@@ -58,8 +67,14 @@ export class RBACService {
         throw new CustomError('User not found', 404);
       }
 
+      const isAppOwner = user.email?.toLowerCase() === config.appOwner.email;
+      if (isAppOwner || user.role?.name === 'super_admin') {
+        return [{ resource: '*', actions: ['*'] }];
+      }
+
       // Get permissions from role
-      const rolePermissions = ROLE_PERMISSIONS[user.role.name] || [];
+      const roleName = user.role?.name || '';
+      const rolePermissions = ROLE_PERMISSIONS[roleName] || [];
       
       // If role has custom permissions in database, merge them
       if (user.role.permissions && typeof user.role.permissions === 'object') {
@@ -74,14 +89,26 @@ export class RBACService {
   }
 
   hasPermission(userPermissions: Permission[], resource: string, action: string): boolean {
-    return userPermissions.some(permission => 
-      permission.resource === resource && 
-      permission.actions.includes(action)
-    );
+    return userPermissions.some((permission) => {
+      if (permission.resource === '*') {
+        return permission.actions.includes('*') || permission.actions.includes(action);
+      }
+
+      if (permission.resource === resource) {
+        return permission.actions.includes('*') || permission.actions.includes(action);
+      }
+
+      return false;
+    });
   }
 
   async checkUserLocationAccess(userId: string, locationId: string): Promise<boolean> {
     try {
+      const permissions = await this.getUserPermissions(userId);
+      if (this.hasGlobalPrivileges(permissions)) {
+        return true;
+      }
+
       const assignment = await prisma.userLocationAssignment.findFirst({
         where: {
           userId,
@@ -117,6 +144,9 @@ export class RBACService {
   async canAccessResource(userId: string, resource: string, action: string, resourceId?: string): Promise<boolean> {
     try {
       const permissions = await this.getUserPermissions(userId);
+      if (this.hasGlobalPrivileges(permissions)) {
+        return true;
+      }
       
       // Check basic permission
       if (!this.hasPermission(permissions, resource, action)) {

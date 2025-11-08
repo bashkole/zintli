@@ -10,13 +10,15 @@ import { confirmDelete } from '../src/utils/confirmDelete';
 export default function EditUserScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
-  const userId = parseInt(params.id as string);
+  const rawUserId = params.id as string;
+  const userId = Number.isNaN(Number(rawUserId)) ? String(rawUserId) : Number(rawUserId);
   
   const [userName, setUserName] = useState('');
   const [userEmail, setUserEmail] = useState('');
   const [userRole, setUserRole] = useState('');
   const [organizations, setOrganizations] = useState<any[]>([]);
-  const [selectedOrgId, setSelectedOrgId] = useState<number | null>(null);
+  const [selectedOrgId, setSelectedOrgId] = useState<string | number | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const roles = ['chef', 'manager', 'admin', 'sous_chef', 'line_cook', 'prep_cook', 'viewer'];
 
@@ -25,18 +27,40 @@ export default function EditUserScreen() {
   }, []);
 
   const loadData = async () => {
+    try {
+      setLoading(true);
     const allUsers = await backendService.getUsers();
-    const user = allUsers.find(u => u.id === userId);
+      const user = allUsers.find((u) => String(u.id) === String(userId));
     
     if (user) {
-      setUserName(user.name);
+        const firstName =
+          user.raw?.firstName ||
+          user.raw?.first_name ||
+          user.name?.split(' ')[0] ||
+          '';
+        const lastName =
+          user.raw?.lastName ||
+          user.raw?.last_name ||
+          user.name?.split(' ').slice(1).join(' ') ||
+          '';
+
+        const fullName = [firstName, lastName].filter(Boolean).join(' ').trim();
+        setUserName(fullName || user.name || '');
       setUserEmail(user.email);
       setUserRole(user.role?.name || user.role || 'User');
-      setSelectedOrgId(user.organization_id);
+        setSelectedOrgId(user.organization_id || user.raw?.organization_id || user.raw?.organizationId || null);
+      } else {
+        console.warn('⚠️ User not found for editing:', userId);
     }
     
     const orgs = await backendService.getOrganizations();
     setOrganizations(orgs);
+    } catch (error) {
+      console.error('❌ Failed to load user data for editing:', error);
+      Alert.alert('Error', 'Unable to load user details. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSave = async () => {
@@ -46,6 +70,11 @@ export default function EditUserScreen() {
     }
 
     try {
+      if (typeof userId !== 'number') {
+        Alert.alert('Error', 'Invalid user ID');
+        return;
+      }
+
       await backendService.updateUser(userId, {
         name: userName,
         email: userEmail,
@@ -68,7 +97,7 @@ export default function EditUserScreen() {
       itemName: userName,
       consequences: 'All data associated with this user will be removed.',
       onConfirm: async () => {
-        await backendService.deleteUser(userId);
+        await backendService.deleteUser(userId as number);
         console.log('✅ User deleted');
         Alert.alert('Success', 'User deleted', [
           { text: 'OK', onPress: () => router.back() }
@@ -93,6 +122,12 @@ export default function EditUserScreen() {
 
       <ScrollView style={styles.content}>
         <View style={styles.form}>
+          {loading && (
+            <View style={styles.warningBox}>
+              <Ionicons name="time-outline" size={20} color={COLORS.textMuted} />
+              <Text style={styles.warningText}>Loading user details…</Text>
+            </View>
+          )}
           <View style={styles.inputContainer}>
             <Text style={styles.label}>Full Name *</Text>
             <TextInput

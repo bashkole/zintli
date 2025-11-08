@@ -42,7 +42,11 @@ export default function OrdersScreen() {
         type: 'shopping_list',
         status: determineStatus(list),
         supplier: list.supplier || 'Mixed Suppliers',
-        items: list.items || 0,
+        items: typeof list.itemCount === 'number'
+          ? list.itemCount
+          : Array.isArray(list.items)
+            ? list.items.length
+            : list.items || 0,
         total: calculateTotal(list),
         created_at: list.created_at,
         submitted_at: null, // TODO: Add to backend

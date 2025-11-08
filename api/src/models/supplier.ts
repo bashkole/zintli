@@ -44,6 +44,8 @@ export interface Supplier {
   organizationId: string;
   isActive: boolean;
   notes?: string;
+  description?: string;
+  logoUri?: string;
   createdAt: Date;
   updatedAt: Date;
   accounts?: SupplierAccount[];
@@ -74,7 +76,7 @@ export interface Product {
   description?: string;
   category: string;
   sku?: string;
-  unit: string;
+  unit?: string;
   organizationId: string;
   isActive: boolean;
   createdAt: Date;
@@ -238,6 +240,8 @@ export interface CreateSupplierDto {
   phone?: string;
   address?: any;
   notes?: string;
+  description?: string;
+  logoUri?: string;
   accounts?: Omit<SupplierAccount, 'id' | 'supplierId' | 'createdAt' | 'updatedAt'>[];
 }
 
@@ -249,6 +253,8 @@ export interface UpdateSupplierDto {
   address?: any;
   isActive?: boolean;
   notes?: string;
+  description?: string;
+  logoUri?: string;
   accounts?: Omit<SupplierAccount, 'id' | 'supplierId' | 'createdAt' | 'updatedAt'>[];
 }
 
@@ -257,7 +263,7 @@ export interface CreateProductDto {
   description?: string;
   category: string;
   sku?: string;
-  unit: string;
+  unit?: string;
 }
 
 export interface UpdateProductDto {
@@ -318,6 +324,8 @@ export const createSupplierSchema = z.object({
   phone: z.string().optional(),
   address: z.any().optional(),
   notes: z.string().optional(),
+  description: z.string().optional(),
+  logoUri: z.string().url().optional(),
   accounts: z.array(z.object({
     locationId: z.string().uuid(),
     accountNumber: z.string().optional(),
@@ -334,6 +342,8 @@ export const updateSupplierSchema = z.object({
   address: z.any().optional(),
   isActive: z.boolean().optional(),
   notes: z.string().optional(),
+  description: z.string().optional(),
+  logoUri: z.string().url().optional(),
   accounts: z.array(z.object({
     locationId: z.string().uuid(),
     accountNumber: z.string().optional(),
@@ -347,7 +357,7 @@ export const createProductSchema = z.object({
   description: z.string().optional(),
   category: z.string().min(1, 'Category is required'),
   sku: z.string().optional(),
-  unit: z.string().min(1, 'Unit is required')
+  unit: z.string().optional()
 });
 
 export const updateProductSchema = z.object({
@@ -355,7 +365,7 @@ export const updateProductSchema = z.object({
   description: z.string().optional(),
   category: z.string().min(1).optional(),
   sku: z.string().optional(),
-  unit: z.string().min(1).optional(),
+  unit: z.string().optional(),
   isActive: z.boolean().optional()
 });
 

@@ -2,7 +2,7 @@ import React, { createContext, useContext, useReducer, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthState, User, Site } from '../types';
 import apiService from '../services/api';
-import { API_ENDPOINTS } from '../config/api';
+import { API_CONFIG, buildUrl } from '../config/api';
 
 interface AuthContextType extends AuthState {
   login: (email: string, password: string) => Promise<void>;
@@ -138,8 +138,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: 'LOGIN_START' });
     
     try {
-      console.log('📡 Making login request to:', API_ENDPOINTS.AUTH.LOGIN);
-      const response = await apiService.request(API_ENDPOINTS.AUTH.LOGIN, {
+      const loginUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/auth/login');
+      console.log('📡 Making login request to:', loginUrl);
+      const response = await apiService.request(loginUrl, {
         method: 'POST',
         body: { email, password },
       });

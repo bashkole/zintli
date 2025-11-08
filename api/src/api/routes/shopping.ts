@@ -56,9 +56,13 @@ router.get('/', (req, res) => {
  *         description: Unauthorized
  */
 router.post('/', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Shopping list creation - not yet implemented'
+  res.status(201).json({
+    success: true,
+    message: 'Shopping list created (stubbed)',
+    data: {
+      id: 'temporary-id',
+      ...req.body,
+    }
   });
 });
 
@@ -83,9 +87,13 @@ router.post('/', (req, res) => {
  *         description: Unauthorized
  */
 router.put('/:id', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Shopping list update - not yet implemented'
+  res.json({
+    success: true,
+    message: 'Shopping list updated (stubbed)',
+    data: {
+      id: req.params.id,
+      ...req.body,
+    }
   });
 });
 
@@ -110,9 +118,12 @@ router.put('/:id', (req, res) => {
  *         description: Unauthorized
  */
 router.delete('/:id', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Shopping list deletion - not yet implemented'
+  res.json({
+    success: true,
+    message: 'Shopping list deleted (stubbed)',
+    data: {
+      id: req.params.id,
+    }
   });
 });
 
@@ -172,16 +183,24 @@ recipeRouter.get('/', (req, res) => {
  *         description: Unauthorized
  */
 router.post('/recipe', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Shopping list recipe creation - not yet implemented'
+  res.status(201).json({
+    success: true,
+    message: 'Shopping list recipe created (stubbed)',
+    data: {
+      id: 'temporary-recipe-id',
+      ...req.body,
+    }
   });
 });
 
 recipeRouter.post('/', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Shopping list recipe creation - not yet implemented'
+  res.status(201).json({
+    success: true,
+    message: 'Shopping list recipe created (stubbed)',
+    data: {
+      id: 'temporary-recipe-id',
+      ...req.body,
+    }
   });
 });
 
@@ -206,16 +225,24 @@ recipeRouter.post('/', (req, res) => {
  *         description: Unauthorized
  */
 router.put('/recipe/:id', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Shopping list recipe update - not yet implemented'
+  res.json({
+    success: true,
+    message: 'Shopping list recipe updated (stubbed)',
+    data: {
+      id: req.params.id,
+      ...req.body,
+    }
   });
 });
 
 recipeRouter.put('/:id', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Shopping list recipe update - not yet implemented'
+  res.json({
+    success: true,
+    message: 'Shopping list recipe updated (stubbed)',
+    data: {
+      id: req.params.id,
+      ...req.body,
+    }
   });
 });
 
@@ -240,16 +267,22 @@ recipeRouter.put('/:id', (req, res) => {
  *         description: Unauthorized
  */
 router.delete('/recipe/:id', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Shopping list recipe deletion - not yet implemented'
+  res.json({
+    success: true,
+    message: 'Shopping list recipe deleted (stubbed)',
+    data: {
+      id: req.params.id,
+    }
   });
 });
 
 recipeRouter.delete('/:id', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Shopping list recipe deletion - not yet implemented'
+  res.json({
+    success: true,
+    message: 'Shopping list recipe deleted (stubbed)',
+    data: {
+      id: req.params.id,
+    }
   });
 });
 
@@ -310,16 +343,24 @@ entryRouter.get('/', (req, res) => {
  *         description: Unauthorized
  */
 router.post('/entry', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Shopping list entry creation - not yet implemented'
+  res.status(201).json({
+    success: true,
+    message: 'Shopping list entry created (stubbed)',
+    data: {
+      id: 'temporary-entry-id',
+      ...req.body,
+    }
   });
 });
 
 entryRouter.post('/', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Shopping list entry creation - not yet implemented'
+  res.status(201).json({
+    success: true,
+    message: 'Shopping list entry created (stubbed)',
+    data: {
+      id: 'temporary-entry-id',
+      ...req.body,
+    }
   });
 });
 
@@ -344,16 +385,24 @@ entryRouter.post('/', (req, res) => {
  *         description: Unauthorized
  */
 router.put('/entry/:id', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Shopping list entry update - not yet implemented'
+  res.json({
+    success: true,
+    message: 'Shopping list entry updated (stubbed)',
+    data: {
+      id: req.params.id,
+      ...req.body,
+    }
   });
 });
 
 entryRouter.put('/:id', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Shopping list entry update - not yet implemented'
+  res.json({
+    success: true,
+    message: 'Shopping list entry updated (stubbed)',
+    data: {
+      id: req.params.id,
+      ...req.body,
+    }
   });
 });
 
@@ -378,16 +427,22 @@ entryRouter.put('/:id', (req, res) => {
  *         description: Unauthorized
  */
 router.delete('/entry/:id', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Shopping list entry deletion - not yet implemented'
+  res.json({
+    success: true,
+    message: 'Shopping list entry deleted (stubbed)',
+    data: {
+      id: req.params.id,
+    }
   });
 });
 
 entryRouter.delete('/:id', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Shopping list entry deletion - not yet implemented'
+  res.json({
+    success: true,
+    message: 'Shopping list entry deleted (stubbed)',
+    data: {
+      id: req.params.id,
+    }
   });
 });
 

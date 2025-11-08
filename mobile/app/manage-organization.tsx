@@ -14,6 +14,9 @@ export default function ManageOrganizationScreen() {
   const orgName = params.name as string;
   
   const [users, setUsers] = useState<any[]>([]);
+  const [sites, setSites] = useState<any[]>([]);
+  const [suppliers, setSuppliers] = useState<any[]>([]);
+  const [shoppingLists, setShoppingLists] = useState<any[]>([]);
   const [recipes, setRecipes] = useState<any[]>([]);
 
   useEffect(() => {
@@ -35,14 +38,216 @@ export default function ManageOrganizationScreen() {
     loadData();
   }, []);
 
+  const normalizedOrgId = String(orgId || '').trim();
+
+  const getOrgIdentifier = (entry: any): string | null => {
+    if (entry === null || entry === undefined) {
+      return null;
+    }
+
+    if (typeof entry === 'string' || typeof entry === 'number') {
+      const str = String(entry).trim();
+      return str.length > 0 ? str : null;
+    }
+
+    if (Array.isArray(entry)) {
+      for (const item of entry) {
+        const nested = getOrgIdentifier(item);
+        if (nested) {
+          return nested;
+        }
+      }
+      return null;
+    }
+
+    if (typeof entry === 'object') {
+      const possibleOrgKeys = [
+        'organization',
+        'organization_id',
+        'organizationId',
+        'org_id',
+        'orgId',
+        'organisation',
+        'organisation_id',
+        'organisationId',
+      ];
+
+      for (const key of possibleOrgKeys) {
+        if (entry[key] !== undefined) {
+          const nested = getOrgIdentifier(entry[key]);
+          if (nested) {
+            return nested;
+          }
+        }
+      }
+
+      const nestedKeys = [
+        'site',
+        'location',
+        'meta',
+        'details',
+        'profile',
+        'data',
+        'store',
+        'supplier',
+        'parent',
+        'parentOrganization',
+      ];
+
+      for (const key of nestedKeys) {
+        if (entry[key] !== undefined) {
+          const nested = getOrgIdentifier(entry[key]);
+          if (nested) {
+            return nested;
+          }
+        }
+      }
+    }
+
+    return null;
+  };
+
+  const filterByOrganization = (items: any[]): any[] => {
+    if (!Array.isArray(items)) {
+      return [];
+    }
+
+    if (!normalizedOrgId) {
+      return items;
+    }
+
+    let hasOrgMetadata = false;
+    const filtered = items.filter((item) => {
+      const itemOrg = getOrgIdentifier(item);
+      if (itemOrg === null) {
+        return false;
+      }
+      hasOrgMetadata = true;
+      return itemOrg === normalizedOrgId;
+    });
+
+    if (!hasOrgMetadata) {
+      return items;
+    }
+
+    return filtered;
+  };
+
   const loadData = async () => {
-    // Load users for this organization
-    const allUsers = await backendService.getUsers();
-    const orgUsers = allUsers.filter(u => u.organization_id === orgId || u.organizationId === orgId);
-    setUsers(orgUsers);
-    
-    // Recipes will be loaded when backend is connected
-    setRecipes([]);
+    try {
+      const [
+        usersResult,
+        sitesResult,
+        suppliersResult,
+        shoppingListsResult,
+      ] = await Promise.allSettled([
+        backendService.getUsers(),
+        backendService.getSites(),
+        backendService.getSuppliers(),
+        backendService.getShoppingLists(),
+      ]);
+
+      const allUsers = usersResult.status === 'fulfilled' ? usersResult.value : [];
+      if (usersResult.status === 'rejected') {
+        console.error('❌ Failed to load users for organization:', usersResult.reason);
+      }
+      const orgUsers = Array.isArray(allUsers)
+        ? allUsers.filter((user) => {
+            if (!normalizedOrgId) {
+              return true;
+            }
+            if (user?.organization_id && String(user.organization_id).trim() === normalizedOrgId) {
+              return true;
+            }
+            if (user?.organizationId && String(user.organizationId).trim() === normalizedOrgId) {
+              return true;
+            }
+            const inferredOrg = getOrgIdentifier({
+              organization: user?.organization,
+              profile: user?.profile,
+            });
+            return inferredOrg ? inferredOrg === normalizedOrgId : false;
+          })
+        : [];
+      setUsers(orgUsers);
+
+      if (sitesResult.status === 'rejected') {
+        console.error('❌ Failed to load sites for organization:', sitesResult.reason);
+      }
+      const siteData = sitesResult.status === 'fulfilled' ? sitesResult.value : [];
+      setSites(filterByOrganization(Array.isArray(siteData) ? siteData : []));
+
+      if (suppliersResult.status === 'rejected') {
+        console.error('❌ Failed to load suppliers for organization:', suppliersResult.reason);
+      }
+      const supplierData = suppliersResult.status === 'fulfilled' ? suppliersResult.value : [];
+      setSuppliers(filterByOrganization(Array.isArray(supplierData) ? supplierData : []));
+
+      if (shoppingListsResult.status === 'rejected') {
+        console.error('❌ Failed to load shopping lists for organization:', shoppingListsResult.reason);
+      }
+      const shoppingListData = shoppingListsResult.status === 'fulfilled' ? shoppingListsResult.value : [];
+      setShoppingLists(filterByOrganization(Array.isArray(shoppingListData) ? shoppingListData : []));
+    } catch (error) {
+      console.error('❌ Failed to load organization data:', error);
+      Alert.alert('Error', 'Failed to load organization details. Please try again later.');
+    } finally {
+      // Recipes will be loaded when backend is connected
+      setRecipes([]);
+    }
+  };
+
+  const formatSiteLocation = (site: any): string => {
+    const parts = [
+      site?.address ?? site?.address_line1 ?? '',
+      site?.city ?? '',
+      site?.region ?? site?.state ?? '',
+      site?.country ?? '',
+    ].filter(Boolean);
+    return parts.join(', ');
+  };
+
+  const formatSupplierMeta = (supplier: any): string => {
+    const contact =
+      supplier?.contact_person ??
+      supplier?.contactPerson ??
+      supplier?.contact_name ??
+      supplier?.contactName ??
+      '';
+    const email = supplier?.email ?? supplier?.contact_email ?? supplier?.contactEmail ?? '';
+    const status = supplier?.isActive === false || supplier?.active === false ? 'Inactive' : 'Active';
+
+    return [contact, email, status].filter(Boolean).join(' • ');
+  };
+
+  const formatShoppingListMeta = (list: any): string => {
+    const supplierName =
+      list?.supplier ??
+      list?.supplier_name ??
+      list?.vendor?.name ??
+      list?.preferred_supplier?.name ??
+      '';
+    const siteName = list?.site?.name ?? list?.location?.name ?? list?.site_name ?? '';
+    const rawItemCount =
+      list?.itemCount ??
+      list?.items_count ??
+      (Array.isArray(list?.items) ? list.items.length : undefined);
+    const numericItemCount =
+      rawItemCount !== undefined && rawItemCount !== null && rawItemCount !== ''
+        ? Number(rawItemCount)
+        : undefined;
+    const itemCount =
+      typeof numericItemCount === 'number' && Number.isFinite(numericItemCount)
+        ? numericItemCount
+        : undefined;
+
+    const parts = [
+      supplierName ? `Supplier: ${supplierName}` : '',
+      siteName ? `Site: ${siteName}` : '',
+      itemCount !== undefined && itemCount >= 0 ? `${itemCount} ${itemCount === 1 ? 'item' : 'items'}` : '',
+    ].filter(Boolean);
+
+    return parts.join(' • ');
   };
 
   const handleDeleteUser = (user: any) => {
@@ -90,12 +295,138 @@ export default function ManageOrganizationScreen() {
             </View>
           </View>
           <View style={styles.infoRow}>
+            <Ionicons name="location-outline" size={24} color={COLORS.primary} />
+            <View style={styles.infoText}>
+              <Text style={styles.infoLabel}>Sites & Locations</Text>
+              <Text style={styles.infoValue}>
+                {sites.length} {sites.length === 1 ? 'site' : 'sites'}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.infoRow}>
+            <Ionicons name="bag-handle-outline" size={24} color={COLORS.primary} />
+            <View style={styles.infoText}>
+              <Text style={styles.infoLabel}>Suppliers</Text>
+              <Text style={styles.infoValue}>
+                {suppliers.length} {suppliers.length === 1 ? 'supplier' : 'suppliers'}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.infoRow}>
+            <Ionicons name="cart-outline" size={24} color={COLORS.primary} />
+            <View style={styles.infoText}>
+              <Text style={styles.infoLabel}>Shopping Lists</Text>
+              <Text style={styles.infoValue}>
+                {shoppingLists.length} {shoppingLists.length === 1 ? 'list' : 'lists'}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.infoRow}>
             <Ionicons name="restaurant" size={24} color={COLORS.primary} />
             <View style={styles.infoText}>
               <Text style={styles.infoLabel}>Recipes</Text>
               <Text style={styles.infoValue}>{recipes.length} recipes</Text>
             </View>
           </View>
+        </View>
+
+        {/* Sites Section */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Sites & Locations</Text>
+
+          {sites.length > 0 ? (
+            sites.map((site, index) => {
+              const siteKey = site?.id ?? site?.uuid ?? site?.slug ?? `site-${index}`;
+              const locationLine = formatSiteLocation(site);
+
+              return (
+                <View key={siteKey} style={styles.entityCard}>
+                  <View style={styles.entityIcon}>
+                    <Ionicons name="location-outline" size={20} color={COLORS.primary} />
+                  </View>
+                  <View style={styles.entityInfo}>
+                    <Text style={styles.entityTitle}>{site?.name || 'Unnamed Site'}</Text>
+                    {locationLine ? <Text style={styles.entitySubtitle}>{locationLine}</Text> : null}
+                    {site?.tax_region ? (
+                      <Text style={styles.entityMeta}>Tax Region: {site.tax_region}</Text>
+                    ) : null}
+                  </View>
+                </View>
+              );
+            })
+          ) : (
+            <View style={styles.emptyState}>
+              <Ionicons name="location-outline" size={48} color={COLORS.textMuted} />
+              <Text style={styles.emptyText}>No sites yet</Text>
+              <Text style={styles.emptySubtext}>Create sites to manage locations for this organization</Text>
+            </View>
+          )}
+        </View>
+
+        {/* Suppliers Section */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Suppliers</Text>
+
+          {suppliers.length > 0 ? (
+            suppliers.map((supplier, index) => {
+              const supplierKey = supplier?.id ?? supplier?.uuid ?? supplier?.slug ?? `supplier-${index}`;
+              const supplierMeta = formatSupplierMeta(supplier);
+
+              return (
+                <View key={supplierKey} style={styles.entityCard}>
+                  <View style={styles.entityIcon}>
+                    <Ionicons name="bag-handle-outline" size={20} color={COLORS.primary} />
+                  </View>
+                  <View style={styles.entityInfo}>
+                    <Text style={styles.entityTitle}>{supplier?.name || 'Unnamed Supplier'}</Text>
+                    {supplier?.notes ? (
+                      <Text style={styles.entitySubtitle}>{supplier.notes}</Text>
+                    ) : null}
+                    {supplierMeta ? <Text style={styles.entityMeta}>{supplierMeta}</Text> : null}
+                  </View>
+                </View>
+              );
+            })
+          ) : (
+            <View style={styles.emptyState}>
+              <Ionicons name="bag-handle-outline" size={48} color={COLORS.textMuted} />
+              <Text style={styles.emptyText}>No suppliers yet</Text>
+              <Text style={styles.emptySubtext}>Connect suppliers to streamline purchasing</Text>
+            </View>
+          )}
+        </View>
+
+        {/* Shopping Lists Section */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Shopping Lists</Text>
+
+          {shoppingLists.length > 0 ? (
+            shoppingLists.map((list, index) => {
+              const listKey = list?.id ?? list?.uuid ?? list?.slug ?? `shopping-list-${index}`;
+              const meta = formatShoppingListMeta(list);
+
+              return (
+                <View key={listKey} style={styles.entityCard}>
+                  <View style={styles.entityIcon}>
+                    <Ionicons name="cart-outline" size={20} color={COLORS.primary} />
+                  </View>
+                  <View style={styles.entityInfo}>
+                    <Text style={styles.entityTitle}>{list?.name || 'Untitled List'}</Text>
+                    {list?.description ? (
+                      <Text style={styles.entitySubtitle}>{list.description}</Text>
+                    ) : null}
+                    {meta ? <Text style={styles.entityMeta}>{meta}</Text> : null}
+                  </View>
+                </View>
+              );
+            })
+          ) : (
+            <View style={styles.emptyState}>
+              <Ionicons name="cart-outline" size={48} color={COLORS.textMuted} />
+              <Text style={styles.emptyText}>No shopping lists yet</Text>
+              <Text style={styles.emptySubtext}>Create shopping lists to manage purchasing workflows</Text>
+            </View>
+          )}
         </View>
 
         {/* Users Section */}
@@ -267,6 +598,43 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: COLORS.foreground,
+  },
+  entityCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: COLORS.backgroundLight,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 12,
+  },
+  entityIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: COLORS.primary + '20',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  entityInfo: {
+    flex: 1,
+    gap: 4,
+  },
+  entityTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.foreground,
+  },
+  entitySubtitle: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+  },
+  entityMeta: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    marginTop: 4,
   },
   emptyState: {
     alignItems: 'center',

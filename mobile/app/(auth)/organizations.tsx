@@ -19,13 +19,219 @@ export default function OrganizationsScreen() {
 
   const loadOrganizations = async () => {
     try {
-      console.log('🔄 Loading organizations...');
-      const orgs = await backendService.getOrganizations();
-      console.log('📋 Loaded organizations in screen:', orgs?.length || 0, orgs);
-      // Ensure orgs is always an array and filter out invalid entries
-      const validOrgs = Array.isArray(orgs) ? orgs.filter(org => org && org.id) : [];
-      console.log('📋 Valid organizations:', validOrgs.length, validOrgs.map(o => ({ id: o.id, name: o.name })));
-      setOrganizations(validOrgs);
+      console.log('🔄 Loading organizations and related aggregates...');
+
+      const [
+        orgsResult,
+        usersResult,
+        suppliersResult,
+        shoppingListsResult,
+      ] = await Promise.allSettled([
+        backendService.getOrganizations(),
+        backendService.getUsers(),
+        backendService.getSuppliers(),
+        backendService.getShoppingLists(),
+      ]);
+
+      const rawOrganizations =
+        orgsResult.status === 'fulfilled' && Array.isArray(orgsResult.value)
+          ? orgsResult.value
+          : [];
+
+      if (orgsResult.status === 'rejected') {
+        console.error('❌ Failed to load organizations:', orgsResult.reason);
+      }
+
+      const rawUsers =
+        usersResult.status === 'fulfilled' && Array.isArray(usersResult.value)
+          ? usersResult.value
+          : [];
+      if (usersResult.status === 'rejected') {
+        console.error('❌ Failed to load users for organization cards:', usersResult.reason);
+      }
+
+      const rawSuppliers =
+        suppliersResult.status === 'fulfilled' && Array.isArray(suppliersResult.value)
+          ? suppliersResult.value
+          : [];
+      if (suppliersResult.status === 'rejected') {
+        console.error('❌ Failed to load suppliers for organization cards:', suppliersResult.reason);
+      }
+
+      const rawShoppingLists =
+        shoppingListsResult.status === 'fulfilled' && Array.isArray(shoppingListsResult.value)
+          ? shoppingListsResult.value
+          : [];
+      if (shoppingListsResult.status === 'rejected') {
+        console.error('❌ Failed to load shopping lists for organization cards:', shoppingListsResult.reason);
+      }
+
+      const getOrgIdentifier = (entry: any): string | null => {
+        if (entry === null || entry === undefined) {
+          return null;
+        }
+
+        if (typeof entry === 'string' || typeof entry === 'number') {
+          const str = String(entry).trim();
+          return str.length > 0 ? str : null;
+        }
+
+        if (Array.isArray(entry)) {
+          for (const item of entry) {
+            const nested = getOrgIdentifier(item);
+            if (nested) {
+              return nested;
+            }
+          }
+          return null;
+        }
+
+        if (typeof entry === 'object') {
+          const possibleOrgKeys = [
+            'organization',
+            'organization_id',
+            'organizationId',
+            'org_id',
+            'orgId',
+            'organisation',
+            'organisation_id',
+            'organisationId',
+            'space_id',
+            'spaceId',
+          ];
+
+          for (const key of possibleOrgKeys) {
+            if (entry[key] !== undefined) {
+              const nested = getOrgIdentifier(entry[key]);
+              if (nested) {
+                return nested;
+              }
+            }
+          }
+
+          const nestedKeys = [
+            'site',
+            'location',
+            'meta',
+            'details',
+            'profile',
+            'data',
+            'store',
+            'supplier',
+            'parent',
+            'parentOrganization',
+            'header',
+            'attributes',
+          ];
+
+          for (const key of nestedKeys) {
+            if (entry[key] !== undefined) {
+              const nested = getOrgIdentifier(entry[key]);
+              if (nested) {
+                return nested;
+              }
+            }
+          }
+        }
+
+        return null;
+      };
+
+      const buildCountMap = (items: any[]): Map<string, number> => {
+        const map = new Map<string, number>();
+        if (!Array.isArray(items)) {
+          return map;
+        }
+        items.forEach((item) => {
+          const orgId = getOrgIdentifier(item);
+          if (!orgId) {
+            return;
+          }
+          map.set(orgId, (map.get(orgId) ?? 0) + 1);
+        });
+        return map;
+      };
+
+      const usersCountMap = buildCountMap(rawUsers);
+      const suppliersCountMap = buildCountMap(rawSuppliers);
+      const shoppingListsCountMap = buildCountMap(rawShoppingLists);
+
+      const parseCount = (value: any): number | null => {
+        if (typeof value === 'number' && Number.isFinite(value)) {
+          return value;
+        }
+        if (typeof value === 'string') {
+          const parsed = Number(value);
+          if (Number.isFinite(parsed)) {
+            return parsed;
+          }
+        }
+        return null;
+      };
+
+      const getFirstFiniteCount = (...candidates: any[]): number => {
+        for (const candidate of candidates) {
+          const parsed = parseCount(candidate);
+          if (parsed !== null) {
+            return parsed;
+          }
+        }
+        return 0;
+      };
+
+      const normalizedOrgs = rawOrganizations
+        .filter((org) => org && (org.id || org.organization_id || org.organizationId))
+        .map((org) => {
+          const orgId =
+            getOrgIdentifier(org.id) ??
+            getOrgIdentifier(org.organization_id) ??
+            getOrgIdentifier(org.organizationId) ??
+            getOrgIdentifier(org);
+
+          const countData = (org && typeof org === 'object' && org._count) || {};
+          const locationsArray =
+            (Array.isArray(org?.locations) && org.locations) ||
+            (Array.isArray(org?.sites) && org.sites) ||
+            [];
+
+          const sitesCount = getFirstFiniteCount(
+            org?.sites_count,
+            org?.site_count,
+            org?.locations_count,
+            org?._count?.locations,
+            org?._count?.sites,
+            locationsArray.length
+          );
+
+          const usersCount = getFirstFiniteCount(
+            org?.users_count,
+            org?.user_count,
+            countData.users,
+            usersCountMap.get(orgId || '') ?? undefined
+          );
+
+          const recipesCount = getFirstFiniteCount(
+            org?.recipes_count,
+            org?.recipe_count,
+            countData.recipes
+          );
+
+          const suppliersCount = suppliersCountMap.get(orgId || '') ?? 0;
+          const shoppingListsCount = shoppingListsCountMap.get(orgId || '') ?? 0;
+
+          return {
+            ...org,
+            id: orgId ?? org.id,
+            sites_count: sitesCount,
+            users_count: usersCount,
+            recipes_count: recipesCount,
+            suppliers_count: suppliersCount,
+            shopping_lists_count: shoppingListsCount,
+          };
+        });
+
+      console.log('📋 Normalized organizations for cards:', normalizedOrgs.length);
+      setOrganizations(normalizedOrgs);
     } catch (error) {
       console.error('❌ Error loading organizations:', error);
       setOrganizations([]); // Set empty array on error
@@ -247,6 +453,14 @@ export default function OrganizationsScreen() {
                     <Text style={styles.orgStatValue}>{org.recipes_count || 0}</Text>
                     <Text style={styles.orgStatLabel}>Recipes</Text>
                   </View>
+                  <View style={styles.orgStat}>
+                    <Text style={styles.orgStatValue}>{org.suppliers_count || 0}</Text>
+                    <Text style={styles.orgStatLabel}>Suppliers</Text>
+                  </View>
+                  <View style={styles.orgStat}>
+                    <Text style={styles.orgStatValue}>{org.shopping_lists_count || 0}</Text>
+                    <Text style={styles.orgStatLabel}>Lists</Text>
+                  </View>
                 </View>
                 
                 <Pressable 
@@ -438,7 +652,7 @@ const styles = StyleSheet.create({
   },
   orgActions: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 3,
   },
   editButton: {
     padding: 8,
@@ -448,13 +662,18 @@ const styles = StyleSheet.create({
   },
   orgStats: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
   },
   orgStat: {
     alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: '20%',
+    paddingVertical: 4,
+    marginBottom: 12,
   },
   orgStatValue: {
     fontSize: 24,

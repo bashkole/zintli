@@ -339,6 +339,24 @@ router.post(
   reportsController.generateProfitabilityReport
 );
 
+router.get(
+  '/cost-summary',
+  authenticateToken,
+  reportsController.getCostSummary
+);
+
+router.get(
+  '/expense-analytics',
+  authenticateToken,
+  reportsController.getExpenseAnalytics
+);
+
+router.get(
+  '/supplier-performance',
+  authenticateToken,
+  reportsController.getSupplierPerformance
+);
+
 /**
  * @swagger
  * /api/v1/reports/{reportId}:
