@@ -1,64 +1,72 @@
-import { View, Text, StyleSheet, ScrollView, Pressable } from 'react-native';
+import { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
+import backendService from '../src/services/backend-api';
 
 export default function RecipeDetailScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
-  const recipeId = params.id;
+  const recipeId = String(params.id ?? '');
+  const [recipe, setRecipe] = useState<any>(null);
+  const [products, setProducts] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  // Mock data - will be loaded from backend
-  const recipe = {
-    id: recipeId,
-    name: 'Margherita Pizza',
-    description: 'Classic Italian pizza with fresh mozzarella and basil',
-    yield: {
-      quantity: 4,
-      unit: 'portions',
-      equivalents: [
-        { quantity: 1, unit: 'pizza' },
-        { quantity: 800, unit: 'g' },
-      ],
-    },
-    prep_time: 30,
-    cook_time: 15,
-    ingredients: [
-      { name: 'Pizza Dough', quantity: 400, unit: 'g' },
-      { name: 'Tomato Sauce', quantity: 200, unit: 'g' },
-      { name: 'Mozzarella', quantity: 250, unit: 'g' },
-      { name: 'Fresh Basil', quantity: 10, unit: 'leaves' },
-      { name: 'Olive Oil', quantity: 30, unit: 'ml' },
-    ],
-    nutritional_values: {
-      per_serving: {
-        calories: 285,
-        protein: 12.5,
-        carbs: 38.0,
-        fat: 8.5,
-        fiber: 2.5,
-        sodium: 620,
-      },
-      total: {
-        calories: 1140,
-        protein: 50.0,
-        carbs: 152.0,
-        fat: 34.0,
-        fiber: 10.0,
-        sodium: 2480,
+  useEffect(() => {
+    const load = async () => {
+      if (!recipeId) {
+        setLoading(false);
+        return;
       }
-    },
-    instructions: [
-      'Preheat oven to 250°C (482°F)',
-      'Roll out pizza dough into a circle',
-      'Spread tomato sauce evenly',
-      'Add mozzarella cheese',
-      'Bake for 12-15 minutes until crust is golden',
-      'Top with fresh basil and olive oil',
-      'Serve hot',
-    ],
-  };
+      setLoading(true);
+      try {
+        const [r, prods] = await Promise.all([
+          backendService.getRecipe(recipeId),
+          backendService.getIngredients(),
+        ]);
+        setRecipe(r ?? null);
+        setProducts(Array.isArray(prods) ? prods : []);
+      } catch (e) {
+        setRecipe(null);
+      } finally {
+        setLoading(false);
+      }
+    };
+    load();
+  }, [recipeId]);
+
+  const productById = Object.fromEntries(
+    products.map((p: any) => [String(p.id ?? p.pk), p])
+  );
+
+  const servings = recipe?.servings ?? recipe?.yield?.quantity ?? 1;
+  const yieldUnit = recipe?.yield?.unit ?? 'servings';
+  const prepTime = recipe?.prepTime ?? recipe?.prep_time ?? 0;
+  const cookTime = recipe?.cookTime ?? recipe?.cook_time ?? 0;
+  const instructions = Array.isArray(recipe?.instructions) ? recipe.instructions : [];
+  const ingredients = Array.isArray(recipe?.ingredients) ? recipe.ingredients : [];
+
+  if (loading) {
+    return (
+      <View style={[styles.container, styles.center]}>
+        <ActivityIndicator size="large" color={COLORS.primary} />
+        <Text style={styles.loadingText}>Loading recipe...</Text>
+      </View>
+    );
+  }
+
+  if (!recipe) {
+    return (
+      <View style={[styles.container, styles.center]}>
+        <Text style={styles.loadingText}>Recipe not found</Text>
+        <Pressable onPress={() => router.back()} style={{ marginTop: 16 }}>
+          <Text style={{ color: COLORS.primary }}>Go back</Text>
+        </Pressable>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -77,14 +85,14 @@ export default function RecipeDetailScreen() {
         </Pressable>
       </View>
 
-      <ScrollView style={styles.content}>
-        {/* Recipe Header */}
+      <ScrollView style={styles.content} contentContainerStyle={styles.contentContainer}>
         <View style={styles.recipeHeader}>
           <Text style={styles.recipeName}>{recipe.name}</Text>
-          <Text style={styles.recipeDescription}>{recipe.description}</Text>
+          {recipe.description ? (
+            <Text style={styles.recipeDescription}>{recipe.description}</Text>
+          ) : null}
         </View>
 
-        {/* Yield Info */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Ionicons name="restaurant" size={20} color={COLORS.primary} />
@@ -92,140 +100,87 @@ export default function RecipeDetailScreen() {
           </View>
           <View style={styles.yieldCard}>
             <Text style={styles.yieldMain}>
-              {recipe.yield.quantity} {recipe.yield.unit}
+              {servings} {yieldUnit}
             </Text>
-            {recipe.yield.equivalents.map((eq, index) => (
-              <Text key={index} style={styles.yieldEquivalent}>
-                = {eq.quantity} {eq.unit}
-              </Text>
-            ))}
           </View>
         </View>
 
-        {/* Times */}
-        <View style={styles.timesRow}>
-          <View style={styles.timeCard}>
-            <Ionicons name="time" size={20} color={COLORS.accent} />
-            <Text style={styles.timeValue}>{recipe.prep_time} min</Text>
-            <Text style={styles.timeLabel}>Prep Time</Text>
+        {(prepTime > 0 || cookTime > 0) && (
+          <View style={styles.timesRow}>
+            {prepTime > 0 && (
+              <View style={styles.timeCard}>
+                <Ionicons name="time" size={20} color={COLORS.accent} />
+                <Text style={styles.timeValue}>{prepTime} min</Text>
+                <Text style={styles.timeLabel}>Prep Time</Text>
+              </View>
+            )}
+            {cookTime > 0 && (
+              <View style={styles.timeCard}>
+                <Ionicons name="flame" size={20} color={COLORS.primary} />
+                <Text style={styles.timeValue}>{cookTime} min</Text>
+                <Text style={styles.timeLabel}>Cook Time</Text>
+              </View>
+            )}
+            {(prepTime > 0 || cookTime > 0) && (
+              <View style={styles.timeCard}>
+                <Ionicons name="alarm" size={20} color={COLORS.accent} />
+                <Text style={styles.timeValue}>{prepTime + cookTime} min</Text>
+                <Text style={styles.timeLabel}>Total</Text>
+              </View>
+            )}
           </View>
-          <View style={styles.timeCard}>
-            <Ionicons name="flame" size={20} color={COLORS.primary} />
-            <Text style={styles.timeValue}>{recipe.cook_time} min</Text>
-            <Text style={styles.timeLabel}>Cook Time</Text>
-          </View>
-          <View style={styles.timeCard}>
-            <Ionicons name="alarm" size={20} color={COLORS.accent} />
-            <Text style={styles.timeValue}>{recipe.prep_time + recipe.cook_time} min</Text>
-            <Text style={styles.timeLabel}>Total</Text>
-          </View>
-        </View>
+        )}
 
-        {/* Ingredients */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Ionicons name="nutrition" size={20} color={COLORS.primary} />
             <Text style={styles.sectionTitle}>Ingredients</Text>
           </View>
-          {recipe.ingredients.map((ingredient, index) => (
-            <View key={index} style={styles.ingredientRow}>
-              <View style={styles.ingredientBullet} />
-              <Text style={styles.ingredientText}>
-                {ingredient.quantity} {ingredient.unit} {ingredient.name}
-              </Text>
-            </View>
-          ))}
+          {ingredients.map((ing: any, index: number) => {
+            const pid = String(ing.productId ?? ing.product_id ?? '');
+            const prod = productById[pid];
+            const name = prod?.name ?? ing.name ?? `Ingredient ${index + 1}`;
+            const qty = ing.quantity ?? 0;
+            const unit = ing.unit ?? 'unit';
+            return (
+              <View key={index} style={styles.ingredientRow}>
+                <View style={styles.ingredientBullet} />
+                <Text style={styles.ingredientText}>
+                  {qty} {unit} {name}
+                </Text>
+              </View>
+            );
+          })}
         </View>
 
-        {/* Nutritional Values */}
-        {recipe.nutritional_values && (
+        {instructions.length > 0 && (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Ionicons name="fitness" size={20} color={COLORS.primary} />
-              <Text style={styles.sectionTitle}>Nutritional Information</Text>
+              <Ionicons name="list" size={20} color={COLORS.primary} />
+              <Text style={styles.sectionTitle}>Instructions</Text>
             </View>
-            
-            <View style={styles.nutritionCard}>
-              <Text style={styles.nutritionTitle}>Per Serving</Text>
-              <View style={styles.nutritionGrid}>
-                <View style={styles.nutritionItem}>
-                  <Text style={styles.nutritionValue}>{recipe.nutritional_values.per_serving.calories}</Text>
-                  <Text style={styles.nutritionLabel}>Calories</Text>
+            {instructions.map((step: string | { text?: string }, index: number) => {
+              const text = typeof step === 'string' ? step : (step?.text ?? '');
+              return (
+                <View key={index} style={styles.instructionStep}>
+                  <View style={styles.stepNumber}>
+                    <Text style={styles.stepNumberText}>{index + 1}</Text>
+                  </View>
+                  <Text style={styles.instructionText}>{text}</Text>
                 </View>
-                <View style={styles.nutritionItem}>
-                  <Text style={styles.nutritionValue}>{recipe.nutritional_values.per_serving.protein}g</Text>
-                  <Text style={styles.nutritionLabel}>Protein</Text>
-                </View>
-                <View style={styles.nutritionItem}>
-                  <Text style={styles.nutritionValue}>{recipe.nutritional_values.per_serving.carbs}g</Text>
-                  <Text style={styles.nutritionLabel}>Carbs</Text>
-                </View>
-                <View style={styles.nutritionItem}>
-                  <Text style={styles.nutritionValue}>{recipe.nutritional_values.per_serving.fat}g</Text>
-                  <Text style={styles.nutritionLabel}>Fat</Text>
-                </View>
-                <View style={styles.nutritionItem}>
-                  <Text style={styles.nutritionValue}>{recipe.nutritional_values.per_serving.fiber}g</Text>
-                  <Text style={styles.nutritionLabel}>Fiber</Text>
-                </View>
-                <View style={styles.nutritionItem}>
-                  <Text style={styles.nutritionValue}>{recipe.nutritional_values.per_serving.sodium}mg</Text>
-                  <Text style={styles.nutritionLabel}>Sodium</Text>
-                </View>
-              </View>
-              
-              <View style={styles.nutritionDivider} />
-              
-              <Text style={styles.nutritionTitle}>Total Recipe ({recipe.yield.quantity} servings)</Text>
-              <View style={styles.nutritionGrid}>
-                <View style={styles.nutritionItem}>
-                  <Text style={styles.nutritionValue}>{recipe.nutritional_values.total.calories}</Text>
-                  <Text style={styles.nutritionLabel}>Calories</Text>
-                </View>
-                <View style={styles.nutritionItem}>
-                  <Text style={styles.nutritionValue}>{recipe.nutritional_values.total.protein}g</Text>
-                  <Text style={styles.nutritionLabel}>Protein</Text>
-                </View>
-                <View style={styles.nutritionItem}>
-                  <Text style={styles.nutritionValue}>{recipe.nutritional_values.total.carbs}g</Text>
-                  <Text style={styles.nutritionLabel}>Carbs</Text>
-                </View>
-                <View style={styles.nutritionItem}>
-                  <Text style={styles.nutritionValue}>{recipe.nutritional_values.total.fat}g</Text>
-                  <Text style={styles.nutritionLabel}>Fat</Text>
-                </View>
-                <View style={styles.nutritionItem}>
-                  <Text style={styles.nutritionValue}>{recipe.nutritional_values.total.fiber}g</Text>
-                  <Text style={styles.nutritionLabel}>Fiber</Text>
-                </View>
-                <View style={styles.nutritionItem}>
-                  <Text style={styles.nutritionValue}>{recipe.nutritional_values.total.sodium}mg</Text>
-                  <Text style={styles.nutritionLabel}>Sodium</Text>
-                </View>
-              </View>
-            </View>
+              );
+            })}
           </View>
         )}
 
-        {/* Instructions */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Ionicons name="list" size={20} color={COLORS.primary} />
-            <Text style={styles.sectionTitle}>Instructions</Text>
-          </View>
-          {recipe.instructions.map((step, index) => (
-            <View key={index} style={styles.instructionStep}>
-              <View style={styles.stepNumber}>
-                <Text style={styles.stepNumberText}>{index + 1}</Text>
-              </View>
-              <Text style={styles.instructionText}>{step}</Text>
-            </View>
-          ))}
-        </View>
-
-        {/* Actions */}
         <View style={styles.actionsSection}>
-          <Pressable style={styles.actionButton}>
+          <Pressable
+            style={styles.actionButton}
+            onPress={() => router.push({
+              pathname: '/add-recipe-to-shopping',
+              params: { recipeId },
+            })}
+          >
             <Ionicons name="cart" size={20} color={COLORS.background} />
             <Text style={styles.actionButtonText}>Add to Shopping List</Text>
           </Pressable>
@@ -243,6 +198,15 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
+  },
+  center: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    marginTop: 12,
+    fontSize: 16,
+    color: COLORS.textSecondary,
   },
   header: {
     flexDirection: 'row',
@@ -262,7 +226,10 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
+  },
+  contentContainer: {
     padding: 16,
+    paddingBottom: 80,
   },
   recipeHeader: {
     marginBottom: 24,

@@ -19,10 +19,15 @@ export const config = {
   appOwner: {
     email: (process.env['APP_OWNER_EMAIL'] || 'admin@zintli.app').toLowerCase(),
   },
+  // Deprecated: Django removed. Backend is FastAPI only (port 8018).
   legacyApi: {
-    baseUrl: process.env['LEGACY_API_BASE_URL'] || 'http://217.154.113.94:18080',
+    baseUrl: process.env['LEGACY_API_BASE_URL'] || 'http://127.0.0.1:8018',
     fallbackBaseUrls: parseList(process.env['LEGACY_API_FALLBACK_BASE_URLS']),
     timeoutMs: parseInteger(process.env['LEGACY_API_TIMEOUT_MS'], 10000),
+  },
+  catalog: {
+    organizationId: process.env['PUBLIC_CATALOG_ORG_ID'] || '00000000-0000-0000-0000-000000000000',
+    organizationName: process.env['PUBLIC_CATALOG_ORG_NAME'] || 'Global Catalog',
   },
   
   // Database
@@ -46,17 +51,22 @@ export const config = {
   
   // CORS
   cors: {
-    origins: corsOrigins.length > 0 ? corsOrigins : ['http://localhost:3000', 'http://localhost:3001'],
+    origins: corsOrigins.length > 0 ? corsOrigins : 
+      process.env['NODE_ENV'] === 'production' 
+        ? ['https://zintli.app', 'https://www.zintli.app']
+        : ['http://localhost:3000', 'http://localhost:3001'],
   },
   
   // Email
   email: {
-    host: process.env['EMAIL_HOST'] || 'smtp.gmail.com',
+    host: process.env['EMAIL_HOST'] || 'mail.zintli.app',
     port: parseInteger(process.env['EMAIL_PORT'], 587),
     secure: process.env['EMAIL_SECURE'] === 'true',
     user: process.env['EMAIL_USER'] || '',
-    password: process.env['EMAIL_PASSWORD'] || '',
+    // Support both EMAIL_PASSWORD and EMAIL_PASS for backward compatibility
+    password: process.env['EMAIL_PASSWORD'] || process.env['EMAIL_PASS'] || '',
     from: process.env['EMAIL_FROM'] || 'noreply@zintli.app',
+    fallbackHosts: parseList(process.env['EMAIL_FALLBACK_HOSTS']),
   },
   
   // Security

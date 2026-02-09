@@ -1,5 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
+import { recipeRepository, supplierRepository, productRepository } from '@/repositories';
+import { prisma } from '@/config/database';
 
 export interface IngredientCost {
   productId: string;
@@ -29,7 +31,7 @@ export interface CostCalculationOptions {
 }
 
 export class CostingService {
-  constructor(private prisma: PrismaClient) {}
+  constructor(private prisma: PrismaClient = prisma) {}
 
   /**
    * Calculate the cost of a recipe based on current supplier prices
@@ -40,19 +42,16 @@ export class CostingService {
     locationId?: string,
     options: CostCalculationOptions = {}
   ): Promise<RecipeCostResult> {
-    const recipe = await this.prisma.recipe.findFirst({
-      where: {
-        id: recipeId,
-        organizationId,
-        ...(locationId && { locationId })
-      },
-      include: {
-        organization: true
-      }
-    });
+    // Use repository to find recipe
+    const recipe = await recipeRepository.findById(recipeId);
 
-    if (!recipe) {
+    if (!recipe || recipe.organizationId !== organizationId) {
       throw new Error('Recipe not found');
+    }
+
+    // Verify location if specified
+    if (locationId && recipe.locationId !== locationId) {
+      throw new Error('Recipe location mismatch');
     }
 
     const ingredients = recipe.ingredients as any[];
@@ -95,15 +94,10 @@ export class CostingService {
   ): Promise<IngredientCost> {
     const { productId, quantity, unit } = ingredient;
 
-    // Get the product details
-    const product = await this.prisma.product.findFirst({
-      where: {
-        id: productId,
-        organizationId
-      }
-    });
+    // Get the product details using repository
+    const product = await productRepository.findById(productId);
 
-    if (!product) {
+    if (!product || product.organizationId !== organizationId) {
       throw new Error(`Product not found: ${productId}`);
     }
 

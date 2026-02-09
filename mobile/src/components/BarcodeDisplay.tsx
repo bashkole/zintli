@@ -99,8 +99,8 @@ export default function BarcodeDisplay({
   bars.push({ x: currentX, width: barWidth, height: height });
 
   return (
-    <View style={styles.container}>
-      <Svg width={currentX} height={height} viewBox={`0 0 ${currentX} ${height}`}>
+    <View style={[styles.container, { minWidth: width, minHeight: height }]}>
+      <Svg width={currentX} height={height} viewBox={`0 0 ${currentX} ${height}`} style={styles.svg}>
         {bars.map((bar, index) => (
           <Rect
             key={index}
@@ -108,7 +108,7 @@ export default function BarcodeDisplay({
             y={0}
             width={bar.width}
             height={bar.height}
-            fill="#FFFFFF"
+            fill="#000000"
           />
         ))}
       </Svg>

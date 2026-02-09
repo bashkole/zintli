@@ -31,8 +31,8 @@ import {
   DeliveryStatus,
   InvoiceStatus
 } from '../models/supplier';
-
-const prisma = new PrismaClient();
+import { supplierRepository, locationRepository, productRepository } from '@/repositories';
+import { prisma } from '@/config/database';
 
 export class SupplierService {
   private normalizeSupplierData(
@@ -48,21 +48,23 @@ export class SupplierService {
 
     if ('description' in normalized) {
       const description = normalized.description as string | undefined;
-      delete normalized.description;
       if (description !== undefined) {
         const trimmed = description?.trim?.() ?? '';
-        normalized.notes =
-          normalized.notes !== undefined
-            ? normalized.notes
-            : trimmed.length > 0
-              ? trimmed
-              : '';
+        normalized.description = trimmed.length > 0 ? trimmed : null;
+        const hasNotes =
+          typeof normalized.notes === 'string' && normalized.notes.trim().length > 0;
+        if (!hasNotes && trimmed.length > 0) {
+          normalized.notes = trimmed;
+        }
       }
     }
 
     if ('logoUri' in normalized) {
-      // TODO: Persist logoUri once the suppliers table includes a dedicated column.
-      delete normalized.logoUri;
+      const logoUri = normalized.logoUri as string | undefined;
+      if (logoUri !== undefined) {
+        const trimmed = logoUri?.trim?.() ?? '';
+        normalized.logoUri = trimmed.length > 0 ? trimmed : null;
+      }
     }
 
     return normalized;
@@ -72,122 +74,185 @@ export class SupplierService {
   async createSupplier(organizationId: string, data: CreateSupplierDto): Promise<Supplier> {
     const supplierData = this.normalizeSupplierData(data, { preserveAccounts: true });
 
-    const supplier = await prisma.supplier.create({
-      data: {
-        ...(supplierData as CreateSupplierDto),
-        organizationId,
-        accounts: data.accounts ? {
-          create: data.accounts.map(account => ({
-            ...account,
-            supplierId: undefined // Will be set by Prisma
-          }))
-        } : undefined
-      },
-      include: {
-        accounts: {
-          include: {
-            location: true
-          }
-        }
-      }
+    // Create supplier via repository
+    const supplier = await supplierRepository.create({
+      name: supplierData.name as string,
+      contactPerson: supplierData.contactPerson as string | null | undefined,
+      email: supplierData.email as string | null | undefined,
+      phone: supplierData.phone as string | null | undefined,
+      address: supplierData.address as any,
+      organizationId,
+      isActive: supplierData.isActive as boolean | undefined ?? true,
+      notes: supplierData.notes as string | null | undefined,
+      description: supplierData.description as string | null | undefined,
+      logoUri: supplierData.logoUri as string | null | undefined,
     });
 
-    return supplier as Supplier;
+    // Create accounts if provided (using Prisma directly for now - SupplierAccount repository not created yet)
+    if (data.accounts && data.accounts.length > 0) {
+      await Promise.all(
+        data.accounts.map(account =>
+          prisma.supplierAccount.create({
+            data: {
+              ...account,
+              supplierId: supplier.id,
+            },
+          })
+        )
+      );
+
+      // Reload supplier with accounts
+      const supplierWithAccounts = await supplierRepository.findById(supplier.id);
+      return this.mapSupplierResponse(supplierWithAccounts as Supplier);
+    }
+
+    return this.mapSupplierResponse(supplier as Supplier);
   }
 
   async getSuppliers(organizationId: string, query: SupplierQuery = {}): Promise<{ suppliers: Supplier[]; total: number }> {
     const { search, isActive, locationId, page = 1, limit = 10, sortBy = 'name', sortOrder = 'asc' } = query;
     const skip = (page - 1) * limit;
 
-    const where: any = {
+    // Build where clause
+    let where: any = {
       organizationId,
       // Default to only active suppliers unless explicitly requesting inactive
       isActive: isActive !== undefined ? isActive : true,
-      ...(search && {
+    };
+
+    // Add search condition
+    if (search) {
+      const searchResults = await supplierRepository.search(search, organizationId, {
+        skip,
+        take: limit,
+        orderBy: { [sortBy]: sortOrder },
+      });
+      const searchTotal = await supplierRepository.count({
+        organizationId,
+        isActive: isActive !== undefined ? isActive : true,
         OR: [
           { name: { contains: search, mode: 'insensitive' } },
           { contactPerson: { contains: search, mode: 'insensitive' } },
-          { email: { contains: search, mode: 'insensitive' } }
-        ]
-      }),
-      ...(locationId && {
-        accounts: {
-          some: {
-            locationId
-          }
-        }
-      })
-    };
+          { email: { contains: search, mode: 'insensitive' } },
+        ],
+      });
 
-    const [suppliers, total] = await Promise.all([
-      prisma.supplier.findMany({
-        where,
-        include: {
-          accounts: {
-            include: {
-              location: true
-            }
-          }
+      // Filter by location if specified
+      let filteredSuppliers = searchResults;
+      if (locationId) {
+        filteredSuppliers = searchResults.filter(supplier =>
+          supplier.accounts?.some(account => account.locationId === locationId)
+        );
+      }
+
+      return {
+        suppliers: filteredSuppliers.map(supplier => this.mapSupplierResponse(supplier as Supplier)),
+        total: searchTotal,
+      };
+    }
+
+    // Add location filter
+    if (locationId) {
+      where.accounts = {
+        some: {
+          locationId,
         },
-        orderBy: { [sortBy]: sortOrder },
+      };
+    }
+
+    console.log(`🔍 getSuppliers query:`, JSON.stringify(where, null, 2));
+    
+    // Use repository for query
+    const [suppliers, total] = await Promise.all([
+      supplierRepository.findMany(where, {
         skip,
-        take: limit
+        take: limit,
+        orderBy: { [sortBy]: sortOrder },
       }),
-      prisma.supplier.count({ where })
+      supplierRepository.count(where),
     ]);
 
-    return { suppliers: suppliers as Supplier[], total };
+    console.log(`🔍 Found ${suppliers.length} suppliers in database (total: ${total})`);
+    if (suppliers.length > 0) {
+      console.log(`🔍 First supplier:`, { id: suppliers[0].id, name: suppliers[0].name, isActive: suppliers[0].isActive });
+    }
+
+    return {
+      suppliers: suppliers.map(supplier => this.mapSupplierResponse(supplier as Supplier)),
+      total,
+    };
   }
 
   async getSupplierById(id: string, organizationId: string): Promise<Supplier | null> {
-    const supplier = await prisma.supplier.findFirst({
-      where: { id, organizationId },
+    const supplier = await supplierRepository.findById(id);
+    
+    if (!supplier || supplier.organizationId !== organizationId) {
+      return null;
+    }
+
+    // Get products (using Prisma directly for now - SupplierProduct repository not created yet)
+    const supplierProducts = await prisma.supplierProduct.findMany({
+      where: { supplierId: id },
       include: {
-        accounts: {
-          include: {
-            location: true
-          }
-        },
-        products: {
-          include: {
-            product: true
-          }
-        }
-      }
+        product: true,
+      },
     });
 
-    return supplier as Supplier | null;
+    const supplierWithProducts = {
+      ...supplier,
+      products: supplierProducts,
+    };
+
+    return this.mapSupplierResponse(supplierWithProducts as Supplier);
   }
 
   async updateSupplier(id: string, organizationId: string, data: UpdateSupplierDto): Promise<Supplier | null> {
+    // Verify supplier exists and belongs to organization
+    const existingSupplier = await supplierRepository.findById(id);
+    if (!existingSupplier || existingSupplier.organizationId !== organizationId) {
+      return null;
+    }
+
     const supplierData = this.normalizeSupplierData(data);
 
-    const supplier = await prisma.supplier.updateMany({
-      where: { id, organizationId },
-      data: supplierData
+    // Update supplier via repository
+    const updatedSupplier = await supplierRepository.update(id, {
+      name: supplierData.name as string | undefined,
+      contactPerson: supplierData.contactPerson as string | null | undefined,
+      email: supplierData.email as string | null | undefined,
+      phone: supplierData.phone as string | null | undefined,
+      address: supplierData.address as any,
+      isActive: supplierData.isActive as boolean | undefined,
+      notes: supplierData.notes as string | null | undefined,
+      description: supplierData.description as string | null | undefined,
+      logoUri: supplierData.logoUri as string | null | undefined,
     });
-
-    if (supplier.count === 0) return null;
 
     return this.getSupplierById(id, organizationId);
   }
 
   async deleteSupplier(id: string, organizationId: string): Promise<boolean> {
-    const result = await prisma.supplier.updateMany({
-      where: { id, organizationId },
-      data: { isActive: false }
-    });
+    // Verify supplier exists and belongs to organization
+    const existingSupplier = await supplierRepository.findById(id);
+    if (!existingSupplier || existingSupplier.organizationId !== organizationId) {
+      return false;
+    }
 
-    return result.count > 0;
+    // Soft delete (deactivate) via repository
+    await supplierRepository.deactivate(id);
+    return true;
   }
 
   // Product CRUD operations
   async createProduct(organizationId: string, data: CreateProductDto): Promise<Product> {
-    const product = await prisma.product.create({
-      data: {
-        ...data,
-        organizationId
-      }
+    const product = await productRepository.create({
+      name: data.name,
+      description: data.description || null,
+      category: data.category,
+      sku: data.sku || null,
+      unit: data.unit,
+      organizationId,
+      isActive: data.isActive !== undefined ? data.isActive : true,
     });
 
     return product as Product;
@@ -197,65 +262,86 @@ export class SupplierService {
     const { search, category, isActive, page = 1, limit = 10, sortBy = 'name', sortOrder = 'asc' } = query;
     const skip = (page - 1) * limit;
 
-    const where: any = {
-      organizationId,
-      ...(isActive !== undefined && { isActive }),
-      ...(search && {
+    let products: Product[];
+    let total: number;
+
+    if (search) {
+      // Use repository search method
+      products = await productRepository.search(search, organizationId, {
+        skip,
+        take: limit,
+        orderBy: { [sortBy]: sortOrder },
+      });
+      total = await productRepository.count({
+        organizationId,
+        ...(isActive !== undefined && { isActive }),
         OR: [
           { name: { contains: search, mode: 'insensitive' } },
           { description: { contains: search, mode: 'insensitive' } },
-          { sku: { contains: search, mode: 'insensitive' } }
-        ]
-      }),
-      ...(category && { category })
-    };
+          { sku: { contains: search, mode: 'insensitive' } },
+        ],
+      });
+    } else {
+      // Build where clause
+      const where: any = {
+        organizationId,
+        ...(isActive !== undefined && { isActive }),
+        ...(category && { category }),
+      };
 
-    const [products, total] = await Promise.all([
-      prisma.product.findMany({
-        where,
-        orderBy: { [sortBy]: sortOrder },
-        skip,
-        take: limit
-      }),
-      prisma.product.count({ where })
-    ]);
+      [products, total] = await Promise.all([
+        productRepository.findMany(where, {
+          skip,
+          take: limit,
+          orderBy: { [sortBy]: sortOrder },
+        }),
+        productRepository.count(where),
+      ]);
+    }
 
     return { products: products as Product[], total };
   }
 
   async getProductById(id: string, organizationId: string): Promise<Product | null> {
-    const product = await prisma.product.findFirst({
-      where: { id, organizationId },
-      include: {
-        supplierProducts: {
-          include: {
-            supplier: true
-          }
-        }
-      }
-    });
+    const product = await productRepository.findById(id);
+    
+    if (!product || product.organizationId !== organizationId) {
+      return null;
+    }
 
-    return product as Product | null;
+    return product as Product;
   }
 
   async updateProduct(id: string, organizationId: string, data: UpdateProductDto): Promise<Product | null> {
-    const product = await prisma.product.updateMany({
-      where: { id, organizationId },
-      data
+    // Verify product exists and belongs to organization
+    const existingProduct = await productRepository.findById(id);
+    if (!existingProduct || existingProduct.organizationId !== organizationId) {
+      return null;
+    }
+
+    // Update product via repository
+    const updatedProduct = await productRepository.update(id, {
+      name: data.name,
+      description: data.description !== undefined ? data.description : undefined,
+      category: data.category,
+      sku: data.sku !== undefined ? data.sku : undefined,
+      unit: data.unit,
+      isActive: data.isActive !== undefined ? data.isActive : undefined,
     });
 
-    if (product.count === 0) return null;
-
-    return this.getProductById(id, organizationId);
+    return updatedProduct as Product;
   }
 
   async deleteProduct(id: string, organizationId: string): Promise<boolean> {
-    const result = await prisma.product.updateMany({
-      where: { id, organizationId },
-      data: { isActive: false }
-    });
+    // Verify product exists and belongs to organization
+    const existingProduct = await productRepository.findById(id);
+    if (!existingProduct || existingProduct.organizationId !== organizationId) {
+      return false;
+    }
 
-    return result.count > 0;
+    // Soft delete (deactivate) via repository
+    await productRepository.deactivate(id);
+    return true;
   }
 
   // Order management
@@ -710,6 +796,25 @@ export class SupplierService {
     return { metrics: metrics as PerformanceMetric[], total };
   }
 
+  private mapSupplierResponse<T extends Supplier | null>(supplier: T): T {
+    if (!supplier) {
+      return supplier;
+    }
+
+    const description =
+      supplier.description && supplier.description.trim().length > 0
+        ? supplier.description
+        : supplier.notes ?? null;
+
+    const mapped = {
+      ...supplier,
+      description,
+      logoUri: supplier.logoUri ?? null
+    } as Supplier;
+
+    return mapped as T;
+  }
+
   // Helper methods
   private async generateOrderNumber(organizationId: string): Promise<string> {
     const count = await prisma.order.count({
@@ -735,7 +840,17 @@ export class SupplierService {
   // Supplier account methods
   async getSupplierAccounts(organizationId: string): Promise<SupplierAccount[]> {
     return await prisma.supplierAccount.findMany({
-      where: { organizationId },
+      where: {
+        isActive: true,
+        supplier: {
+          organizationId,
+          isActive: true,
+        },
+        location: {
+          organizationId,
+          isActive: true,
+        },
+      },
       include: {
         supplier: true,
         location: true,
@@ -744,15 +859,66 @@ export class SupplierService {
   }
 
   async createSupplierAccount(data: any, organizationId: string): Promise<SupplierAccount> {
+    const supplierId = data.supplierId ?? data.supplier_id;
+    const locationId = data.locationId ?? data.location_id;
+
+    if (!supplierId) {
+      throw new Error('Supplier ID is required');
+    }
+
+    if (!locationId) {
+      throw new Error('Location ID is required');
+    }
+
+    // Verify supplier and location using repositories
+    const [supplier, location] = await Promise.all([
+      supplierRepository.findById(supplierId),
+      locationRepository.findById(locationId),
+    ]);
+
+    if (!supplier || supplier.organizationId !== organizationId || !supplier.isActive) {
+      throw new Error('Supplier not found or unauthorized');
+    }
+
+    if (!location || location.organizationId !== organizationId || !location.isActive) {
+      throw new Error('Location not found or unauthorized');
+    }
+
+    // Create account (using Prisma directly for now - SupplierAccount repository not created yet)
     return await prisma.supplierAccount.create({
       data: {
-        ...data,
-        organizationId,
+        supplierId,
+        locationId,
+        accountNumber: data.accountNumber ?? data.account_number ?? null,
+        creditTerms: data.creditTerms ?? data.credit_terms ?? null,
+        isActive: data.isActive ?? true,
       },
       include: {
         supplier: true,
         location: true,
       },
+    });
+  }
+
+  async deleteSupplierAccount(accountId: string, organizationId: string): Promise<void> {
+    const account = await prisma.supplierAccount.findFirst({
+      where: {
+        id: accountId,
+        supplier: {
+          organizationId,
+        },
+        location: {
+          organizationId,
+        },
+      },
+    });
+
+    if (!account) {
+      throw new Error('Supplier account not found or unauthorized');
+    }
+
+    await prisma.supplierAccount.delete({
+      where: { id: accountId },
     });
   }
 }

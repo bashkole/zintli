@@ -2,7 +2,7 @@ import React, { createContext, useContext, useReducer, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthState, User, Site } from '../types';
 import apiService from '../services/api';
-import { API_CONFIG, buildUrl } from '../config/api';
+import { API_CONFIG, API_ENDPOINTS, buildUrl } from '../config/api';
 
 interface AuthContextType extends AuthState {
   login: (email: string, password: string) => Promise<void>;
@@ -88,7 +88,7 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(authReducer, initialState);
 
-  // Load stored auth state on app start
+  // Load stored auth state on app start - CRITICAL: This must complete before any API calls
   useEffect(() => {
     loadStoredAuth();
   }, []);
@@ -105,16 +105,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         hasSite: !!storedSite,
         hasToken: !!storedToken,
         hasRefreshToken: !!storedRefreshToken,
+        tokenLength: storedToken?.length || 0,
+        refreshTokenLength: storedRefreshToken?.length || 0,
       });
       
-      // Always load tokens if they exist, even if user/site are missing
+      // CRITICAL: Always load tokens FIRST if they exist, even if user/site are missing
+      // This ensures API calls can work even if user/site data is missing
       if (storedToken) {
         apiService.setToken(storedToken);
-        console.log('🔑 Token loaded from storage');
+        console.log('🔑 Token loaded from storage and set in API service');
+        
+        // Verify token was actually set
+        const verifyToken = apiService.getToken();
+        if (!verifyToken || verifyToken !== storedToken) {
+          console.error('❌ CRITICAL: Token was not properly set in API service!');
+          console.error('❌ Expected:', storedToken.substring(0, 20) + '...');
+          console.error('❌ Got:', verifyToken?.substring(0, 20) + '...' || 'null');
+        } else {
+          console.log('✅ Token verified in API service');
+        }
+      } else {
+        console.warn('⚠️ No token found in storage - user needs to log in');
       }
+      
       if (storedRefreshToken) {
         apiService.setRefreshToken(storedRefreshToken);
         console.log('🔄 Refresh token loaded from storage');
+        
+        // Verify refresh token was set
+        const verifyRefreshToken = apiService.getRefreshToken();
+        if (!verifyRefreshToken || verifyRefreshToken !== storedRefreshToken) {
+          console.error('❌ CRITICAL: Refresh token was not properly set in API service!');
+        } else {
+          console.log('✅ Refresh token verified in API service');
+        }
       }
       
       if (storedUser && storedSite) {
@@ -138,7 +162,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: 'LOGIN_START' });
     
     try {
-      const loginUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/auth/login');
+      const base = API_CONFIG.BASE_URL;
+      const loginPath = API_ENDPOINTS.AUTH.LOGIN;
+const loginUrl = buildUrl(base, loginPath);
       console.log('📡 Making login request to:', loginUrl);
       const response = await apiService.request(loginUrl, {
         method: 'POST',
@@ -148,50 +174,96 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       console.log('📡 Login response received:', {
         success: response.success,
         hasData: !!response.data,
-        dataSuccess: response.data?.success
+        responseKeys: response.data ? Object.keys(response.data) : [],
+        responseData: JSON.stringify(response.data).substring(0, 200)
       });
 
-      if (!response.success || !response.data?.success) {
-        throw new Error(response.error || response.data?.message || 'Login failed');
+      if (!response.success) {
+        throw new Error(response.error || 'Login failed');
       }
 
-      // The API service returns the full server response as response.data
-      // Server response structure: { success: true, data: { user, tokens } }
-      const { user, tokens } = response.data.data;
+      // API returns: { tokens: {...}, user: {...} }
+      // API service wraps it as: { success: true, data: { token, user }, status: 200 }
+      // So response.data is { token: "...", user: {...} }
+      const responseData = response.data;
+      
+      console.log('🔍 Parsing response data:', {
+        hasResponseData: !!responseData,
+        responseDataType: typeof responseData,
+        hasToken: !!responseData?.token,
+        hasUser: !!responseData?.user,
+        hasData: !!responseData?.data,
+        keys: responseData ? Object.keys(responseData) : []
+      });
+      
+      // Handle both old format (nested) and new format (flat)
+      let token: string | undefined;
+      let user: any;
+      
+      if (responseData?.tokens?.accessToken) {
+        // FastAPI format: { user, tokens: { accessToken, refreshToken, expiresIn } }
+        token = responseData.tokens.accessToken;
+        user = responseData.user;
+        if (responseData.tokens.refreshToken) {
+          apiService.setRefreshToken(responseData.tokens.refreshToken);
+          await AsyncStorage.setItem('refreshToken', responseData.tokens.refreshToken);
+          console.log('🔄 Refresh token stored (FastAPI format)');
+        }
+      } else if (responseData?.data?.tokens?.accessToken) {
+        // Nested format: { success: true, data: { user, tokens: { accessToken, refreshToken } } }
+        token = responseData.data.tokens.accessToken;
+        user = responseData.data.user;
+        if (responseData.data.tokens.refreshToken) {
+          apiService.setRefreshToken(responseData.data.tokens.refreshToken);
+          await AsyncStorage.setItem('refreshToken', responseData.data.tokens.refreshToken);
+          console.log('🔄 Refresh token stored (nested format)');
+        }
+      } else if (responseData?.token) {
+        // API format: { tokens: {...}, user: {...} }
+        token = responseData.token;
+        user = responseData.user;
+        console.log('Token found in response.data');
+      } else if (responseData?.data?.token) {
+        // Double-wrapped: { data: { token, user } }
+        token = responseData.data.token;
+        user = responseData.data.user;
+        console.log('✅ Using double-wrapped format');
+      } else {
+        console.error('❌ Could not find token in response:', {
+          responseData,
+          hasToken: !!responseData?.token,
+          hasData: !!responseData?.data,
+          allKeys: responseData ? Object.keys(responseData) : []
+        });
+        throw new Error('Invalid login response format - no token found. Response: ' + JSON.stringify(responseData));
+      }
       
       console.log('🔍 Login response data:', {
         hasUser: !!user,
-        hasTokens: !!tokens,
-        hasAccessToken: !!tokens?.accessToken,
-        hasRefreshToken: !!tokens?.refreshToken
+        hasToken: !!token,
+        userId: user?.id,
+        userEmail: user?.email
       });
       
-      if (!user || !tokens) {
-        throw new Error('Invalid login response format');
+      if (!user || !token) {
+        throw new Error('Invalid login response format - missing user or token');
       }
       
-      // Set the JWT tokens in the API service
-      if (tokens?.accessToken) {
-        apiService.setToken(tokens.accessToken);
-        await AsyncStorage.setItem('token', tokens.accessToken);
-        console.log('🔑 Access token stored and set in API service');
-        
-        // Verify token was set
-        const verifyToken = apiService.getToken();
-        console.log('🔍 Token verification after login:', { 
-          set: !!verifyToken, 
-          length: verifyToken?.length || 0 
-        });
-      } else {
-        console.error('❌ No access token in login response');
-      }
+      // Set the token in the API service
+      apiService.setToken(token);
+      await AsyncStorage.setItem('token', token);
+      console.log('🔑 Token stored and set in API service');
       
-      if (tokens?.refreshToken) {
-        apiService.setRefreshToken(tokens.refreshToken);
-        await AsyncStorage.setItem('refreshToken', tokens.refreshToken);
-        console.log('🔄 Refresh token stored');
-      } else {
-        console.error('❌ No refresh token in login response');
+      // Verify token was set
+      const verifyToken = apiService.getToken();
+      console.log('🔍 Token verification after login:', { 
+        set: !!verifyToken, 
+        length: verifyToken?.length || 0,
+        matches: verifyToken === token
+      });
+      
+      if (!verifyToken) {
+        throw new Error('Failed to set authentication token');
       }
       
       // Store auth state
@@ -207,9 +279,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await AsyncStorage.setItem('currentSite', JSON.stringify(site));
       
       dispatch({ type: 'LOGIN_SUCCESS', payload: { user, site } });
-    } catch (error) {
-      console.error('Login error:', error);
-      dispatch({ type: 'LOGIN_FAILURE', payload: error.message });
+      console.log('✅ Login successful - user authenticated');
+    } catch (error: any) {
+      const errorMessage = error?.message || error?.toString() || 'Login failed';
+      console.error('❌ Login error:', errorMessage);
+      console.error('❌ Error details:', error);
+      console.error('❌ Error stack:', error?.stack);
+      dispatch({ type: 'LOGIN_FAILURE', payload: errorMessage });
     }
   };
 

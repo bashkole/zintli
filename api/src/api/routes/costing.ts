@@ -12,7 +12,7 @@ const router = Router();
 
 /**
  * @swagger
- * /api/v1/costing/recipes/{recipeId}/calculate:
+ * /api/costing/recipes/{recipeId}/calculate:
  *   post:
  *     summary: Calculate recipe cost
  *     tags: [Costing]
@@ -105,7 +105,7 @@ router.post(
 
 /**
  * @swagger
- * /api/v1/costing/recipes/{recipeId}/latest:
+ * /api/costing/recipes/{recipeId}/latest:
  *   get:
  *     summary: Get latest recipe cost
  *     tags: [Costing]
@@ -162,7 +162,7 @@ router.get(
 
 /**
  * @swagger
- * /api/v1/costing/recipes/{recipeId}/trend:
+ * /api/costing/recipes/{recipeId}/trend:
  *   get:
  *     summary: Get recipe cost trend
  *     tags: [Costing]
@@ -224,7 +224,7 @@ router.get(
 
 /**
  * @swagger
- * /api/v1/costing/recipes/{recipeId}/variance:
+ * /api/costing/recipes/{recipeId}/variance:
  *   get:
  *     summary: Calculate recipe cost variance
  *     tags: [Costing]
@@ -286,7 +286,7 @@ router.get(
 
 /**
  * @swagger
- * /api/v1/costing/recalculate-all:
+ * /api/costing/recalculate-all:
  *   post:
  *     summary: Recalculate all recipe costs
  *     tags: [Costing]

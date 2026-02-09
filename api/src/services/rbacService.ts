@@ -3,6 +3,7 @@ import { prisma } from '@/config/database';
 import { config } from '@/config/config';
 import { CustomError } from '@/api/middleware/errorHandler';
 import { AuthenticatedRequest } from '@/api/middleware/auth';
+import { userRepository, recipeRepository } from '@/repositories';
 
 export interface Permission {
   resource: string;
@@ -51,17 +52,7 @@ export class RBACService {
 
   async getUserPermissions(userId: string): Promise<Permission[]> {
     try {
-      const user = await prisma.user.findUnique({
-        where: { id: userId },
-        include: {
-          role: {
-            select: {
-              name: true,
-              permissions: true,
-            },
-          },
-        },
-      });
+      const user = await userRepository.findById(userId);
 
       if (!user) {
         throw new CustomError('User not found', 404);
@@ -155,10 +146,7 @@ export class RBACService {
 
       // For location-specific resources, check location access
       if (resource === 'recipes' && resourceId) {
-        const recipe = await prisma.recipe.findUnique({
-          where: { id: resourceId },
-          select: { locationId: true },
-        });
+        const recipe = await recipeRepository.findById(resourceId);
 
         if (recipe?.locationId) {
           return this.checkUserLocationAccess(userId, recipe.locationId);

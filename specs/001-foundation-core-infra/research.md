@@ -8,7 +8,7 @@
 
 ## Network & Port Alignment
 
-- **Modern API (`api`)** – `http://localhost:3000/ai/v1` (reverse-proxied in staging/production). All new contracts live here and must be documented via OpenAPI.
+- **Modern API (`api`)** – `http://localhost:3000/api/v1` (reverse-proxied in staging/production). All new contracts live here and must be documented via OpenAPI.
 - **Admin Web (`web`)** – `http://localhost:3001`. Consumes the modern API; ensure `CORS_ORIGINS` includes this port.
 - **Legacy Django (`legacy-api`)** – `http://217.154.113.94:18080` (or `http://localhost:18080` when running locally). Only compatibility shims and migration jobs should call it.
 - **Redis** – `redis://localhost:6379` for caches and job coordination shared across services.
@@ -189,7 +189,7 @@ Port changes require updates to the constitution, this section, and the environm
 
 ### Verification Approach
 - **Release Smoke Checklists**: Manual walkthrough of auth, organization management, and recipe CRUD before each deployment.
-- **Contract Scripts**: Targeted HTTP scripts validate critical `ai/v1` endpoints (`auth`, `organizations`, `recipes`) and legacy proxy health.
+- **Contract Scripts**: Targeted HTTP scripts validate critical `api/v1` endpoints (`auth`, `organizations`, `recipes`) and legacy proxy health.
 - **Monitoring Dashboards**: Log streams and metrics alarms on ports `3000` and `18080` surface regressions quickly.
 - **Migration Audits**: When retiring a legacy route, document the change and re-run smoke scripts against both modern and legacy endpoints.
 

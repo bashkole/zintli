@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document analyzes the existing Vue.js pages in the Tandoor codebase to identify which implementations are relevant for Zintli's React Native mobile app, flags those that should be removed, and creates a translation checklist for the React Native implementation.
+This document analyzes the existing Vue.js pages in the Zintli codebase to identify which implementations are relevant for Zintli's React Native mobile app, flags those that should be removed, and creates a translation checklist for the React Native implementation.
 
 ---
 

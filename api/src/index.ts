@@ -32,6 +32,11 @@ import { connectRedis } from '@/config/redis';
 
 const app = express();
 
+// Trust proxy - required when behind reverse proxy (nginx/apache)
+// This allows Express to correctly identify client IPs and handle X-Forwarded-* headers
+// Only trust the first proxy (more secure than trusting all)
+app.set('trust proxy', 1);
+
 // Security middleware
 app.use(helmet());
 app.use(cors({
@@ -40,10 +45,15 @@ app.use(cors({
 }));
 
 // Rate limiting
+// Note: With trust proxy enabled, we need to be careful about IP-based rate limiting
+// The limiter will use the X-Forwarded-For header when trust proxy is set
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 100, // limit each IP to 100 requests per windowMs
-  message: 'Too many requests from this IP, please try again later.'
+  message: 'Too many requests from this IP, please try again later.',
+  // Use standardHeaders and legacyHeaders for better compatibility
+  standardHeaders: true,
+  legacyHeaders: false,
 });
 app.use(limiter);
 
@@ -54,6 +64,16 @@ app.use(compression());
 // Body parsing
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// Handle trailing slashes - redirect to non-trailing slash version
+// Use 308 (Permanent Redirect) so the request method and body are preserved (301 would turn POST into GET)
+app.use((req, res, next) => {
+  if (req.path.length > 1 && req.path.endsWith('/')) {
+    const query = req.url.slice(req.path.length);
+    return res.redirect(308, req.path.slice(0, -1) + query);
+  }
+  next();
+});
 
 // Swagger documentation
 const swaggerOptions = {
@@ -88,38 +108,39 @@ app.get('/health', (_req, res) => {
 });
 
 // API routes
-app.use('/api/v1/auth', authRoutes);
-// Legacy compatibility mounts for mobile client expecting Django-style paths
 app.use('/api/auth', authRoutes);
-app.use('/api/v1/users', userRoutes);
-app.use('/api/users', userRoutes);
+// Legacy compatibility mounts for mobile client expecting Django-style paths
 app.use('/api/user', userRoutes); // Legacy Django-style singular endpoint
-app.use('/api/v1/roles', roleRoutes);
+app.use('/api/users', userRoutes);
 app.use('/api/roles', roleRoutes);
-app.use('/api/v1/organizations', organizationRoutes);
 app.use('/api/organizations', organizationRoutes);
 app.use('/api/organization', organizationRoutes);
-app.use('/api/v1/locations', locationRoutes);
+app.use('/api/space', organizationRoutes); // Django-style alias for organizations
 app.use('/api/locations', locationRoutes);
 app.use('/api/site', legacySiteRoutes);
-app.use('/api/v1/recipes', recipeRoutes);
+app.use('/api/recipes', recipeRoutes);
 app.use('/api/recipe', recipeRoutes);
-app.use('/api/v1/suppliers', supplierRoutes);
-app.use('/ai/v1/suppliers', supplierRoutes);
+app.use('/api/suppliers', supplierRoutes);
 // TEMPORARY: Re-enabled supplier routes until Django backend is running
 // TODO: Once Django backend is running on port 18080, remove these and use /api/supermarket/
 app.use('/api/supplier', supplierRoutes);
 app.use('/api/supermarket', supplierRoutes); // Alias for Django compatibility
-app.use('/api/supplier-account', supplierRoutes);
-app.use('/api/v1/costing', costingRoutes);
-app.use('/api/v1/pricing', pricingRoutes);
-app.use('/api/v1/uploads', uploadRoutes);
-app.use('/api/v1/profitability', profitabilityRoutes);
-app.use('/api/v1/reconciliation', reconciliationRoutes);
-app.use('/api/v1/reports', reportsRoutes);
-// TEMPORARY: Re-enabled Django-style routes until Django backend is running on port 18080
-// TODO: Once Django backend is running, remove these routes and let Django handle them
-// These routes are temporary proxies/stubs until Django backend is properly set up
+app.use('/api/supplier-account', (req, res, next) => {
+  const suffix = req.url === '/' ? '' : req.url;
+  req.url = `/account${suffix}`;
+  supplierRoutes(req, res, next);
+});
+app.use('/api/costing', costingRoutes);
+app.use('/api/pricing', pricingRoutes);
+app.use('/api/uploads', uploadRoutes);
+app.use('/api/profitability', profitabilityRoutes);
+app.use('/api/reconciliation', reconciliationRoutes);
+app.use('/api/reports', reportsRoutes);
+// Legacy compatibility routes - These routes are actively used by the mobile app
+// /api/food - Proxy to legacy Django backend for ingredient management (food items)
+// /api/unit - In-memory unit management (temporary until unit repository is implemented)
+// Status: ACTIVE - Required for mobile app compatibility
+// Note: These routes will remain until full migration to Express API is complete
 app.use('/api/food', foodRoutes);
 app.use('/api/unit', unitRoutes);
 app.use('/api/shopping-list', shoppingRoutes);

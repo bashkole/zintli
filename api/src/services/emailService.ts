@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { promises as dns } from 'dns';
 import { config } from '@/config/config';
 import { logger } from '@/utils/logger';
 
@@ -21,37 +22,187 @@ export interface PasswordResetData {
 }
 
 class EmailService {
-  private transporter: nodemailer.Transporter;
+  private transporter: nodemailer.Transporter | null = null;
+  private initializingTransporter?: Promise<nodemailer.Transporter>;
+  private resolvedHost?: string;
 
-  constructor() {
-    this.transporter = nodemailer.createTransport({
-      host: config.email.host,
+  private async getTransporter(): Promise<nodemailer.Transporter> {
+    if (this.transporter) {
+      return this.transporter;
+    }
+
+    if (!this.initializingTransporter) {
+      this.initializingTransporter = this.createTransporter();
+    }
+
+    this.transporter = await this.initializingTransporter;
+    this.initializingTransporter = undefined;
+    return this.transporter;
+  }
+
+  private async createTransporter(): Promise<nodemailer.Transporter> {
+    const host = await this.resolveSmtpHost();
+    this.resolvedHost = host;
+
+    const transportConfig: nodemailer.TransportOptions = {
+      host,
       port: config.email.port,
       secure: config.email.secure,
-      auth: {
+    };
+
+    if (config.email.user || config.email.password) {
+      transportConfig.auth = {
         user: config.email.user,
         pass: config.email.password,
-      },
+      };
+    }
+
+    const transporter = nodemailer.createTransport(transportConfig);
+
+    try {
+      await transporter.verify();
+      logger.info('SMTP transporter verified', { host });
+    } catch (error) {
+      logger.warn('SMTP verification failed; continuing in degraded mode', {
+        host,
+        error: error instanceof Error ? error.message : error,
+      });
+    }
+
+    return transporter;
+  }
+
+  private resetTransporter(): void {
+    this.transporter = null;
+    this.initializingTransporter = undefined;
+    this.resolvedHost = undefined;
+  }
+
+  private async resolveSmtpHost(): Promise<string> {
+    const candidates = await this.buildHostCandidates();
+    const seen = new Set<string>();
+
+    for (const candidate of candidates) {
+      const trimmed = candidate.trim();
+      if (!trimmed) {
+        continue;
+      }
+
+      const normalized = trimmed.toLowerCase();
+      if (seen.has(normalized)) {
+        continue;
+      }
+      seen.add(normalized);
+
+      try {
+        await dns.lookup(trimmed);
+        return trimmed;
+      } catch (error) {
+        logger.warn('SMTP host lookup failed', {
+          host: trimmed,
+          error: error instanceof Error ? error.message : error,
+        });
+      }
+    }
+
+    throw new Error('Unable to resolve SMTP host');
+  }
+
+  private async buildHostCandidates(): Promise<string[]> {
+    const candidates: string[] = [];
+    const configuredHost = config.email.host?.trim();
+
+    if (configuredHost) {
+      candidates.push(configuredHost);
+      if (configuredHost.toLowerCase().startsWith('smtp.')) {
+        candidates.push(`mail.${configuredHost.slice(5)}`);
+      }
+    }
+
+    (config.email.fallbackHosts ?? []).forEach((host) => {
+      const trimmed = host.trim();
+      if (trimmed) {
+        candidates.push(trimmed);
+      }
     });
+
+    const userDomain = config.email.user?.split('@')[1];
+    if (userDomain) {
+      candidates.push(`mail.${userDomain}`);
+    }
+
+    const mxDomain = userDomain || configuredHost?.replace(/^smtp\./i, '');
+    if (mxDomain) {
+      try {
+        const mxRecords = await dns.resolveMx(mxDomain);
+        mxRecords
+          .sort((a, b) => a.priority - b.priority)
+          .forEach((record) => candidates.push(record.exchange));
+      } catch (error) {
+        logger.warn('Failed to resolve MX records for SMTP fallback', {
+          domain: mxDomain,
+          error: error instanceof Error ? error.message : error,
+        });
+      }
+    }
+
+    return candidates;
+  }
+
+  private isRecoverableEmailError(error: any): boolean {
+    const recoverableCodes = [
+      'EDNS',
+      'ENOTFOUND',
+      'EAI_AGAIN',
+      'ESERVFAIL',
+      'ETIMEOUT',
+      'ECONNREFUSED',
+      'ECONNECTION',
+      'ETIMEDOUT',
+    ];
+    return Boolean(error && recoverableCodes.includes(error.code));
   }
 
   async sendEmail(options: EmailOptions): Promise<boolean> {
-    try {
-      const mailOptions = {
-        from: config.email.from,
-        to: options.to,
-        subject: options.subject,
-        html: options.html,
-        text: options.text,
-      };
+    const mailOptions = {
+      from: config.email.from,
+      to: options.to,
+      subject: options.subject,
+      html: options.html,
+      text: options.text,
+    };
 
-      await this.transporter.sendMail(mailOptions);
-      logger.info('Email sent successfully', { to: options.to, subject: options.subject });
-      return true;
-    } catch (error) {
-      logger.error('Failed to send email', { error, to: options.to, subject: options.subject });
-      return false;
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        const transporter = await this.getTransporter();
+        await transporter.sendMail(mailOptions);
+        logger.info('Email sent successfully', {
+          to: options.to,
+          subject: options.subject,
+          host: this.resolvedHost,
+          attempt,
+        });
+        return true;
+      } catch (error: any) {
+        logger.error('Failed to send email', {
+          to: options.to,
+          subject: options.subject,
+          host: this.resolvedHost,
+          attempt,
+          error: error instanceof Error ? error.message : error,
+          code: error?.code,
+        });
+
+        if (this.isRecoverableEmailError(error) && attempt === 1) {
+          this.resetTransporter();
+          continue;
+        }
+
+        return false;
+      }
     }
+
+    return false;
   }
 
   async sendVerificationEmail(email: string, data: EmailVerificationData): Promise<boolean> {

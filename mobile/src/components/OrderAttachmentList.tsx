@@ -44,6 +44,12 @@ export default function OrderAttachmentList({
 }: OrderAttachmentListProps) {
   const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
 
+  const isValidUrl = (url: string): boolean => {
+    if (!url || typeof url !== 'string') return false;
+    // Check if it's a valid absolute URL (http/https) or data URI
+    return /^(https?:\/\/|data:)/i.test(url) || url.startsWith('file://');
+  };
+
   const formatFileSize = (bytes: number): string => {
     if (bytes === 0) return '0 B';
     const k = 1024;
@@ -120,7 +126,7 @@ export default function OrderAttachmentList({
               const token = await getAuthToken();
               const { API_CONFIG, buildUrl } = await import('../config/api');
               const response = await fetch(
-                buildUrl(API_CONFIG.DJANGO_BASE_URL, `/api/shopping-list/${orderId}/delete_attachment/`),
+                buildUrl(API_CONFIG.BASE_URL, `/api/v1/orders/${orderId}/attachments`),
                 {
                   method: 'DELETE',
                   headers: {
@@ -170,6 +176,20 @@ export default function OrderAttachmentList({
   const renderAttachment = ({ item }: { item: Attachment }) => {
     const isDeleting = deletingIds.has(item.id);
     const isImage = item.file_type.startsWith('image/');
+    
+    // Build thumbnail URL if available
+    let thumbnailUrl: string | null = null;
+    if (isImage && item.thumbnail) {
+      const apiUrl = process.env.EXPO_PUBLIC_API_URL || '';
+      thumbnailUrl = item.thumbnail.startsWith('http') 
+        ? item.thumbnail 
+        : `${apiUrl}${item.thumbnail.startsWith('/') ? '' : '/'}${item.thumbnail}`;
+      
+      // Validate URL - if invalid, set to null to skip rendering
+      if (!isValidUrl(thumbnailUrl)) {
+        thumbnailUrl = null;
+      }
+    }
 
     return (
       <View style={styles.attachmentItem}>
@@ -213,10 +233,10 @@ export default function OrderAttachmentList({
           </View>
         </View>
 
-        {isImage && item.thumbnail && (
+        {thumbnailUrl && (
           <View style={styles.thumbnailContainer}>
             <Image
-              source={{ uri: `${process.env.EXPO_PUBLIC_API_URL}${item.thumbnail}` }}
+              source={{ uri: thumbnailUrl }}
               style={styles.thumbnail}
               resizeMode="cover"
             />

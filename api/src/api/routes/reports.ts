@@ -15,7 +15,7 @@ const router = Router();
 
 /**
  * @swagger
- * /api/v1/reports/daily-cost:
+ * /api/reports/daily-cost:
  *   post:
  *     summary: Generate daily cost report
  *     tags: [Reports]
@@ -94,7 +94,7 @@ router.post(
 
 /**
  * @swagger
- * /api/v1/reports/weekly-cost:
+ * /api/reports/weekly-cost:
  *   post:
  *     summary: Generate weekly cost report
  *     tags: [Reports]
@@ -173,7 +173,7 @@ router.post(
 
 /**
  * @swagger
- * /api/v1/reports/monthly-cost:
+ * /api/reports/monthly-cost:
  *   post:
  *     summary: Generate monthly cost report
  *     tags: [Reports]
@@ -257,7 +257,7 @@ router.post(
 
 /**
  * @swagger
- * /api/v1/reports/profitability:
+ * /api/reports/profitability:
  *   post:
  *     summary: Generate profitability report
  *     tags: [Reports]
@@ -359,7 +359,7 @@ router.get(
 
 /**
  * @swagger
- * /api/v1/reports/{reportId}:
+ * /api/reports/{reportId}:
  *   get:
  *     summary: Get report details
  *     tags: [Reports]
@@ -418,7 +418,7 @@ router.get(
 
 /**
  * @swagger
- * /api/v1/reports/{reportId}/download:
+ * /api/reports/{reportId}/download:
  *   get:
  *     summary: Download report file
  *     tags: [Reports]

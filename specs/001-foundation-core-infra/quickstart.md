@@ -121,7 +121,7 @@ CORS_ORIGINS=http://localhost:3001,http://localhost:19000
 ### Mobile (.env)
 ```env
 # API Configuration
-API_BASE_URL=http://localhost:3000  # Client adds /ai/v1 prefix automatically
+API_BASE_URL=http://localhost:3000  # Client adds /api/v1 prefix automatically
 LEGACY_API_BASE_URL=http://localhost:18080/api
 API_TIMEOUT=10000
 
@@ -133,7 +133,7 @@ APP_VERSION=1.0.0
 ### Web (.env)
 ```env
 # API Configuration
-REACT_APP_API_BASE_URL=http://localhost:3000  # Client adds /ai/v1 prefix automatically
+REACT_APP_API_BASE_URL=http://localhost:3000  # Client adds /api/v1 prefix automatically
 REACT_APP_APP_NAME=Zintli Admin
 REACT_APP_APP_VERSION=1.0.0
 ```
@@ -291,14 +291,14 @@ tests/
 
 1. Import the API collection from `docs/api/postman/`
 2. Set up environment variables:
-   - `base_url`: http://localhost:3000/ai/v1
+   - `base_url`: http://localhost:3000/api/v1
    - `access_token`: (get from login response)
 
 ### Using curl
 
 ```bash
 # Register a new user
-curl -X POST http://localhost:3000/ai/v1/auth/register \
+curl -X POST http://localhost:3000/api/auth/register \
   -H "Content-Type: application/json" \
   -d '{
     "email": "chef@restaurant.com",
@@ -309,7 +309,7 @@ curl -X POST http://localhost:3000/ai/v1/auth/register \
   }'
 
 # Login
-curl -X POST http://localhost:3000/ai/v1/auth/login \
+curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{
     "email": "chef@restaurant.com",
@@ -317,7 +317,7 @@ curl -X POST http://localhost:3000/ai/v1/auth/login \
   }'
 
 # Get recipes (with token)
-curl -X GET http://localhost:3000/ai/v1/recipes \
+curl -X GET http://localhost:3000/api/recipes \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 

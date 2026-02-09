@@ -52,9 +52,20 @@ Backend API for the Zintli mobile-first food service platform.
 
 5. Set up the database:
    ```bash
+   # Make sure Docker containers are running
+   docker-compose up -d postgres redis
+   
+   # Run Prisma migrations
    npm run db:migrate
+   
+   # Generate Prisma Client
    npm run db:generate
+   
+   # (Optional) Seed the database
+   npm run db:seed
    ```
+   
+   **Note**: See [Database Architecture Documentation](../docs/DATABASE-ARCHITECTURE.md) for detailed setup instructions.
 
 6. Start the development server:
    ```bash
@@ -69,6 +80,18 @@ Backend API for the Zintli mobile-first food service platform.
    ```
 
 2. Run database migrations:
+   ```bash
+   # Wait for database to be ready
+   docker-compose exec postgres pg_isready -U zintli
+   
+   # Run migrations inside the API container
+   docker-compose exec api npm run db:migrate
+   
+   # Generate Prisma Client
+   docker-compose exec api npm run db:generate
+   ```
+   
+   **Troubleshooting**: If you get "table does not exist" errors, run migrations:
    ```bash
    docker-compose exec api npm run db:migrate
    ```
@@ -132,22 +155,22 @@ api/
 ## API Endpoints
 
 ### Authentication
-- `POST /api/v1/auth/register` - Register new user
-- `POST /api/v1/auth/login` - Login user
-- `POST /api/v1/auth/refresh` - Refresh access token
-- `POST /api/v1/auth/logout` - Logout user
+- `POST /api/auth/register` - Register new user
+- `POST /api/auth/login` - Login user
+- `POST /api/auth/refresh` - Refresh access token
+- `POST /api/auth/logout` - Logout user
 
 ### Users (Placeholder)
-- `GET /api/v1/users` - Get users (to be implemented)
+- `GET /api/users` - Get users (to be implemented)
 
 ### Organizations (Placeholder)
-- `GET /api/v1/organizations` - Get organizations (to be implemented)
+- `GET /api/organizations` - Get organizations (to be implemented)
 
 ### Locations (Placeholder)
-- `GET /api/v1/locations` - Get locations (to be implemented)
+- `GET /api/locations` - Get locations (to be implemented)
 
 ### Recipes (Placeholder)
-- `GET /api/v1/recipes` - Get recipes (to be implemented)
+- `GET /api/recipes` - Get recipes (to be implemented)
 
 ## Testing
 

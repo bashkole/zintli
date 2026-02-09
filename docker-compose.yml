@@ -1,10 +1,10 @@
-version: '3.8'
-
+name: zintli
 services:
   # PostgreSQL Database
   postgres:
     image: postgres:16-alpine
     container_name: zintli-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_DB: zintli_dev
       POSTGRES_USER: zintli
@@ -13,13 +13,20 @@ services:
       - "5435:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     networks:
       - zintli-network
 
-  # Redis Cache
+  # Redis Cache (optional; kept for future use)
   redis:
     image: redis:7-alpine
     container_name: zintli-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
     ports:
       - "6382:6379"
     volumes:
@@ -27,31 +34,31 @@ services:
     networks:
       - zintli-network
 
-  # API Backend
-  api:
+  # FastAPI Backend (single API for web admin and mobile)
+  backend:
     build:
-      context: ./api
+      context: ./backend
       dockerfile: Dockerfile
-    container_name: zintli-api
-    environment:
-      NODE_ENV: development
-      TS_NODE_TRANSPILE_ONLY: "true"
-      DATABASE_URL: postgresql://zintli:password@postgres:5432/zintli_dev
-      REDIS_URL: redis://redis:6379
-    ports:
-      - "3000:3000"
-      # NOTE: Port 18080 removed - Django backend should run on port 18080
-      # Express API only runs on port 3000 for /api/v1/* endpoints
-      # - "18080:3000"
-    depends_on:
-      - postgres
-      - redis
+    container_name: zintli-backend
+    restart: unless-stopped
     volumes:
-      - ./api:/app
-      - /app/node_modules
+      - ./backend:/app
+    environment:
+      ENV: development
+      PORT: 8018
+      DATABASE_URL: postgresql://zintli:password@postgres:5432/zintli_dev
+      JWT_SECRET: ${JWT_SECRET:-your-super-secret-jwt-key-change-in-production}
+      JWT_ACCESS_EXPIRY: 180d
+      JWT_REFRESH_EXPIRY: 180d
+      CORS_ORIGINS: http://localhost:3001,http://localhost:5173,http://localhost:19000,https://zintli.app,https://www.zintli.app
+    ports:
+      - "8018:8018"
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - zintli-network
-    command: npm run dev
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8018 --reload
 
 volumes:
   postgres_data:

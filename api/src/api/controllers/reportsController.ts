@@ -14,7 +14,16 @@ export const reportsController = {
   async generateDailyCostReport(req: Request, res: Response) {
     try {
       const { date, locationId, format = 'PDF', includeCharts = false, includeDetails = true } = req.body;
-      const organizationId = req.user?.organizationId;
+      let organizationId = req.user?.organizationId;
+      
+      // If organizationId is null (app owner), fetch from database
+      if (!organizationId && (req as any).user?.userId) {
+        const user = await prisma.user.findUnique({
+          where: { id: (req as any).user.userId },
+          select: { organizationId: true }
+        });
+        organizationId = user?.organizationId || null;
+      }
 
       if (!organizationId) {
         return res.status(401).json({
@@ -54,7 +63,16 @@ export const reportsController = {
   async generateWeeklyCostReport(req: Request, res: Response) {
     try {
       const { weekStartDate, locationId, format = 'PDF', includeCharts = false, includeDetails = true } = req.body;
-      const organizationId = req.user?.organizationId;
+      let organizationId = req.user?.organizationId;
+      
+      // If organizationId is null (app owner), fetch from database
+      if (!organizationId && (req as any).user?.userId) {
+        const user = await prisma.user.findUnique({
+          where: { id: (req as any).user.userId },
+          select: { organizationId: true }
+        });
+        organizationId = user?.organizationId || null;
+      }
 
       if (!organizationId) {
         return res.status(401).json({
@@ -94,7 +112,16 @@ export const reportsController = {
   async generateMonthlyCostReport(req: Request, res: Response) {
     try {
       const { year, month, locationId, format = 'PDF', includeCharts = false, includeDetails = true } = req.body;
-      const organizationId = req.user?.organizationId;
+      let organizationId = req.user?.organizationId;
+      
+      // If organizationId is null (app owner), fetch from database
+      if (!organizationId && (req as any).user?.userId) {
+        const user = await prisma.user.findUnique({
+          where: { id: (req as any).user.userId },
+          select: { organizationId: true }
+        });
+        organizationId = user?.organizationId || null;
+      }
 
       if (!organizationId) {
         return res.status(401).json({
@@ -135,7 +162,16 @@ export const reportsController = {
   async generateProfitabilityReport(req: Request, res: Response) {
     try {
       const { startDate, endDate, locationId, format = 'PDF', includeCharts = false, includeDetails = true } = req.body;
-      const organizationId = req.user?.organizationId;
+      let organizationId = req.user?.organizationId;
+      
+      // If organizationId is null (app owner), fetch from database
+      if (!organizationId && (req as any).user?.userId) {
+        const user = await prisma.user.findUnique({
+          where: { id: (req as any).user.userId },
+          select: { organizationId: true }
+        });
+        organizationId = user?.organizationId || null;
+      }
 
       if (!organizationId) {
         return res.status(401).json({
@@ -175,7 +211,16 @@ export const reportsController = {
    */
   async getCostSummary(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      let organizationId = req.user?.organizationId;
+      
+      // If organizationId is null (app owner), fetch from database
+      if (!organizationId && (req as any).user?.userId) {
+        const user = await prisma.user.findUnique({
+          where: { id: (req as any).user.userId },
+          select: { organizationId: true }
+        });
+        organizationId = user?.organizationId || null;
+      }
 
       if (!organizationId) {
         return res.status(401).json({
@@ -238,7 +283,16 @@ export const reportsController = {
    */
   async getExpenseAnalytics(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      let organizationId = req.user?.organizationId;
+      
+      // If organizationId is null (app owner), fetch from database
+      if (!organizationId && (req as any).user?.userId) {
+        const user = await prisma.user.findUnique({
+          where: { id: (req as any).user.userId },
+          select: { organizationId: true }
+        });
+        organizationId = user?.organizationId || null;
+      }
 
       if (!organizationId) {
         return res.status(401).json({
@@ -306,7 +360,16 @@ export const reportsController = {
    */
   async getSupplierPerformance(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      let organizationId = req.user?.organizationId;
+      
+      // If organizationId is null (app owner), fetch from database
+      if (!organizationId && (req as any).user?.userId) {
+        const user = await prisma.user.findUnique({
+          where: { id: (req as any).user.userId },
+          select: { organizationId: true }
+        });
+        organizationId = user?.organizationId || null;
+      }
 
       if (!organizationId) {
         return res.status(401).json({
@@ -375,7 +438,16 @@ export const reportsController = {
   async getReport(req: Request, res: Response) {
     try {
       const { reportId } = req.params;
-      const organizationId = req.user?.organizationId;
+      let organizationId = req.user?.organizationId;
+      
+      // If organizationId is null (app owner), fetch from database
+      if (!organizationId && (req as any).user?.userId) {
+        const user = await prisma.user.findUnique({
+          where: { id: (req as any).user.userId },
+          select: { organizationId: true }
+        });
+        organizationId = user?.organizationId || null;
+      }
 
       if (!organizationId) {
         return res.status(401).json({
@@ -431,7 +503,16 @@ export const reportsController = {
   async downloadReport(req: Request, res: Response) {
     try {
       const { reportId } = req.params;
-      const organizationId = req.user?.organizationId;
+      let organizationId = req.user?.organizationId;
+      
+      // If organizationId is null (app owner), fetch from database
+      if (!organizationId && (req as any).user?.userId) {
+        const user = await prisma.user.findUnique({
+          where: { id: (req as any).user.userId },
+          select: { organizationId: true }
+        });
+        organizationId = user?.organizationId || null;
+      }
 
       if (!organizationId) {
         return res.status(401).json({

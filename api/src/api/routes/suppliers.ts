@@ -29,10 +29,6 @@ router.get('/',
   supplierController.getSuppliers.bind(supplierController)
 );
 
-router.get('/:id', 
-  supplierController.getSupplierById.bind(supplierController)
-);
-
 router.put('/:id',
   validateRequest(updateSupplierValidationSchema),
   supplierController.updateSupplier.bind(supplierController)
@@ -138,6 +134,14 @@ router.get('/account',
 
 router.post('/account', 
   supplierController.createSupplierAccount.bind(supplierController)
+);
+
+router.delete('/account/:id',
+  supplierController.deleteSupplierAccount.bind(supplierController)
+);
+
+router.get('/:id', 
+  supplierController.getSupplierById.bind(supplierController)
 );
 
 export default router;

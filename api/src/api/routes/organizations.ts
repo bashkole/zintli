@@ -13,7 +13,7 @@ const router = Router();
 
 /**
  * @swagger
- * /api/v1/organizations:
+ * /api/organizations:
  *   get:
  *     summary: Get organizations
  *     tags: [Organizations]
@@ -27,7 +27,7 @@ router.get('/', authenticateToken, organizationController.getOrganizations);
 
 /**
  * @swagger
- * /api/v1/organizations:
+ * /api/organizations:
  *   post:
  *     summary: Create organization
  *     tags: [Organizations]
@@ -58,7 +58,7 @@ router.post('/', authenticateToken, validateRequest(createOrganizationSchema), o
 
 /**
  * @swagger
- * /api/v1/organizations/{id}:
+ * /api/organizations/{id}:
  *   get:
  *     summary: Get organization by ID
  *     tags: [Organizations]
@@ -80,7 +80,7 @@ router.get('/:id', authenticateToken, organizationController.getOrganizationById
 
 /**
  * @swagger
- * /api/v1/organizations/{id}:
+ * /api/organizations/{id}:
  *   put:
  *     summary: Update organization
  *     tags: [Organizations]
@@ -115,7 +115,7 @@ router.put('/:id', authenticateToken, validateRequest(updateOrganizationSchema),
 
 /**
  * @swagger
- * /api/v1/organizations/{id}/locations:
+ * /api/organizations/{id}/locations:
  *   get:
  *     summary: Get organization locations
  *     tags: [Organizations]
@@ -135,7 +135,7 @@ router.get('/:id/locations', authenticateToken, organizationController.getOrgani
 
 /**
  * @swagger
- * /api/v1/organizations/{id}/locations:
+ * /api/organizations/{id}/locations:
  *   post:
  *     summary: Create location in organization
  *     tags: [Organizations]
@@ -175,7 +175,7 @@ router.post('/:id/locations', authenticateToken, validateRequest(createLocationS
 
 /**
  * @swagger
- * /api/v1/organizations/{id}:
+ * /api/organizations/{id}:
  *   delete:
  *     summary: Delete organization
  *     tags: [Organizations]

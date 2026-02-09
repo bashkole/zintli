@@ -1,5 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
+import { locationRepository, recipeRepository } from '@/repositories';
+import { prisma } from '@/config/database';
 
 export interface StockReconciliationResult {
   locationId: string;
@@ -45,7 +47,7 @@ export interface ReconciliationReport {
 }
 
 export class ReconciliationService {
-  constructor(private prisma: PrismaClient) {}
+  constructor(private prisma: PrismaClient = prisma) {}
 
   /**
    * Perform stock reconciliation for a location
@@ -55,37 +57,34 @@ export class ReconciliationService {
     organizationId: string,
     reconciliationDate: Date = new Date()
   ): Promise<StockReconciliationResult> {
-    const location = await this.prisma.location.findFirst({
-      where: {
-        id: locationId,
-        organizationId
-      }
-    });
+    // Use repository to find location
+    const location = await locationRepository.findById(locationId);
 
-    if (!location) {
+    if (!location || location.organizationId !== organizationId) {
       throw new Error('Location not found');
     }
 
-    // Get all products used in recipes at this location
-    const recipes = await this.prisma.recipe.findMany({
+    // Get all products used in recipes at this location using repository
+    const recipes = await recipeRepository.findMany({
+      locationId,
+      organizationId,
+    });
+
+    // Get recipe costs separately (using Prisma directly for now - RecipeCost repository not created yet)
+    const recipeIds = recipes.map(r => r.id);
+    const recipeCosts = await this.prisma.recipeCost.findMany({
       where: {
+        recipeId: { in: recipeIds },
         locationId,
-        organizationId
-      },
-      include: {
-        recipeCosts: {
-          where: {
-            locationId,
-            calculatedAt: {
-              gte: new Date(reconciliationDate.getTime() - 30 * 24 * 60 * 60 * 1000) // Last 30 days
-            }
-          },
-          orderBy: {
-            calculatedAt: 'desc'
-          },
-          take: 1
+        calculatedAt: {
+          gte: new Date(reconciliationDate.getTime() - 30 * 24 * 60 * 60 * 1000) // Last 30 days
         }
-      }
+      },
+      orderBy: {
+        calculatedAt: 'desc'
+      },
+      distinct: ['recipeId'],
+      take: 1
     });
 
     // Extract unique products from recipe ingredients

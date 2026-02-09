@@ -25,7 +25,7 @@ Establish the foundational infrastructure for a mobile-first food service platfo
 
 | Service | Endpoint | Purpose |
 | --- | --- | --- |
-| Modern API (`api`) | `http://localhost:3000/ai/v1` | Primary contract surface for mobile/web clients and third-party integrations. |
+| Modern API (`api`) | `http://localhost:3000/api/v1` | Primary contract surface for mobile/web clients and third-party integrations. |
 | Admin Web (`web`) | `http://localhost:3001` | React/Next admin shell; requires CORS pairing with port `3000`. |
 | Legacy Django (`legacy-api`) | `http://localhost:8000` (local), `http://217.154.113.94:18080` (remote) | Transitional supermarket and auth flows consumed via compatibility routes in `api/src/index.ts`. |
 | Redis | `redis://localhost:6379` | Caching and background job coordination. |

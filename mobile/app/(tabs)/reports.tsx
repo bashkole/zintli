@@ -6,41 +6,54 @@ import COLORS from '../../src/constants/colors';
 import { CostViewToggle } from '../../src/components/CostViewToggle';
 import { SiteFilter } from '../../src/components/SiteFilter';
 import { CostViewMode, Site } from '../../src/types';
-import backendService from '../../src/services/backend-api';
+import backendService, { AuthenticationError } from '../../src/services/backend-api';
+import { navigationEmitter } from '../../src/utils/navigation';
 
 export default function ReportsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<CostViewMode>('gross');
   const [selectedSiteId, setSelectedSiteId] = useState<string | undefined>(undefined);
-  const [sites] = useState<Site[]>([
-    {
-      id: '1',
-      name: 'Downtown Restaurant',
-      organizationId: '1',
-      address: '123 Main St, City',
-      phone: '+1234567890',
-      email: 'downtown@restaurant.com',
-      timezone: 'America/New_York',
-      currency: 'USD',
-      isActive: true,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
-    {
-      id: '2',
-      name: 'Airport Location',
-      organizationId: '1',
-      address: '456 Airport Rd, City',
-      phone: '+1234567891',
-      email: 'airport@restaurant.com',
-      timezone: 'America/New_York',
-      currency: 'USD',
-      isActive: true,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
-  ]);
+  const [sites, setSites] = useState<Site[]>([]);
+  const [sitesLoading, setSitesLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setSitesLoading(true);
+    backendService
+      .getSites()
+      .then((data) => {
+        if (cancelled) return;
+        const list = Array.isArray(data) ? data : [];
+        setSites(
+          list.map((loc: any) => ({
+            id: String(loc.id),
+            name: loc.name ?? '',
+            organizationId: String(loc.organizationId ?? loc.organization_id ?? ''),
+            address: typeof loc.address === 'string' ? loc.address : (loc.address?.raw ?? ''),
+            phone: loc.phone ?? '',
+            email: loc.email ?? '',
+            timezone: loc.timezone ?? 'UTC',
+            currency: loc.currency ?? 'USD',
+            isActive: loc.isActive ?? loc.is_active ?? true,
+            createdAt: loc.createdAt ? new Date(loc.createdAt) : new Date(),
+            updatedAt: loc.updatedAt ? new Date(loc.updatedAt) : new Date(),
+          }))
+        );
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.error('Failed to load sites for reports:', err);
+          setSites([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setSitesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Report data state
   const [costSummary, setCostSummary] = useState<any>(null);
@@ -51,6 +64,12 @@ export default function ReportsScreen() {
   }, [selectedSiteId]);
 
   const loadReports = async () => {
+    // If redirect is in progress, don't try to load data
+    if (navigationEmitter.isRedirectingToLogin()) {
+      console.log('🚪 Redirect in progress, skipping report load');
+      return;
+    }
+
     setLoading(true);
     console.log('📊 Loading reports for site:', selectedSiteId || 'All Sites');
     
@@ -72,9 +91,23 @@ export default function ReportsScreen() {
         }),
       ]);
 
+      // If redirect started during the API call, stop processing
+      if (navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Redirect started during load, stopping');
+        setLoading(false);
+        return;
+      }
+
       setCostSummary(summary);
       setExpenseAnalytics(expenses);
     } catch (error) {
+      // Check if it's an authentication error - if so, stop execution (redirect is handling it)
+      if (error instanceof AuthenticationError || navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Authentication required, stopping report load');
+        setLoading(false);
+        return; // Stop execution, redirect is in progress
+      }
+      
       console.error('Failed to load reports:', error);
     } finally {
       setLoading(false);
@@ -332,6 +365,7 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     padding: 24,
+    paddingBottom: 80,
     gap: 16,
   },
   filtersSection: {

@@ -2,12 +2,12 @@
 
 ## Overview
 
-The Professional Recipe system frontend is a **React Native mobile application** built with **Expo**, designed for professional F&B operations. This represents a complete departure from Tandoor's desktop web interface, focusing on **mobile-first professional workflows** with **concise, information-dense interfaces**.
+The Professional Recipe system frontend is a **React Native mobile application** built with **Expo**, designed for professional F&B operations. This represents a complete departure from Zintli's desktop web interface, focusing on **mobile-first professional workflows** with **concise, information-dense interfaces**.
 
 ### Key Design Principles
 
 1. **Mobile-First Professional UI**: Optimized for tablets and phones used in kitchen environments
-2. **Information Density**: Concise, actionable information vs. Tandoor's consumer-friendly approach
+2. **Information Density**: Concise, actionable information vs. Zintli's consumer-friendly approach
 3. **Role-Based Interface**: Different UI patterns for different user roles (F&B Director, Head Chef, etc.)
 4. **Offline Capability**: Critical functions work offline with sync when connected
 5. **Touch-Optimized**: Large touch targets, swipe gestures, voice input where appropriate
@@ -159,7 +159,7 @@ interface RecipeCardProps {
   showStatus?: boolean
 }
 
-// vs Tandoor's consumer-friendly card with large images
+// vs Zintli's consumer-friendly card with large images
 ```
 
 **2. Role-Based Interface Components**
@@ -534,11 +534,11 @@ eas update --branch production --message "Recipe cost calculation fix"
 
 ---
 
-## Migration from Tandoor Web
+## Migration from Zintli Web
 
 ### Key Differences
 
-| Aspect | Tandoor Web | Zintli Mobile |
+| Aspect | Zintli Web | Zintli Mobile |
 |--------|-------------|---------------|
 | **Target Users** | Home cooks, general public | Professional F&B staff |
 | **Information Density** | Consumer-friendly, image-heavy | Data-dense, compact |
@@ -548,9 +548,9 @@ eas update --branch production --message "Recipe cost calculation fix"
 | **Role-Based UI** | Single interface | Multiple role-specific interfaces |
 
 ### Migration Strategy
-1. **Data Migration**: Use existing Tandoor data structure as base
+1. **Data Migration**: Use existing Zintli data structure as base
 2. **UI Redesign**: Complete reimagining for mobile professional use
-3. **Feature Mapping**: Map Tandoor features to mobile equivalents
+3. **Feature Mapping**: Map Zintli features to mobile equivalents
 4. **User Training**: Provide migration guide for existing users
 
 ---

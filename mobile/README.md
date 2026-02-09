@@ -31,14 +31,7 @@ cp .env.example .env
 ```
 
 Edit `.env` and set:
-- `API_BASE_URL`: Your Django backend URL (default: http://localhost:18080)
-- `FASTAPI_BASE_URL`: Your FastAPI backend URL (when available)
-
-**For Development**: If running on a physical device, replace `localhost` with your computer's IP address:
-```bash
-# Example for local network
-API_BASE_URL=http://192.168.1.100:18080
-```
+- `FASTAPI_BASE_URL`: Backend API URL (default: https://zintli.app). For local: http://YOUR_IP:8018
 
 ### 3. Start Backend Services
 
@@ -139,19 +132,13 @@ npm run type-check
 
 ## API Configuration
 
-The app connects to two backends:
+The app connects to the FastAPI backend only (Django/Express removed).
 
-### Django Backend (Port 18080)
-- User authentication
-- Recipe and food management  
-- Shopping lists
-- Core CRUD operations
-
-### FastAPI Backend (Port 8000) - Coming Soon
-- AI product scraping
-- Nutritional calculations
-- Cost analysis
-- Advanced analytics
+### FastAPI Backend (port 8018)
+- User authentication, users, roles, locations (sites)
+- Ingredients, recipes, shopping lists, suppliers, orders
+- Reports, dashboard, settings
+- AI product scraping, cost analysis, analytics
 
 ## Development
 
@@ -163,10 +150,7 @@ The app connects to two backends:
 
 2. Make sure your device and computer are on the same WiFi network
 
-3. Update `.env` with your computer's local IP:
-   ```bash
-   API_BASE_URL=http://192.168.1.XXX:18080
-   ```
+3. Update `.env` with your computer's local IP: `FASTAPI_BASE_URL=http://192.168.1.XXX:8018`
 
 4. Start Expo and scan the QR code with Expo Go
 
@@ -208,8 +192,7 @@ npm run test:coverage
 
 | Variable | Description | Default | Required |
 |----------|-------------|---------|----------|
-| `API_BASE_URL` | Django backend URL | http://localhost:18080 | Yes |
-| `FASTAPI_BASE_URL` | FastAPI backend URL | http://localhost:8000 | No |
+| `FASTAPI_BASE_URL` | Backend API URL | https://zintli.app | Yes |
 | `NODE_ENV` | Environment | development | Yes |
 | `ENABLE_AI_SCRAPING` | Enable AI features | false | No |
 | `ENABLE_OFFLINE_MODE` | Enable offline mode | true | No |
@@ -236,18 +219,24 @@ npm run test:coverage
 
 ## Building for Production
 
-### Android APK
+### Android APK (local)
+
+Builds run on your machine. The script looks for the Android SDK in: `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `$HOME/Android/Sdk`, `/usr/lib/android-sdk`, or `/root/android-sdk`.
 
 ```bash
-# Install EAS CLI
-npm install -g eas-cli
+# Release APK (default): JS bundled in APK, works without Metro. Use this for testing on device.
+npm run build:apk
+# or: npm run build:apk:release
+# Output: android/app/build/outputs/apk/release/app-release.apk
 
-# Login to Expo
-eas login
-
-# Build
-eas build --platform android --profile preview
+# Debug APK: loads JS from Metro at runtime. Only use when Metro is running (npx expo start).
+npm run build:apk:debug
+# Output: android/app/build/outputs/apk/debug/app-debug.apk
 ```
+
+If you see "Unable to load script / Make sure Metro is running", you are using a debug APK without Metro. Build and install the release APK instead (`npm run build:apk`).
+
+Optional: to build in the cloud with EAS instead, use `npm run build:apk:eas` (after `npx eas-cli login`).
 
 ### iOS IPA
 

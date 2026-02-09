@@ -13,9 +13,11 @@ export const registerSchema = Joi.object({
 });
 
 export const loginSchema = Joi.object({
-  email: Joi.string().email().required(),
+  // Accept either email or username field (for backward compatibility)
+  email: Joi.string().min(1).max(255).optional(),
+  username: Joi.string().min(1).max(255).optional(),
   password: Joi.string().required(),
-});
+}).or('email', 'username'); // Require at least one of email or username
 
 export const refreshTokenSchema = Joi.object({
   refreshToken: Joi.string().required(),

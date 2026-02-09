@@ -118,7 +118,7 @@ The authentication system has been significantly enhanced with comprehensive sec
 
 ### Authentication Endpoints
 
-#### POST /api/v1/auth/register
+#### POST /api/auth/register
 Register a new user with email verification.
 
 **Request Body:**
@@ -133,7 +133,7 @@ Register a new user with email verification.
 }
 ```
 
-#### POST /api/v1/auth/login
+#### POST /api/auth/login
 Authenticate user and create session.
 
 **Request Body:**
@@ -144,7 +144,7 @@ Authenticate user and create session.
 }
 ```
 
-#### POST /api/v1/auth/verify-email
+#### POST /api/auth/verify-email
 Verify user email address.
 
 **Request Body:**
@@ -154,7 +154,7 @@ Verify user email address.
 }
 ```
 
-#### POST /api/v1/auth/request-password-reset
+#### POST /api/auth/request-password-reset
 Request password reset email.
 
 **Request Body:**
@@ -164,7 +164,7 @@ Request password reset email.
 }
 ```
 
-#### POST /api/v1/auth/reset-password
+#### POST /api/auth/reset-password
 Reset password with token.
 
 **Request Body:**
@@ -175,7 +175,7 @@ Reset password with token.
 }
 ```
 
-#### POST /api/v1/auth/change-password
+#### POST /api/auth/change-password
 Change password for authenticated user.
 
 **Request Body:**
@@ -186,7 +186,7 @@ Change password for authenticated user.
 }
 ```
 
-#### POST /api/v1/auth/logout
+#### POST /api/auth/logout
 Logout user and terminate session.
 
 **Request Body:**
@@ -198,10 +198,10 @@ Logout user and terminate session.
 
 ### User Management Endpoints
 
-#### GET /api/v1/users/profile
+#### GET /api/users/profile
 Get user profile information.
 
-#### PUT /api/v1/users/profile
+#### PUT /api/users/profile
 Update user profile.
 
 **Request Body:**
@@ -215,22 +215,22 @@ Update user profile.
 }
 ```
 
-#### GET /api/v1/users/sessions
+#### GET /api/users/sessions
 Get user active sessions.
 
-#### DELETE /api/v1/users/sessions/:sessionId
+#### DELETE /api/users/sessions/:sessionId
 Terminate specific session.
 
-#### DELETE /api/v1/users/sessions
+#### DELETE /api/users/sessions
 Terminate all user sessions.
 
-#### GET /api/v1/users/audit-logs
+#### GET /api/users/audit-logs
 Get user audit logs.
 
-#### GET /api/v1/users/location-assignments
+#### GET /api/users/location-assignments
 Get user location assignments.
 
-#### POST /api/v1/users/location-assignments
+#### POST /api/users/location-assignments
 Assign user to location.
 
 **Request Body:**
@@ -241,7 +241,7 @@ Assign user to location.
 }
 ```
 
-#### DELETE /api/v1/users/location-assignments
+#### DELETE /api/users/location-assignments
 Unassign user from location.
 
 **Request Body:**
@@ -254,13 +254,13 @@ Unassign user from location.
 
 ### Role Management Endpoints
 
-#### GET /api/v1/roles
+#### GET /api/roles
 Get all roles.
 
-#### GET /api/v1/roles/:roleId
+#### GET /api/roles/:roleId
 Get role by ID.
 
-#### POST /api/v1/roles
+#### POST /api/roles
 Create new role.
 
 **Request Body:**
@@ -277,13 +277,13 @@ Create new role.
 }
 ```
 
-#### PUT /api/v1/roles/:roleId
+#### PUT /api/roles/:roleId
 Update role.
 
-#### DELETE /api/v1/roles/:roleId
+#### DELETE /api/roles/:roleId
 Delete role.
 
-#### POST /api/v1/roles/assign
+#### POST /api/roles/assign
 Assign role to user.
 
 **Request Body:**
@@ -294,7 +294,7 @@ Assign role to user.
 }
 ```
 
-#### GET /api/v1/roles/permissions/:roleName
+#### GET /api/roles/permissions/:roleName
 Get role permissions.
 
 ## Database Schema

@@ -812,4 +812,4 @@ components:
           example: 2024-01-27T10:30:00Z
         path:
           type: string
-          example: /api/v1/auth/register
+          example: /api/auth/register

@@ -13,7 +13,7 @@ const router = Router();
 
 /**
  * @swagger
- * /api/v1/pricing/suppliers/{supplierId}/products/{productId}:
+ * /api/pricing/suppliers/{supplierId}/products/{productId}:
  *   put:
  *     summary: Update supplier price
  *     tags: [Pricing]
@@ -84,7 +84,7 @@ router.put(
 
 /**
  * @swagger
- * /api/v1/pricing/products/{productId}/comparison:
+ * /api/pricing/products/{productId}/comparison:
  *   get:
  *     summary: Get product price comparison across suppliers
  *     tags: [Pricing]
@@ -160,7 +160,7 @@ router.get(
 
 /**
  * @swagger
- * /api/v1/pricing/products/{productId}/suppliers/{supplierId}/trend:
+ * /api/pricing/products/{productId}/suppliers/{supplierId}/trend:
  *   get:
  *     summary: Get product price trend from supplier
  *     tags: [Pricing]
@@ -238,7 +238,7 @@ router.get(
 
 /**
  * @swagger
- * /api/v1/pricing/suppliers/{supplierId}/changes:
+ * /api/pricing/suppliers/{supplierId}/changes:
  *   get:
  *     summary: Get supplier price changes
  *     tags: [Pricing]
@@ -310,7 +310,7 @@ router.get(
 
 /**
  * @swagger
- * /api/v1/pricing/suppliers/{supplierId}/performance:
+ * /api/pricing/suppliers/{supplierId}/performance:
  *   get:
  *     summary: Get supplier price performance analytics
  *     tags: [Pricing]

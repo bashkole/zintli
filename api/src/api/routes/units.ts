@@ -1,7 +1,63 @@
 import { Router } from 'express';
+import { randomUUID } from 'crypto';
 import { authenticateToken } from '@/api/middleware/auth';
 
 const router = Router();
+
+type UnitRecord = {
+  id: string;
+  name: string;
+  pluralName?: string;
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+  isSystem?: boolean;
+};
+
+const SYSTEM_UNITS: UnitRecord[] = [
+  { id: '1', name: 'kg', pluralName: 'kilograms', description: 'Kilogram', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), isSystem: true },
+  { id: '2', name: 'g', pluralName: 'grams', description: 'Gram', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), isSystem: true },
+  { id: '3', name: 'l', pluralName: 'liters', description: 'Liter', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), isSystem: true },
+  { id: '4', name: 'ml', pluralName: 'milliliters', description: 'Milliliter', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), isSystem: true },
+  { id: '5', name: 'pcs', pluralName: 'pieces', description: 'Pieces', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), isSystem: true },
+  { id: '6', name: 'cup', pluralName: 'cups', description: 'Cup', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), isSystem: true },
+  { id: '7', name: 'tbsp', pluralName: 'tablespoons', description: 'Tablespoon', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), isSystem: true },
+  { id: '8', name: 'tsp', pluralName: 'teaspoons', description: 'Teaspoon', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), isSystem: true },
+];
+
+const unitStore: UnitRecord[] = [...SYSTEM_UNITS];
+
+const serializeUnit = (unit: UnitRecord) => ({
+  id: unit.id,
+  name: unit.name,
+  description: unit.description,
+  plural_name: unit.pluralName ?? null,
+  pluralName: unit.pluralName ?? null,
+  created_at: unit.createdAt,
+  updated_at: unit.updatedAt,
+  is_system: Boolean(unit.isSystem),
+});
+
+const normalizeUnitPayload = (payload: Record<string, unknown>) => {
+  const name = typeof payload?.name === 'string' ? payload.name.trim() : '';
+  const plural =
+    typeof payload?.plural_name === 'string'
+      ? payload.plural_name.trim()
+      : typeof payload?.pluralName === 'string'
+        ? payload.pluralName.trim()
+        : undefined;
+  const description = typeof payload?.description === 'string' ? payload.description.trim() : undefined;
+
+  return {
+    name,
+    pluralName: plural && plural.length > 0 ? plural : undefined,
+    description: description && description.length > 0 ? description : undefined,
+  };
+};
+
+const findUnitById = (id: string) => unitStore.find((unit) => unit.id === id);
+const findUnitByName = (name: string) =>
+  unitStore.find((unit) => unit.name.toLowerCase() === name.toLowerCase());
 
 // Apply authentication middleware to all routes
 router.use(authenticateToken);
@@ -21,17 +77,7 @@ router.use(authenticateToken);
 router.get('/', (req, res) => {
   res.json({
     success: true,
-    data: [
-      { id: 1, name: 'kg', description: 'Kilogram' },
-      { id: 2, name: 'g', description: 'Gram' },
-      { id: 3, name: 'l', description: 'Liter' },
-      { id: 4, name: 'ml', description: 'Milliliter' },
-      { id: 5, name: 'pcs', description: 'Pieces' },
-      { id: 6, name: 'cup', description: 'Cup' },
-      { id: 7, name: 'tbsp', description: 'Tablespoon' },
-      { id: 8, name: 'tsp', description: 'Teaspoon' }
-    ],
-    message: 'Units retrieved successfully'
+    data: unitStore.map(serializeUnit),
   });
 });
 
@@ -52,6 +98,8 @@ router.get('/', (req, res) => {
  *                 type: string
  *               description:
  *                 type: string
+ *               plural_name:
+ *                 type: string
  *     responses:
  *       201:
  *         description: Unit created successfully
@@ -61,9 +109,42 @@ router.get('/', (req, res) => {
  *         description: Unauthorized
  */
 router.post('/', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Unit creation - not yet implemented'
+  const { name, pluralName, description } = normalizeUnitPayload(req.body ?? {});
+
+  if (!name) {
+    res.status(400).json({
+      success: false,
+      message: 'Unit name is required',
+    });
+    return;
+  }
+
+  const existing = findUnitByName(name);
+
+  if (existing) {
+    res.json({
+      success: true,
+      data: serializeUnit(existing),
+      message: 'Unit already exists',
+    });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const newUnit: UnitRecord = {
+    id: randomUUID(),
+    name,
+    pluralName,
+    description,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  unitStore.push(newUnit);
+
+  res.status(201).json({
+    success: true,
+    data: serializeUnit(newUnit),
   });
 });
 
@@ -88,9 +169,19 @@ router.post('/', (req, res) => {
  *         description: Unauthorized
  */
 router.get('/:id', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Unit detail - not yet implemented'
+  const unit = findUnitById(req.params.id);
+
+  if (!unit) {
+    res.status(404).json({
+      success: false,
+      message: 'Unit not found',
+    });
+    return;
+  }
+
+  res.json({
+    success: true,
+    data: serializeUnit(unit),
   });
 });
 
@@ -115,9 +206,43 @@ router.get('/:id', (req, res) => {
  *         description: Unauthorized
  */
 router.put('/:id', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Unit update - not yet implemented'
+  const unit = findUnitById(req.params.id);
+
+  if (!unit) {
+    res.status(404).json({
+      success: false,
+      message: 'Unit not found',
+    });
+    return;
+  }
+
+  if (unit.isSystem) {
+    res.status(400).json({
+      success: false,
+      message: 'System units cannot be modified',
+    });
+    return;
+  }
+
+  const { name, pluralName, description } = normalizeUnitPayload(req.body ?? {});
+
+  if (name && name !== unit.name && findUnitByName(name)) {
+    res.status(409).json({
+      success: false,
+      message: 'Another unit with this name already exists',
+    });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  unit.name = name || unit.name;
+  unit.pluralName = pluralName ?? unit.pluralName;
+  unit.description = description ?? unit.description;
+  unit.updatedAt = now;
+
+  res.json({
+    success: true,
+    data: serializeUnit(unit),
   });
 });
 
@@ -142,9 +267,29 @@ router.put('/:id', (req, res) => {
  *         description: Unauthorized
  */
 router.delete('/:id', (req, res) => {
-  res.status(501).json({
-    success: false,
-    message: 'Unit deletion - not yet implemented'
+  const index = unitStore.findIndex((unit) => unit.id === req.params.id);
+
+  if (index === -1) {
+    res.status(404).json({
+      success: false,
+      message: 'Unit not found',
+    });
+    return;
+  }
+
+  if (unitStore[index].isSystem) {
+    res.status(400).json({
+      success: false,
+      message: 'System units cannot be deleted',
+    });
+    return;
+  }
+
+  unitStore.splice(index, 1);
+
+  res.json({
+    success: true,
+    message: 'Unit deleted successfully',
   });
 });
 

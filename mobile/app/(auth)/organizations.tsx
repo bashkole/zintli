@@ -5,7 +5,9 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import COLORS from '../../src/constants/colors';
-import backendService from '../../src/services/backend-api';
+import backendService, { AuthenticationError } from '../../src/services/backend-api';
+import { safeGoBack } from '../../src/utils/navigation';
+import { navigationEmitter } from '../../src/utils/navigation';
 
 export default function OrganizationsScreen() {
   const router = useRouter();
@@ -18,20 +20,34 @@ export default function OrganizationsScreen() {
   const orgTypes = ['Restaurant', 'Catering', 'Home', 'Cloud Kitchen', 'Fine Dining', 'Other'];
 
   const loadOrganizations = async () => {
+    // If redirect is in progress, don't try to load data
+    if (navigationEmitter.isRedirectingToLogin()) {
+      console.log('🚪 Redirect in progress, skipping organization load');
+      return;
+    }
+
     try {
       console.log('🔄 Loading organizations and related aggregates...');
 
       const [
         orgsResult,
         usersResult,
+        sitesResult,
         suppliersResult,
         shoppingListsResult,
       ] = await Promise.allSettled([
         backendService.getOrganizations(),
         backendService.getUsers(),
+        backendService.getSites(),
         backendService.getSuppliers(),
         backendService.getShoppingLists(),
       ]);
+
+      // If redirect started during the API calls, stop processing
+      if (navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Redirect started during load, stopping');
+        return;
+      }
 
       const rawOrganizations =
         orgsResult.status === 'fulfilled' && Array.isArray(orgsResult.value)
@@ -48,6 +64,14 @@ export default function OrganizationsScreen() {
           : [];
       if (usersResult.status === 'rejected') {
         console.error('❌ Failed to load users for organization cards:', usersResult.reason);
+      }
+
+      const rawSites =
+        sitesResult.status === 'fulfilled' && Array.isArray(sitesResult.value)
+          ? sitesResult.value
+          : [];
+      if (sitesResult.status === 'rejected') {
+        console.error('❌ Failed to load sites for organization cards:', sitesResult.reason);
       }
 
       const rawSuppliers =
@@ -153,6 +177,7 @@ export default function OrganizationsScreen() {
       };
 
       const usersCountMap = buildCountMap(rawUsers);
+      const sitesCountMap = buildCountMap(rawSites);
       const suppliersCountMap = buildCountMap(rawSuppliers);
       const shoppingListsCountMap = buildCountMap(rawShoppingLists);
 
@@ -195,6 +220,7 @@ export default function OrganizationsScreen() {
             [];
 
           const sitesCount = getFirstFiniteCount(
+            sitesCountMap.get(orgId || ''),
             org?.sites_count,
             org?.site_count,
             org?.locations_count,
@@ -233,6 +259,12 @@ export default function OrganizationsScreen() {
       console.log('📋 Normalized organizations for cards:', normalizedOrgs.length);
       setOrganizations(normalizedOrgs);
     } catch (error) {
+      // Check if it's an authentication error - if so, stop execution (redirect is handling it)
+      if (error instanceof AuthenticationError || navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Authentication required, stopping organization load');
+        return; // Stop execution, redirect is in progress
+      }
+      
       console.error('❌ Error loading organizations:', error);
       setOrganizations([]); // Set empty array on error
     }
@@ -334,7 +366,7 @@ export default function OrganizationsScreen() {
       <StatusBar style="light" />
       
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()}>
+        <Pressable onPress={() => safeGoBack(router)}>
           <Ionicons name="arrow-back" size={24} color={COLORS.foreground} />
         </Pressable>
         <Text style={styles.headerTitle}>Organizations</Text>

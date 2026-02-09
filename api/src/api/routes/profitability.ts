@@ -12,7 +12,7 @@ const router = Router();
 
 /**
  * @swagger
- * /api/v1/profitability/recipes/{recipeId}/analysis:
+ * /api/profitability/recipes/{recipeId}/analysis:
  *   get:
  *     summary: Analyze recipe profitability
  *     tags: [Profitability]
@@ -123,7 +123,7 @@ router.get(
 
 /**
  * @swagger
- * /api/v1/profitability/recipes/comparison:
+ * /api/profitability/recipes/comparison:
  *   get:
  *     summary: Compare recipe profitability
  *     tags: [Profitability]
@@ -209,7 +209,7 @@ router.get(
 
 /**
  * @swagger
- * /api/v1/profitability/locations/analysis:
+ * /api/profitability/locations/analysis:
  *   get:
  *     summary: Analyze location profitability
  *     tags: [Profitability]

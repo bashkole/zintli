@@ -37,7 +37,7 @@
 - Price volatility → alerts with thresholds; rolling averages for trends.
 
 ## Network & Port Alignment
-- **Modern Costing API (`api`)** – `http://localhost:3000/ai/v1` for costing, pricing, profitability, and report routes.
+- **Modern Costing API (`api`)** – `http://localhost:3000/api/v1` for costing, pricing, profitability, and report routes.
 - **Legacy Data Source** – `http://217.154.113.94:18080/api/` (or local `http://localhost:18080/api/`) used for historical supermarket data until migration completes.
 - **Redis** – `redis://localhost:6379` drives CSV job queues and cached aggregates.
 - **PostgreSQL** – `postgresql://localhost:5432/zintli_dev` stores price history, recipe costs, and report snapshots.
@@ -45,6 +45,6 @@
 ## Verification Strategy
 - **Reporting Smoke Runs**: Manual checks for cost dashboards, supplier comparisons, and CSV uploads prior to release.
 - **Job Queue Monitoring**: Metrics for queue depth, failure rates, and processing latency with alerts tied to Redis queues.
-- **Contract Scripts**: Targeted HTTP checks ensure `/ai/v1/costing`, `/ai/v1/pricing`, and `/ai/v1/reports` endpoints respond as expected.
+- **Contract Scripts**: Targeted HTTP checks ensure `/api/costing`, `/api/pricing`, and `/api/reports` endpoints respond as expected.
 - **Legacy Sync Audits**: When removing a legacy dependency, validate modern data parity and update documentation and constitution.
 

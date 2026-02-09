@@ -11,7 +11,7 @@ const router = Router();
 
 /**
  * @swagger
- * /api/v1/recipes:
+ * /api/recipes:
  *   get:
  *     summary: Get recipes
  *     tags: [Recipes]
@@ -61,7 +61,7 @@ router.get('/', authenticateToken, recipeController.getRecipes);
 
 /**
  * @swagger
- * /api/v1/recipes:
+ * /api/recipes:
  *   post:
  *     summary: Create recipe
  *     tags: [Recipes]
@@ -133,7 +133,7 @@ router.post('/', authenticateToken, validateRequest(createRecipeSchema), recipeC
 
 /**
  * @swagger
- * /api/v1/recipes/{id}:
+ * /api/recipes/{id}:
  *   get:
  *     summary: Get recipe by ID
  *     tags: [Recipes]
@@ -155,7 +155,7 @@ router.get('/:id', authenticateToken, recipeController.getRecipeById);
 
 /**
  * @swagger
- * /api/v1/recipes/{id}:
+ * /api/recipes/{id}:
  *   put:
  *     summary: Update recipe
  *     tags: [Recipes]
@@ -207,7 +207,7 @@ router.put('/:id', authenticateToken, validateRequest(updateRecipeSchema), recip
 
 /**
  * @swagger
- * /api/v1/recipes/{id}:
+ * /api/recipes/{id}:
  *   delete:
  *     summary: Delete recipe
  *     tags: [Recipes]
@@ -229,7 +229,7 @@ router.delete('/:id', authenticateToken, recipeController.deleteRecipe);
 
 /**
  * @swagger
- * /api/v1/recipes/{id}/versions:
+ * /api/recipes/{id}/versions:
  *   get:
  *     summary: Get recipe versions
  *     tags: [Recipes]

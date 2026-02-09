@@ -16,7 +16,7 @@ const router = Router();
 
 /**
  * @swagger
- * /api/v1/auth/register:
+ * /api/auth/register:
  *   post:
  *     summary: Register a new user
  *     tags: [Authentication]
@@ -60,7 +60,7 @@ router.post('/register', validateRequest(registerSchema), authController.registe
 
 /**
  * @swagger
- * /api/v1/auth/login:
+ * /api/auth/login:
  *   post:
  *     summary: Login user
  *     tags: [Authentication]
@@ -91,7 +91,7 @@ router.post('/login', validateRequest(loginSchema), authController.login);
 
 /**
  * @swagger
- * /api/v1/auth/refresh:
+ * /api/auth/refresh:
  *   post:
  *     summary: Refresh access token
  *     tags: [Authentication]
@@ -116,7 +116,7 @@ router.post('/refresh', validateRequest(refreshTokenSchema), authController.refr
 
 /**
  * @swagger
- * /api/v1/auth/logout:
+ * /api/auth/logout:
  *   post:
  *     summary: Logout user
  *     tags: [Authentication]
@@ -141,7 +141,7 @@ router.post('/logout', authController.logout);
 
 /**
  * @swagger
- * /api/v1/auth/verify-email:
+ * /api/auth/verify-email:
  *   post:
  *     summary: Verify user email address
  *     tags: [Authentication]
@@ -166,7 +166,7 @@ router.post('/verify-email', validateRequest(verifyEmailSchema), authController.
 
 /**
  * @swagger
- * /api/v1/auth/request-password-reset:
+ * /api/auth/request-password-reset:
  *   post:
  *     summary: Request password reset
  *     tags: [Authentication]
@@ -192,7 +192,7 @@ router.post('/request-password-reset', validateRequest(requestPasswordResetSchem
 
 /**
  * @swagger
- * /api/v1/auth/reset-password:
+ * /api/auth/reset-password:
  *   post:
  *     summary: Reset password with token
  *     tags: [Authentication]
@@ -221,7 +221,7 @@ router.post('/reset-password', validateRequest(resetPasswordSchema), authControl
 
 /**
  * @swagger
- * /api/v1/auth/change-password:
+ * /api/auth/change-password:
  *   post:
  *     summary: Change user password
  *     tags: [Authentication]

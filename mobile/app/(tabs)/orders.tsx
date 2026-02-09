@@ -5,8 +5,9 @@ import { useState, useEffect } from 'react';
 import React from 'react';
 import { useRouter, useFocusEffect } from 'expo-router';
 import COLORS from '../../src/constants/colors';
-import backendService from '../../src/services/backend-api';
+import backendService, { AuthenticationError } from '../../src/services/backend-api';
 import { SkeletonCard } from '../../src/components/SkeletonCard';
+import { navigationEmitter } from '../../src/utils/navigation';
 
 export default function OrdersScreen() {
   const router = useRouter();
@@ -17,7 +18,7 @@ export default function OrdersScreen() {
 
   useEffect(() => {
     loadOrders();
-  }, []);
+  }, [selectedFilter]);
 
   // Reload when screen comes into focus
   useFocusEffect(
@@ -27,35 +28,54 @@ export default function OrdersScreen() {
   );
 
   const loadOrders = async () => {
+    // If redirect is in progress, don't try to load data
+    if (navigationEmitter.isRedirectingToLogin()) {
+      console.log('🚪 Redirect in progress, skipping order load');
+      return;
+    }
+
     setLoading(true);
     try {
       console.log('📋 Loading orders from database...');
       
-      // Load shopping lists (these can be converted to orders)
-      const shoppingLists = await backendService.getShoppingLists();
-      console.log('📦 Loaded shopping lists:', shoppingLists?.length || 0);
+      // Use the proper orders endpoint (with fallback to shopping lists)
+      const response = await backendService.getOrders({ 
+        status: selectedFilter === 'all' ? undefined : selectedFilter.toUpperCase() 
+      });
       
-      // Transform shopping lists to order format
-      const ordersData = Array.isArray(shoppingLists) ? shoppingLists.map((list: any) => ({
-        id: list.id,
-        name: list.name || `Order #${list.id}`,
-        type: 'shopping_list',
-        status: determineStatus(list),
-        supplier: list.supplier || 'Mixed Suppliers',
-        items: typeof list.itemCount === 'number'
-          ? list.itemCount
-          : Array.isArray(list.items)
-            ? list.items.length
-            : list.items || 0,
-        total: calculateTotal(list),
-        created_at: list.created_at,
-        submitted_at: null, // TODO: Add to backend
-        approved_at: null, // TODO: Add to backend
+      // If redirect started during the API call, stop processing
+      if (navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Redirect started during load, stopping');
+        setLoading(false);
+        return;
+      }
+      
+      const ordersData = response.data || [];
+      console.log('✅ Loaded orders:', ordersData.length);
+      
+      // Normalize order data format
+      const normalizedOrders = Array.isArray(ordersData) ? ordersData.map((order: any) => ({
+        id: order.id,
+        name: order.name || `Order #${order.id}`,
+        type: order.type || 'shopping_list',
+        status: order.status?.toLowerCase() || determineStatus(order),
+        supplier: order.supplier || order.supplierName || 'Mixed Suppliers',
+        items: order.items || order.itemCount || 0,
+        total: order.total || calculateTotal(order),
+        created_at: order.created_at || order.createdAt,
+        submitted_at: order.submitted_at || order.submittedAt || null,
+        approved_at: order.approved_at || order.approvedAt || null,
       })) : [];
       
-      console.log('✅ Transformed orders:', ordersData.length);
-      setOrders(ordersData);
+      setOrders(normalizedOrders);
     } catch (error) {
+      // Check if it's an authentication error - if so, stop execution (redirect is handling it)
+      if (error instanceof AuthenticationError || navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Authentication required, stopping order load');
+        setLoading(false);
+        return; // Stop execution, redirect is in progress
+      }
+      
       console.error('❌ Failed to load orders:', error);
       setOrders([]);
     } finally {
@@ -401,6 +421,7 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     padding: 24,
+    paddingBottom: 80,
   },
   filterContainer: {
     marginBottom: 20,

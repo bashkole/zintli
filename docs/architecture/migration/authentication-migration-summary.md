@@ -3,10 +3,10 @@
 ## 🎯 **PROJECT OVERVIEW**
 
 ### **Objective**
-Implement authentication and core migration for Zintli's professional F&B operations system, transforming the existing Tandoor consumer-focused application into a professional multi-site restaurant management platform.
+Implement authentication and core migration for Zintli's professional F&B operations system, transforming the existing Zintli consumer-focused application into a professional multi-site restaurant management platform.
 
 ### **Current State**
-- **Existing System**: Tandoor Django application with Vue.js frontend
+- **Existing System**: Zintli Django application with Vue.js frontend
 - **Database**: PostgreSQL with basic recipe management
 - **Authentication**: Django allauth with OAuth2
 - **API**: Django REST Framework with basic endpoints

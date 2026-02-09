@@ -6,6 +6,7 @@ import { useRouter } from 'expo-router';
 import COLORS from '../../src/constants/colors';
 import backendService from '../../src/services/backend-api';
 import { SkeletonCard } from '../../src/components/SkeletonCard';
+import { safeGoBack } from '../../src/utils/navigation';
 
 export default function SitesScreen() {
   const router = useRouter();
@@ -50,12 +51,21 @@ export default function SitesScreen() {
     }
   };
 
+  const addressDisplay = (addr: unknown): string => {
+    if (addr == null) return '';
+    if (typeof addr === 'string') return addr;
+    if (typeof addr === 'object' && addr !== null && 'raw' in addr && typeof (addr as { raw: string }).raw === 'string') {
+      return (addr as { raw: string }).raw;
+    }
+    return '';
+  };
+
   return (
     <View style={styles.container}>
       <StatusBar style="light" />
       
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()}>
+        <Pressable onPress={() => safeGoBack(router)}>
           <Ionicons name="arrow-back" size={24} color={COLORS.foreground} />
         </Pressable>
         <Text style={styles.headerTitle}>Sites & Locations</Text>
@@ -104,11 +114,11 @@ export default function SitesScreen() {
                 params: { 
                   id: site.id,
                   name: site.name,
-                  address: site.address,
-                  city: site.city,
-                  country: site.country,
-                  tax_region: site.tax_region,
-                  vat_rate: site.vat_rate,
+                  address: addressDisplay(site.address),
+                  city: site.city ?? '',
+                  country: site.country ?? '',
+                  tax_region: site.tax_region ?? '',
+                  vat_rate: site.vat_rate ?? '',
                   active: site.active
                 }
               })}
@@ -132,7 +142,7 @@ export default function SitesScreen() {
                   </View>
                   <View style={styles.siteDetailRow}>
                     <Ionicons name="business-outline" size={14} color={COLORS.textMuted} />
-                    <Text style={styles.siteAddress}>{site.address}</Text>
+                    <Text style={styles.siteAddress}>{addressDisplay(site.address)}</Text>
                   </View>
                   <View style={styles.siteDetailRow}>
                     <Ionicons name="location-outline" size={14} color={COLORS.textMuted} />
@@ -207,6 +217,7 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     padding: 24,
+    paddingBottom: 80,
   },
   infoCard: {
     flexDirection: 'row',

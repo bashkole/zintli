@@ -1,7 +1,7 @@
 import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
 import backendService from '../src/services/backend-api';
@@ -28,15 +28,115 @@ export default function CreateIngredientScreen() {
     loadSuppliers();
   }, []);
 
+  const serializeFormState = useCallback(() => {
+    const snapshot = {
+      ingredientName,
+      category,
+      preferredUnit,
+      baseQuantity,
+      equivalentQuantity,
+      equivalentUnit,
+      preferredSupplierId,
+      packSize,
+      packUnit,
+      packCost,
+      calories,
+      protein,
+      carbs,
+      fat,
+      fiber,
+      sodium,
+      taxType,
+      mainBarcode,
+      variants,
+      showAddVariant,
+      variantBarcode,
+      variantSize,
+      variantPrice,
+      hasBarcode,
+    };
+    return encodeURIComponent(JSON.stringify(snapshot));
+  }, [
+    ingredientName,
+    category,
+    preferredUnit,
+    baseQuantity,
+    equivalentQuantity,
+    equivalentUnit,
+    preferredSupplierId,
+    packSize,
+    packUnit,
+    packCost,
+    calories,
+    protein,
+    carbs,
+    fat,
+    fiber,
+    sodium,
+    taxType,
+    mainBarcode,
+    variants,
+    showAddVariant,
+    variantBarcode,
+    variantSize,
+    variantPrice,
+    hasBarcode,
+  ]);
+
+  const restoreFormState = useCallback(() => {
+    const encodedState = params.formState as string | undefined;
+    if (!encodedState || encodedState === 'undefined') {
+      return;
+    }
+
+    try {
+      const parsed = JSON.parse(decodeURIComponent(encodedState));
+      if (typeof parsed.ingredientName === 'string') setIngredientName(parsed.ingredientName);
+      if (typeof parsed.category === 'string') setCategory(parsed.category);
+      if (typeof parsed.preferredUnit === 'string') setPreferredUnit(parsed.preferredUnit);
+      if (typeof parsed.baseQuantity === 'string') setBaseQuantity(parsed.baseQuantity);
+      if (typeof parsed.equivalentQuantity === 'string') setEquivalentQuantity(parsed.equivalentQuantity);
+      if (typeof parsed.equivalentUnit === 'string') setEquivalentUnit(parsed.equivalentUnit);
+      if (typeof parsed.packSize === 'string') setPackSize(parsed.packSize);
+      if (typeof parsed.packUnit === 'string') setPackUnit(parsed.packUnit);
+      if (typeof parsed.packCost === 'string') setPackCost(parsed.packCost);
+      if (typeof parsed.calories === 'string') setCalories(parsed.calories);
+      if (typeof parsed.protein === 'string') setProtein(parsed.protein);
+      if (typeof parsed.carbs === 'string') setCarbs(parsed.carbs);
+      if (typeof parsed.fat === 'string') setFat(parsed.fat);
+      if (typeof parsed.fiber === 'string') setFiber(parsed.fiber);
+      if (typeof parsed.sodium === 'string') setSodium(parsed.sodium);
+      if (typeof parsed.taxType === 'string') setTaxType(parsed.taxType);
+      if (typeof parsed.mainBarcode === 'string') setMainBarcode(parsed.mainBarcode);
+      if (Array.isArray(parsed.variants)) setVariants(parsed.variants);
+      if (typeof parsed.variantBarcode === 'string') setVariantBarcode(parsed.variantBarcode);
+      if (typeof parsed.variantSize === 'string') setVariantSize(parsed.variantSize);
+      if (typeof parsed.variantPrice === 'string') setVariantPrice(parsed.variantPrice);
+      if (typeof parsed.showAddVariant === 'boolean') setShowAddVariant(parsed.showAddVariant);
+      if (typeof parsed.hasBarcode === 'boolean') setHasBarcode(parsed.hasBarcode);
+      setPreferredSupplierId(
+        typeof parsed.preferredSupplierId === 'number' ? parsed.preferredSupplierId : null
+      );
+    } catch (error) {
+      console.warn('⚠️ Failed to restore ingredient form state', error);
+    } finally {
+      router.setParams({ formState: undefined });
+    }
+  }, [params.formState, router]);
+
+  useEffect(() => {
+    restoreFormState();
+  }, [restoreFormState]);
+
   // Handle scanned barcode from barcode scanner
   useEffect(() => {
     const scannedBarcode = params.scannedBarcode as string;
-    const scanMode = params.scanMode as string;
+    const scanTarget = (params.scanTarget as string) || (params.scanMode as string);
     console.log('📷 Create ingredient - checking for scanned barcode:', scannedBarcode);
-    console.log('📷 Scan mode:', scanMode);
+    console.log('📷 Scan target:', scanTarget);
     
     if (scannedBarcode && scannedBarcode !== 'undefined') {
-      if (scanMode === 'variant') {
+      if (scanTarget === 'variant') {
         console.log('📷 Received variant barcode:', scannedBarcode);
         setVariantBarcode(scannedBarcode);
         setShowAddVariant(true); // Auto-show variant form
@@ -45,9 +145,9 @@ export default function CreateIngredientScreen() {
         setMainBarcode(scannedBarcode);
       }
       // Clear the scanned barcode from params to prevent re-triggering
-      router.setParams({ scannedBarcode: undefined, scanMode: undefined });
+      router.setParams({ scannedBarcode: undefined, scanMode: undefined, scanTarget: undefined });
     }
-  }, [params.scannedBarcode, params.scanMode]);
+  }, [params.scannedBarcode, params.scanMode, params.scanTarget, router]);
 
   const loadSuppliers = async () => {
     try {
@@ -144,6 +244,19 @@ export default function CreateIngredientScreen() {
   const removeVariant = (index: number) => {
     setVariants(variants.filter((_, i) => i !== index));
   };
+
+  const navigateToScanner = useCallback((target: 'main' | 'variant') => {
+    const encodedState = serializeFormState();
+    router.push({
+      pathname: '/barcode-scanner',
+      params: {
+        mode: 'input',
+        returnScreen: 'create-ingredient',
+        scanTarget: target,
+        formState: encodedState,
+      },
+    });
+  }, [router, serializeFormState]);
 
   const handleCreate = async () => {
     if (!ingredientName.trim()) {
@@ -287,10 +400,7 @@ export default function CreateIngredientScreen() {
             />
             <Pressable 
               style={styles.scanButton}
-              onPress={() => router.push({
-                pathname: '/barcode-scanner',
-                params: { mode: 'input', returnScreen: 'create-ingredient' }
-              })}
+              onPress={() => navigateToScanner('main')}
             >
               <Ionicons name="scan" size={20} color={COLORS.background} />
               <Text style={styles.scanButtonText}>Scan</Text>
@@ -525,14 +635,7 @@ export default function CreateIngredientScreen() {
                       />
                       <Pressable 
                         style={styles.scanButton}
-                        onPress={() => router.push({
-                          pathname: '/barcode-scanner',
-                          params: { 
-                            mode: 'input', 
-                            returnScreen: 'create-ingredient',
-                            scanMode: 'variant'
-                          }
-                        })}
+                        onPress={() => navigateToScanner('variant')}
                       >
                         <Ionicons name="scan" size={20} color={COLORS.background} />
                         <Text style={styles.scanButtonText}>Scan</Text>
@@ -740,6 +843,7 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     padding: 24,
+    paddingBottom: 80,
     gap: 20,
   },
   inputContainer: {

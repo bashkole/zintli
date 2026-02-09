@@ -6,7 +6,8 @@ import COLORS from '../../src/constants/colors';
 import React, { useState, useEffect } from 'react';
 import { SkeletonCard } from '../../src/components/SkeletonCard';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
-import backendService from '../../src/services/backend-api';
+import backendService, { AuthenticationError } from '../../src/services/backend-api';
+import { navigationEmitter } from '../../src/utils/navigation';
 
 export default function IngredientsScreen() {
   const router = useRouter();
@@ -30,11 +31,24 @@ export default function IngredientsScreen() {
   );
 
   const loadIngredients = async () => {
+    // If redirect is in progress, don't try to load data
+    if (navigationEmitter.isRedirectingToLogin()) {
+      console.log('🚪 Redirect in progress, skipping ingredient load');
+      return;
+    }
+
     setLoading(true);
     try {
       console.log('🥬 Loading ingredients from database...');
       const allIngredients = await backendService.getIngredients();
       console.log('📦 Loaded ingredients:', allIngredients?.length || 0);
+      
+      // If redirect started during the API call, stop processing
+      if (navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Redirect started during load, stopping');
+        setLoading(false);
+        return;
+      }
       
       // Log first ingredient in detail to see structure
       if (allIngredients && allIngredients.length > 0) {
@@ -57,6 +71,13 @@ export default function IngredientsScreen() {
         console.warn('⚠️ Raw allIngredients:', JSON.stringify(allIngredients, null, 2));
       }
     } catch (error) {
+      // Check if it's an authentication error - if so, stop execution (redirect is handling it)
+      if (error instanceof AuthenticationError || navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Authentication required, stopping ingredient load');
+        setLoading(false);
+        return; // Stop execution, redirect is in progress
+      }
+      
       console.error('❌ Failed to load ingredients:', error);
       console.error('❌ Error details:', {
         message: error instanceof Error ? error.message : String(error),
@@ -379,6 +400,7 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     padding: 24,
+    paddingBottom: 80,
     gap: 16,
   },
   searchBar: {

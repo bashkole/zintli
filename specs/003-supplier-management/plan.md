@@ -7,7 +7,7 @@
 
 ## Summary
 
-Implement a comprehensive supplier management and performance tracking system for food service procurement operations. The system enables procurement teams to manage supplier relationships, track orders, handle deliveries and invoices, manage pricing, and analyze supplier performance while coordinating data between the modern `ai/v1` API and the legacy Django supermarket endpoints during the migration window. Mobile-first architecture with offline capabilities and multi-location support remains mandatory.
+Implement a comprehensive supplier management and performance tracking system for food service procurement operations. The system enables procurement teams to manage supplier relationships, track orders, handle deliveries and invoices, manage pricing, and analyze supplier performance while coordinating data between the modern `api/v1` API and the legacy Django supermarket endpoints during the migration window. Mobile-first architecture with offline capabilities and multi-location support remains mandatory.
 
 ## Technical Context
 
@@ -25,7 +25,7 @@ Implement a comprehensive supplier management and performance tracking system fo
 
 | Service | Endpoint | Purpose |
 | --- | --- | --- |
-| Modern API (`api`) | `http://localhost:3000/ai/v1/suppliers` | Supplier CRUD, pricing sync, purchase order APIs. |
+| Modern API (`api`) | `http://localhost:3000/api/suppliers` | Supplier CRUD, pricing sync, purchase order APIs. |
 | Legacy Django (`legacy-api`) | `http://217.154.113.94:18080/api/supermarket/` | Legacy supplier account maintenance until migration completes. |
 | Redis | `redis://localhost:6379` | Supplier price cache, async job coordination. |
 | PostgreSQL | `postgresql://localhost:5432/zintli_dev` | Supplier, order, and pricing persistence. |

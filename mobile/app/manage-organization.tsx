@@ -4,8 +4,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
-import backendService from '../src/services/backend-api';
+import backendService, { AuthenticationError } from '../src/services/backend-api';
 import { confirmDelete } from '../src/utils/confirmDelete';
+import { navigationEmitter } from '../src/utils/navigation';
 
 export default function ManageOrganizationScreen() {
   const router = useRouter();
@@ -134,6 +135,12 @@ export default function ManageOrganizationScreen() {
   };
 
   const loadData = async () => {
+    // If redirect is in progress, don't try to load data
+    if (navigationEmitter.isRedirectingToLogin()) {
+      console.log('🚪 Redirect in progress, skipping organization data load');
+      return;
+    }
+
     try {
       const [
         usersResult,
@@ -146,6 +153,12 @@ export default function ManageOrganizationScreen() {
         backendService.getSuppliers(),
         backendService.getShoppingLists(),
       ]);
+
+      // If redirect started during the API calls, stop processing
+      if (navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Redirect started during load, stopping');
+        return;
+      }
 
       const allUsers = usersResult.status === 'fulfilled' ? usersResult.value : [];
       if (usersResult.status === 'rejected') {
@@ -189,6 +202,12 @@ export default function ManageOrganizationScreen() {
       const shoppingListData = shoppingListsResult.status === 'fulfilled' ? shoppingListsResult.value : [];
       setShoppingLists(filterByOrganization(Array.isArray(shoppingListData) ? shoppingListData : []));
     } catch (error) {
+      // Check if it's an authentication error - if so, stop execution (redirect is handling it)
+      if (error instanceof AuthenticationError || navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Authentication required, stopping organization data load');
+        return; // Stop execution, redirect is in progress
+      }
+      
       console.error('❌ Failed to load organization data:', error);
       Alert.alert('Error', 'Failed to load organization details. Please try again later.');
     } finally {

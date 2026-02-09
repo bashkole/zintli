@@ -5,6 +5,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter, useFocusEffect } from 'expo-router';
 import COLORS from '../../src/constants/colors';
 import backendService from '../../src/services/backend-api';
+import { navigationEmitter } from '../../src/utils/navigation';
 import BarcodeDisplay from '../../src/components/BarcodeDisplay';
 import BarcodeOverlay from '../../src/components/BarcodeOverlay';
 
@@ -18,11 +19,19 @@ export default function SuppliersScreen() {
     visible: boolean;
     barcode: string;
     supplierName: string;
+    supplierId?: string;
   }>({
     visible: false,
     barcode: '',
     supplierName: '',
+    supplierId: undefined,
   });
+
+  const isValidUrl = (url: string): boolean => {
+    if (!url || typeof url !== 'string') return false;
+    // Check if it's a valid absolute URL (http/https) or data URI
+    return /^(https?:\/\/|data:)/i.test(url) || url.startsWith('file://');
+  };
 
   useEffect(() => {
     loadSuppliers();
@@ -40,15 +49,19 @@ export default function SuppliersScreen() {
     try {
       console.log('🏪 Loading suppliers from database...');
       const backendAPIService = require('../../src/services/backend-api');
+      const { AuthenticationError } = backendAPIService;
+      
       const suppliersData = await backendAPIService.default.getSuppliers();
       console.log('📦 Loaded suppliers:', suppliersData?.length || 0);
       
-      // Load supplier accounts for barcode display
-      const accountsData = await backendAPIService.default.getSupplierAccounts();
-      console.log('📋 Loaded accounts:', accountsData?.length || 0);
-      console.log('📋 Account data:', accountsData);
+      // If suppliers fetch failed due to auth, stop here (redirect is in progress)
+      if (suppliersData.length === 0 && navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Authentication required, stopping supplier load');
+        setLoading(false);
+        return;
+      }
       
-      // Filter out suppliers without valid IDs and parse description field
+      // Each supplier from API now includes accounts[], accountNumber, accountsCount
       const validSuppliers = suppliersData.filter((supplier: any) => {
         if (!supplier || !supplier.id) {
           console.warn('⚠️ Skipping supplier without valid ID:', supplier);
@@ -56,22 +69,12 @@ export default function SuppliersScreen() {
         }
         return true;
       });
-      
+
       const parsedSuppliers = validSuppliers.map((supplier: any) => {
         const parsed = parseSupplierDescription(supplier.description || '');
-        
-        // Find account barcode for this supplier
-        // FIXED: API returns 'supermarket' not 'supermarket_id'
-        const supplierAccount = accountsData?.find((account: any) => account.supermarket === supplier.id);
-        console.log(`🔍 Looking for supplier ${supplier.id} in accounts:`, accountsData?.map((a: any) => ({ id: a.supermarket, barcode: a.account_barcode })));
-        console.log(`🔍 Supplier ${supplier.id} (${supplier.name}):`, {
-          accounts_count: supplier.accounts_count,
-          found_account: supplierAccount,
-          barcode: supplierAccount?.account_barcode,
-          account_number: supplierAccount?.account_number,
-          final_barcode: supplierAccount?.account_barcode || supplierAccount?.account_number
-        });
-        
+        const firstAccount = Array.isArray(supplier.accounts) && supplier.accounts.length > 0 ? supplier.accounts[0] : null;
+        const accountBarcode = supplier.accountNumber ?? firstAccount?.accountNumber ?? firstAccount?.account_number ?? null;
+
         return {
           ...supplier,
           email: parsed.email || 'No email',
@@ -81,9 +84,9 @@ export default function SuppliersScreen() {
           region: parsed.region || '',
           orderCutTime: parsed.orderCutTime || '14:00',
           notes: parsed.notes || '',
-          accounts: supplier.accounts_count || 0,
-          account_barcode: supplierAccount?.account_barcode || null, // Display the actual barcode
-          logo: supplier.logo_uri || null, // Include logo from database
+          accounts: supplier.accountsCount ?? (Array.isArray(supplier.accounts) ? supplier.accounts.length : 0),
+          account_barcode: accountBarcode,
+          logo: supplier.logoUri ?? supplier.logo_uri ?? null,
         };
       });
       
@@ -97,7 +100,16 @@ export default function SuppliersScreen() {
         console.warn('⚠️ Raw suppliersData length:', suppliersData?.length || 0);
         console.warn('⚠️ Raw suppliersData:', JSON.stringify(suppliersData, null, 2));
       }
-    } catch (error) {
+    } catch (error: any) {
+      // Check if it's an authentication error - if so, stop execution (redirect is handling it)
+      const backendAPIService = require('../../src/services/backend-api');
+      const { AuthenticationError } = backendAPIService;
+      if (error instanceof AuthenticationError) {
+        console.log('🚪 Authentication required, stopping supplier load');
+        setLoading(false);
+        return; // Stop execution, redirect is in progress
+      }
+      
       console.error('❌ Failed to load suppliers:', error);
       console.error('❌ Error details:', {
         message: error instanceof Error ? error.message : String(error),
@@ -178,6 +190,7 @@ export default function SuppliersScreen() {
         visible: true,
         barcode: supplier.account_barcode,
         supplierName: supplier.name,
+        supplierId: supplier.id,
       });
     }
   };
@@ -187,6 +200,7 @@ export default function SuppliersScreen() {
       visible: false,
       barcode: '',
       supplierName: '',
+      supplierId: undefined,
     });
   };
 
@@ -247,6 +261,7 @@ export default function SuppliersScreen() {
 
       <ScrollView 
         style={styles.content}
+        contentContainerStyle={styles.contentContainer}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -256,7 +271,18 @@ export default function SuppliersScreen() {
           />
         }
       >
-        {filteredSuppliers.map((supplier) => {
+        {loading ? (
+          <View style={styles.loadingContainer}>
+            <Text style={styles.loadingText}>Loading suppliers...</Text>
+          </View>
+        ) : filteredSuppliers.length === 0 ? (
+          <View style={styles.emptyContainer}>
+            <Ionicons name="business-outline" size={48} color={COLORS.textMuted} />
+            <Text style={styles.emptyText}>No suppliers found</Text>
+            <Text style={styles.emptySubtext}>Pull down to refresh or add a new supplier</Text>
+          </View>
+        ) : (
+          filteredSuppliers.map((supplier) => {
           // Double-check supplier has valid ID before rendering
           if (!supplier || !supplier.id) {
             console.error('❌ Supplier without valid ID in render:', supplier);
@@ -280,7 +306,7 @@ export default function SuppliersScreen() {
           >
             <View style={styles.supplierHeader}>
               <View style={styles.supplierIcon}>
-                {supplier.logo ? (
+                {supplier.logo && isValidUrl(supplier.logo) ? (
                   <Image 
                     source={{ uri: supplier.logo }} 
                     style={styles.supplierLogo}
@@ -322,12 +348,19 @@ export default function SuppliersScreen() {
                   onPress={() => handleBarcodePress(supplier)}
                   style={styles.barcodePressable}
                 >
-                  <BarcodeDisplay 
-                    barcode={supplier.account_barcode} 
-                    width={180} 
-                    height={40}
-                    showText={true}
-                  />
+                  {supplier.account_barcode.length === 13 ? (
+                    <BarcodeDisplay 
+                      barcode={supplier.account_barcode} 
+                      width={180} 
+                      height={40}
+                      showText={true}
+                    />
+                  ) : (
+                    <View style={styles.barcodeContainer}>
+                      <Ionicons name="barcode" size={24} color={COLORS.primary} />
+                      <Text style={styles.barcodeText}>{supplier.account_barcode}</Text>
+                    </View>
+                  )}
                   <Text style={styles.barcodeLabel}>Tap to scan at store</Text>
                 </Pressable>
               ) : (
@@ -343,9 +376,11 @@ export default function SuppliersScreen() {
 
           </Pressable>
           );
-        })}
+        }))}
 
-        <Text style={styles.pullHint}>Pull down to refresh</Text>
+        {!loading && filteredSuppliers.length > 0 && (
+          <Text style={styles.pullHint}>Pull down to refresh</Text>
+        )}
       </ScrollView>
 
       {/* Barcode Overlay */}
@@ -353,6 +388,7 @@ export default function SuppliersScreen() {
         visible={barcodeOverlay.visible}
         barcode={barcodeOverlay.barcode}
         supplierName={barcodeOverlay.supplierName}
+        supplierId={barcodeOverlay.supplierId}
         onClose={closeBarcodeOverlay}
       />
     </View>
@@ -390,7 +426,10 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
+  },
+  contentContainer: {
     padding: 16,
+    paddingBottom: 80,
   },
   supplierCard: {
     backgroundColor: COLORS.backgroundLight,
@@ -569,6 +608,36 @@ const styles = StyleSheet.create({
   },
   filterButtonTextActive: {
     color: COLORS.background,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 60,
+  },
+  loadingText: {
+    fontSize: 16,
+    color: COLORS.textSecondary,
+    marginTop: 12,
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 60,
+  },
+  emptyText: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: COLORS.foreground,
+    marginTop: 16,
+  },
+  emptySubtext: {
+    fontSize: 14,
+    color: COLORS.textMuted,
+    marginTop: 8,
+    textAlign: 'center',
+    paddingHorizontal: 40,
   },
 });
 

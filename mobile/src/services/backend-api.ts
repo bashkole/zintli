@@ -1,12 +1,21 @@
 /**
- * Backend API Service - Database-Connected Version
- * This service makes REAL API calls to Django backend (PostgreSQL database)
- * Replaces the AsyncStorage-based backend.ts
+ * Backend API Service - FastAPI backend only.
  */
 
 import apiService from './api';
 import { API_ENDPOINTS, API_CONFIG, buildUrl } from '../config/api';
 import { Organization, User, Ingredient, Recipe, ShoppingList } from './backend';
+import { navigationEmitter } from '../utils/navigation';
+
+/**
+ * Custom error for authentication failures
+ */
+export class AuthenticationError extends Error {
+  constructor(message: string = 'Authentication required') {
+    super(message);
+    this.name = 'AuthenticationError';
+  }
+}
 
 class BackendAPIService {
   // Unit cache for performance
@@ -28,12 +37,45 @@ class BackendAPIService {
 
   /**
    * Ensure token is loaded from AsyncStorage before API calls
+   * Throws AuthenticationError if token is missing, which should trigger redirect to login
    */
   private async ensureToken(): Promise<void> {
+    // If redirect is already in progress, throw immediately to stop execution
+    if (navigationEmitter.isRedirectingToLogin()) {
+      throw new AuthenticationError('Redirecting to login...');
+    }
+    
+    // Double-check after async import to catch race conditions
+    const AsyncStorage = await import('@react-native-async-storage/async-storage');
+    if (navigationEmitter.isRedirectingToLogin()) {
+      throw new AuthenticationError('Redirecting to login...');
+    }
+
     // Check if token is already set in apiService
     const currentToken = apiService.getToken();
+    const currentRefreshToken = apiService.getRefreshToken();
+    
+    // Load tokens from AsyncStorage to ensure refresh token is always available
+    const refreshToken = await AsyncStorage.default.getItem('refreshToken') || await AsyncStorage.default.getItem('refresh_token');
+    
+    // Always ensure refresh token is set, even if token is already loaded
+    if (refreshToken && !currentRefreshToken) {
+      apiService.setRefreshToken(refreshToken);
+      console.log('🔄 Refresh token loaded from storage and set in API service');
+      
+      // Migrate refresh token key if needed
+      if (await AsyncStorage.default.getItem('refresh_token') && !await AsyncStorage.default.getItem('refreshToken')) {
+        await AsyncStorage.default.setItem('refreshToken', refreshToken);
+        console.log('🔄 Migrated refresh token key');
+      }
+    }
+    
     if (currentToken) {
       console.log('🔑 Token already loaded in API service:', currentToken.substring(0, 20) + '...');
+      console.log('🔍 Refresh token status:', { 
+        hasRefreshToken: !!apiService.getRefreshToken(),
+        refreshTokenLength: apiService.getRefreshToken()?.length || 0
+      });
       return; // Token already loaded
     }
     
@@ -41,9 +83,8 @@ class BackendAPIService {
     
     // Load tokens from AsyncStorage
     try {
-      const AsyncStorage = await import('@react-native-async-storage/async-storage');
-      const token = await AsyncStorage.default.getItem('token');
-      const refreshToken = await AsyncStorage.default.getItem('refreshToken');
+      // Check both 'token' and 'access_token' for backward compatibility
+      const token = await AsyncStorage.default.getItem('token') || await AsyncStorage.default.getItem('access_token');
       
       console.log('🔍 Token check from storage:', { 
         hasToken: !!token, 
@@ -53,6 +94,50 @@ class BackendAPIService {
       });
       
       if (token) {
+        // Decode JWT to check if it's a valid Express token
+        // Express tokens contain userId, email, role fields
+        try {
+          const parts = token.split('.');
+          if (parts.length === 3) {
+            // Use base64 decode that works in React Native (not Node Buffer)
+            // Base64 URL-safe decode with padding
+            let base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+            const pad = base64.length % 4;
+            if (pad) {
+              base64 += new Array(5 - pad).join('=');
+            }
+            const payload = JSON.parse(atob(base64));
+            
+            console.log('🔍 Token payload preview:', {
+              hasUserId: !!payload.userId,
+              hasEmail: !!payload.email,
+              hasRole: !!payload.role,
+              exp: payload.exp,
+              iat: payload.iat,
+              isExpired: payload.exp ? Date.now() / 1000 > payload.exp : false
+            });
+            
+            // Check if token is expired
+            if (payload.exp && Date.now() / 1000 > payload.exp) {
+              console.warn('⚠️ Token is expired, will attempt refresh');
+              // Don't throw here - let the API service try to refresh
+            }
+            
+            if (!payload.sub && !payload.userId && !payload.email) {
+              console.warn('⚠️ Token missing user identity (sub/userId/email), clearing');
+              await this.handleAuthFailure();
+              throw new AuthenticationError('Invalid token format - please log in again');
+            }
+          }
+        } catch (decodeError) {
+          // If it's an AuthenticationError, re-throw it
+          if (decodeError instanceof AuthenticationError) {
+            throw decodeError;
+          }
+          console.warn('⚠️ Could not decode token, might be invalid format:', decodeError);
+          // Don't fail here - let the API try to use it and see what happens
+        }
+        
         apiService.setToken(token);
         console.log('🔑 Token loaded from storage and set in API service');
         
@@ -66,20 +151,63 @@ class BackendAPIService {
         
         if (!verifyToken) {
           console.error('❌ CRITICAL: Token was not set in API service!');
-          throw new Error('Failed to set authentication token');
+          // Clear tokens and redirect to login
+          await this.handleAuthFailure();
+          throw new AuthenticationError('Failed to set authentication token');
+        }
+        
+        // If token was stored as 'access_token', migrate to 'token' for consistency
+        if (await AsyncStorage.default.getItem('access_token') && !await AsyncStorage.default.getItem('token')) {
+          await AsyncStorage.default.setItem('token', token);
+          console.log('🔄 Migrated token from access_token to token key');
         }
       } else {
-        console.warn('⚠️ No token found in storage - user may not be logged in');
-        throw new Error('No authentication token available. Please log in first.');
+        console.warn('⚠️ No token found in storage - user is not logged in');
+        // Clear any stale tokens and redirect to login
+        await this.handleAuthFailure();
+        throw new AuthenticationError('No authentication token available. Please log in first.');
       }
       
       if (refreshToken) {
         apiService.setRefreshToken(refreshToken);
         console.log('🔄 Refresh token loaded from storage');
+        
+        // Migrate refresh token key if needed
+        if (await AsyncStorage.default.getItem('refresh_token') && !await AsyncStorage.default.getItem('refreshToken')) {
+          await AsyncStorage.default.setItem('refreshToken', refreshToken);
+          console.log('🔄 Migrated refresh token key');
+        }
       }
     } catch (error) {
       console.error('❌ Failed to load token from storage:', error);
-      throw error; // Re-throw to stop API call
+      if (error instanceof AuthenticationError) {
+        throw error; // Re-throw authentication errors
+      }
+      // For other errors, still trigger auth failure handling
+      await this.handleAuthFailure();
+      throw new AuthenticationError('Failed to load authentication token');
+    }
+  }
+
+  /**
+   * Handle authentication failure by clearing tokens and redirecting to login
+   */
+  private async handleAuthFailure(): Promise<void> {
+    try {
+      console.log('🚪 Handling authentication failure - clearing tokens and redirecting to login');
+      
+      // Clear tokens from API service
+      apiService.clearToken();
+      apiService.clearCache();
+      
+      // Clear tokens from AsyncStorage
+      const AsyncStorage = await import('@react-native-async-storage/async-storage');
+      await AsyncStorage.default.multiRemove(['token', 'access_token', 'refreshToken', 'refresh_token', 'user', 'currentSite']);
+      
+      // Emit event to redirect to login
+      navigationEmitter.redirectToLogin();
+    } catch (error) {
+      console.error('❌ Error handling auth failure:', error);
     }
   }
 
@@ -114,13 +242,18 @@ class BackendAPIService {
           ? payload.pagination.next
           : undefined;
 
-      return {
-        items: payload.data,
-        total: typeof payload.total === 'number'
-          ? payload.total
+      // Check for total in multiple locations: payload.total or payload.pagination.total
+      const total = typeof payload.total === 'number'
+        ? payload.total
+        : typeof payload.pagination?.total === 'number'
+          ? payload.pagination.total
           : Array.isArray(payload.data)
             ? payload.data.length
-            : 0,
+            : 0;
+
+      return {
+        items: payload.data,
+        total,
         next: paginationNext,
       };
     }
@@ -131,6 +264,13 @@ class BackendAPIService {
         total: typeof payload.total === 'number' ? payload.total : payload.items.length,
         next: typeof payload.next === 'string' && payload.next.length > 0 ? payload.next : undefined,
       };
+    }
+
+    const listKey = payload.recipes ? 'recipes' : payload.products ? 'products' : payload.ingredients ? 'ingredients' : payload.suppliers ? 'suppliers' : payload.orders ? 'orders' : payload.shoppingLists ? 'shoppingLists' : payload.users ? 'users' : null;
+    if (listKey && Array.isArray(payload[listKey])) {
+      const items = payload[listKey] as any[];
+      const total = typeof payload.pagination?.total === 'number' ? payload.pagination.total : items.length;
+      return { items, total };
     }
 
     return {
@@ -154,18 +294,40 @@ class BackendAPIService {
 
   /**
    * ========================================================================
-   * INGREDIENTS (Django Food API)
+   * INGREDIENTS (FastAPI)
    * ========================================================================
    */
+
+  /**
+   * Create a minimal product (ingredient) for add-to-shopping flow.
+   * Uses FastAPI ProductCreate schema: name, category, unit.
+   */
+  async createProductSimple(data: { name: string; category?: string; unit: string }): Promise<{ id: string }> {
+    await this.ensureToken();
+    const body = {
+      name: data.name.trim(),
+      category: (data.category || 'Other').trim(),
+      unit: (data.unit || 'unit').trim(),
+    };
+    const response = await apiService.apiRequest(API_ENDPOINTS.FOOD.CREATE, {
+      method: 'POST',
+      body,
+    });
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to create ingredient');
+    }
+    apiService.clearCache();
+    return { id: String(response.data?.id ?? response.data?.pk ?? response.data) };
+  }
 
   async createIngredient(data: Omit<Ingredient, 'id' | 'created_at'>): Promise<Ingredient> {
     await this.ensureToken(); // Load token before API call
     console.log('🔨 Creating ingredient in database:', data.name);
     
-    // Transform mobile app format to Django API format (await async transformation!)
+    // Transform mobile app format to API format (await async transformation!)
     const foodData = await this.transformIngredientToFood(data);
     
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.CREATE, {
+    const response = await apiService.apiRequest(API_ENDPOINTS.FOOD.CREATE, {
       method: 'POST',
       body: foodData,
     });
@@ -180,7 +342,7 @@ class BackendAPIService {
     return this.transformFoodToIngredient(response.data);
   }
 
-  // Transform Django Food API response to mobile app Ingredient format
+  // Transform API response to mobile app Ingredient format
   private transformFoodToIngredient(food: any): Ingredient {
     try {
       // Helper function to extract unit name from nested object or string
@@ -196,7 +358,7 @@ class BackendAPIService {
         id: food.id,
         name: food.name || '',
         category: food.category || '',
-        preferred_unit: getUnitName(food.preferred_unit) || getUnitName(food.preferred_shopping_unit),
+        preferred_unit: getUnitName(food.preferred_unit) || getUnitName(food.preferred_shopping_unit) || (food.unit ?? ''),
         barcode: food.barcode,
         
         conversion: food.unit_equivalency ? {
@@ -220,7 +382,7 @@ class BackendAPIService {
         nutritional_values: food.nutritional_info || undefined,
         upc: food.upc,
         variants: Array.isArray(food.package_variants) ? food.package_variants : [],
-        created_at: food.created_at,
+        created_at: food.created_at ?? food.createdAt,
       };
     } catch (error) {
       console.error('❌ Error transforming Food to Ingredient:', error);
@@ -229,7 +391,7 @@ class BackendAPIService {
     }
   }
   
-  // Transform mobile app Ingredient format to Django Food API format
+  // Transform mobile app Ingredient format to API format
   private async transformIngredientToFood(ingredient: Partial<Ingredient>): Promise<any> {
     try {
       console.log('🔄 transformIngredientToFood - Input:', ingredient);
@@ -237,6 +399,7 @@ class BackendAPIService {
       const foodData: any = {
         name: ingredient.name,
         category: ingredient.category,
+        unit: ingredient.preferred_unit || 'unit', // required by FastAPI ProductCreate
         barcode: ingredient.barcode,
         tax_type: ingredient.tax_type || 'low',
         upc: ingredient.upc,
@@ -306,10 +469,10 @@ class BackendAPIService {
     await this.ensureToken();
     console.log('📖 Fetching ingredients from database...');
     
-    const endpoint = API_ENDPOINTS.DJANGO.FOOD.LIST;
+    const endpoint = API_ENDPOINTS.FOOD.LIST;
     console.log('🌐 Ingredient API Endpoint:', endpoint);
     
-    const response = await apiService.djangoRequest(endpoint, {
+    const response = await apiService.apiRequest(endpoint, {
       method: 'GET',
       cache: true,
     });
@@ -330,11 +493,14 @@ class BackendAPIService {
       return [];
     }
 
-    // Handle both Django format: { count, results: [...] } and Express format: { success: true, data: [...] }
+    // Handle backend response shapes: products, results, data, or direct array
     let foods: any[] = [];
     
-    if (response.data?.results && Array.isArray(response.data.results)) {
-      // Django paginated format
+    if (response.data?.products && Array.isArray(response.data.products)) {
+      // FastAPI product_service list_products: { products: [...], pagination: {...} }
+      foods = response.data.products;
+    } else if (response.data?.results && Array.isArray(response.data.results)) {
+      // Paginated format: { count, results: [...] }
       foods = response.data.results;
     } else if (response.data?.data && Array.isArray(response.data.data)) {
       // Express API format: { success: true, data: [...] }
@@ -343,7 +509,6 @@ class BackendAPIService {
       // Direct array response
       foods = response.data;
     } else if (response.data && typeof response.data === 'object') {
-      // Try to extract any array from the response
       foods = [];
       console.warn('⚠️ Unexpected ingredient response format:', Object.keys(response.data));
     }
@@ -380,11 +545,12 @@ class BackendAPIService {
     return ingredients;
   }
 
-  async getIngredient(id: number): Promise<Ingredient | null> {
+  async getIngredient(id: string | number): Promise<Ingredient | null> {
     await this.ensureToken();
-    console.log(`📖 Fetching ingredient ${id} from database...`);
+    const idStr = String(id);
+    console.log(`📖 Fetching ingredient ${idStr} from database...`);
     
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.DETAIL(id), {
+    const response = await apiService.apiRequest(API_ENDPOINTS.FOOD.DETAIL(idStr), {
       method: 'GET',
     });
 
@@ -392,25 +558,26 @@ class BackendAPIService {
       return null;
     }
 
-    console.log(`✅ Loaded ingredient ${id}`);
+    console.log(`✅ Loaded ingredient ${idStr}`);
     return this.transformFoodToIngredient(response.data);
   }
 
-  async updateIngredient(id: number, data: Partial<Ingredient>): Promise<Ingredient> {
+  async updateIngredient(id: string | number, data: Partial<Ingredient>): Promise<Ingredient> {
     await this.ensureToken();
-    console.log(`🔨 Updating ingredient ${id} in database`);
+    const idStr = String(id);
+    console.log(`🔨 Updating ingredient ${idStr} in database`);
     console.log('🔨 Mobile app data received:', JSON.stringify(data, null, 2));
     
     try {
-      // Transform mobile app format to Django API format (now async!)
+      // Transform mobile app format to API format (async)
       console.log('🔄 Starting transformation...');
       const foodData = await this.transformIngredientToFood(data);
-      console.log('🔄 Transformed to Django format:', JSON.stringify(foodData, null, 2));
+      console.log('Transformed to API format:', JSON.stringify(foodData, null, 2));
       
-      const endpoint = API_ENDPOINTS.DJANGO.FOOD.UPDATE(id);
+      const endpoint = API_ENDPOINTS.FOOD.UPDATE(idStr);
       console.log('📡 Calling API endpoint:', endpoint);
       
-      const response = await apiService.djangoRequest(endpoint, {
+      const response = await apiService.apiRequest(endpoint, {
         method: 'PATCH',
         body: foodData,
       });
@@ -438,11 +605,12 @@ class BackendAPIService {
     }
   }
 
-  async deleteIngredient(id: number): Promise<void> {
+  async deleteIngredient(id: string | number): Promise<void> {
     await this.ensureToken();
-    console.log(`🗑️ Deleting ingredient ${id} from database`);
+    const idStr = String(id);
+    console.log(`🗑️ Deleting ingredient ${idStr} from database`);
     
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.DELETE(id), {
+    const response = await apiService.apiRequest(API_ENDPOINTS.FOOD.DELETE(idStr), {
       method: 'DELETE',
     });
 
@@ -450,12 +618,12 @@ class BackendAPIService {
       throw new Error(response.error || 'Failed to delete ingredient');
     }
 
-    console.log(`✅ Ingredient ${id} deleted`);
+    console.log(`✅ Ingredient ${idStr} deleted`);
   }
 
   /**
    * ========================================================================
-   * UNITS (Django Unit API)
+   * UNITS (FastAPI)
    * ========================================================================
    */
 
@@ -466,7 +634,7 @@ class BackendAPIService {
     await this.ensureToken();
     console.log('📏 Fetching units from database...');
     
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.UNITS.LIST, {
+    const response = await apiService.apiRequest(API_ENDPOINTS.UNITS.LIST, {
       method: 'GET',
       cache: true,
     });
@@ -477,8 +645,7 @@ class BackendAPIService {
     }
 
     // Handle different response formats:
-    // Django paginated: {count, results: [...]}
-    // Django simple: {success: true, data: [...]}
+    // Paginated: { count, results: [...] } or { success: true, data: [...] }
     // Direct array: [...]
     let units: any[] = [];
     if (Array.isArray(response.data)) {
@@ -537,16 +704,25 @@ class BackendAPIService {
       console.log(`✅ Unit "${name}" found in database`);
       return existing;
     }
-    
-    // Create new unit
+
+    // Backend has no create-unit endpoint; use synthetic unit so callers get an id-like value
+    const createUrl = (API_ENDPOINTS.UNITS as { CREATE?: string }).CREATE;
+    if (!createUrl) {
+      console.warn(`⚠️ Unit "${name}" not in list and create not supported; using synthetic unit`);
+      const synthetic = { id: name.trim().toLowerCase(), name: name.trim() };
+      this.unitCache.set(normalizedName, synthetic);
+      return synthetic;
+    }
+
+    // Create new unit via API when supported
     console.log(`🔨 Creating new unit "${name}"...`);
     await this.ensureToken();
-    
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.UNITS.CREATE, {
+
+    const response = await apiService.apiRequest(createUrl, {
       method: 'POST',
       body: {
         name: name.trim(),
-        plural_name: name.trim(), // Default to same
+        plural_name: name.trim(),
         description: `Unit: ${name}`,
       },
     });
@@ -556,14 +732,14 @@ class BackendAPIService {
       console.log(`✅ Created unit "${name}" with ID ${response.data.id}`);
       return response.data;
     }
-    
+
     console.error(`❌ Failed to create unit "${name}"`);
     return null;
   }
 
   /**
    * ========================================================================
-   * SUPPLIER ACCOUNTS (Django SupplierAccount API)
+   * SUPPLIER ACCOUNTS (Unified Express API)
    * ========================================================================
    */
 
@@ -573,15 +749,29 @@ class BackendAPIService {
   async getSupplierAccounts(supplierId?: string | number): Promise<any[]> {
     try {
       await this.ensureToken();
+      
+      // If redirect is in progress, return empty array immediately
+      if (navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Redirect in progress, skipping supplier accounts fetch');
+        return [];
+      }
+
       const supplierFilter = supplierId !== undefined ? String(supplierId) : undefined;
 
-      const apiUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/suppliers/account');
+      const apiUrl = buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.SUPPLIERS.LIST);
       console.log(`📖 Fetching supplier accounts from unified API${supplierFilter ? ` for supplier ${supplierFilter}` : ''}...`);
 
       const response = await apiService.request(apiUrl, {
         method: 'GET',
         cache: true,
       });
+
+      // Handle 401 authentication errors
+      if (response.status === 401 || (response.error && response.error.includes('authentication'))) {
+        console.warn('⚠️ Authentication failed for supplier accounts request');
+        await this.handleAuthFailure();
+        return [];
+      }
 
       if (!response.success) {
         console.warn('⚠️ Failed to fetch supplier accounts:', response.error);
@@ -608,6 +798,11 @@ class BackendAPIService {
       console.log(`✅ Loaded ${filteredAccounts.length} supplier accounts${supplierFilter ? ` after filtering` : ''}`);
       return filteredAccounts;
     } catch (error) {
+      // If it's an AuthenticationError, don't log as error - redirect is handling it
+      if (error instanceof AuthenticationError) {
+        console.log('🚪 Authentication required, redirecting to login');
+        return [];
+      }
       console.error('❌ Failed to fetch supplier accounts:', error);
       return [];
     }
@@ -621,7 +816,7 @@ class BackendAPIService {
     console.log(`📋 Updating shopping list ${id} status to: ${status}`);
     
     try {
-      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.SHOPPING.UPDATE(id), {
+      const response = await apiService.apiRequest(API_ENDPOINTS.SHOPPING.UPDATE(id), {
         method: 'PATCH',
         body: { status },
       });
@@ -640,7 +835,227 @@ class BackendAPIService {
 
   /**
    * ========================================================================
-   * RECIPES (Django Recipe API)
+   * ORDERS (Modern API /api/suppliers/orders)
+   * ========================================================================
+   */
+
+  /**
+   * Get all orders for the current organization
+   */
+  async getOrders(query?: { 
+    status?: string; 
+    supplierId?: string; 
+    locationId?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<{ data: any[]; total?: number }> {
+    try {
+      // Check if redirect is already in progress - if so, return empty array immediately
+      if (navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Redirect in progress, skipping orders fetch');
+        return { data: [] };
+      }
+
+      await this.ensureToken();
+      
+      // Check again after ensureToken (in case it triggered a redirect)
+      if (navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Redirect triggered during token check, skipping orders fetch');
+        return { data: [] };
+      }
+
+      console.log('📋 Fetching orders from database...');
+      
+      const queryParams = new URLSearchParams();
+      if (query?.status) queryParams.append('status', query.status);
+      if (query?.supplierId) queryParams.append('supplierId', query.supplierId);
+      if (query?.locationId) queryParams.append('locationId', query.locationId);
+      if (query?.dateFrom) queryParams.append('dateFrom', query.dateFrom);
+      if (query?.dateTo) queryParams.append('dateTo', query.dateTo);
+      if (query?.page) queryParams.append('page', String(query.page));
+      if (query?.limit) queryParams.append('limit', String(query.limit));
+
+      const baseUrl = buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.ORDERS.LIST);
+      const url = queryParams.toString() ? `${baseUrl}?${queryParams.toString()}` : baseUrl;
+
+      const response = await apiService.request(url, {
+        method: 'GET',
+        cache: true,
+        skipRedirectOn401: true, // Don't redirect on 401 - we'll fall back to shopping lists
+      });
+
+      // Check if redirect was triggered during the request
+      if (navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Redirect triggered during orders request');
+        return { data: [] };
+      }
+
+      // If we got a 401, the apiService already tried to refresh and failed
+      // For the orders endpoint, if it returns 401, it might mean the endpoint doesn't exist yet
+      // So we'll try to fall back to shopping lists instead of redirecting
+      if (response.status === 401 || !response.success) {
+        // If redirect is already in progress, don't try fallback
+        if (navigationEmitter.isRedirectingToLogin()) {
+          console.log('🚪 Authentication failed, redirect in progress - skipping fallback');
+          return { data: [] };
+        }
+
+        // For 401, try fallback to shopping lists (endpoint might not be implemented yet)
+        // For other errors, also try fallback
+        console.warn('⚠️ Orders API returned error:', response.status, response.error);
+        console.log('📋 Falling back to shopping lists...');
+        try {
+          // Check redirect status before fallback
+          if (navigationEmitter.isRedirectingToLogin()) {
+            console.log('🚪 Redirect in progress, skipping fallback');
+            return { data: [] };
+          }
+          
+          const shoppingLists = await this.getShoppingLists();
+          
+          // Check again after fallback attempt
+          if (navigationEmitter.isRedirectingToLogin()) {
+            console.log('🚪 Redirect triggered during fallback');
+            return { data: [] };
+          }
+          
+          const ordersData = Array.isArray(shoppingLists) ? shoppingLists.map((list: any) => ({
+            id: list.id,
+            name: list.name || `Order #${list.id}`,
+            type: 'shopping_list',
+            status: list.status || 'draft',
+            supplier: list.supplier || 'Mixed Suppliers',
+            items: typeof list.itemCount === 'number'
+              ? list.itemCount
+              : Array.isArray(list.items)
+                ? list.items.length
+                : list.items || 0,
+            total: 0,
+            created_at: list.created_at,
+          })) : [];
+          console.log('✅ Fallback successful, loaded', ordersData.length, 'orders from shopping lists');
+          return { data: ordersData };
+        } catch (fallbackError) {
+          // If fallback also fails with auth error, don't log as error
+          if (fallbackError instanceof AuthenticationError || navigationEmitter.isRedirectingToLogin()) {
+            console.log('🚪 Fallback also requires authentication');
+            return { data: [] };
+          }
+          console.error('❌ Fallback to shopping lists failed:', fallbackError);
+          return { data: [] };
+        }
+      }
+
+      const orders = response.data?.data || response.data || [];
+      const total = response.data?.pagination?.total || (Array.isArray(orders) ? orders.length : 0);
+      
+      console.log(`✅ Loaded ${Array.isArray(orders) ? orders.length : 0} orders from database`);
+      return { data: Array.isArray(orders) ? orders : [], total };
+    } catch (error) {
+      // If it's an AuthenticationError, don't try fallback - redirect is handling it
+      if (error instanceof AuthenticationError || navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Authentication required, redirect in progress');
+        return { data: [] };
+      }
+
+      console.error('❌ Failed to fetch orders:', error);
+      // Fallback to shopping lists on non-auth errors
+      try {
+        console.log('📋 Falling back to shopping lists...');
+        const shoppingLists = await this.getShoppingLists();
+        const ordersData = Array.isArray(shoppingLists) ? shoppingLists.map((list: any) => ({
+          id: list.id,
+          name: list.name || `Order #${list.id}`,
+          type: 'shopping_list',
+          status: list.status || 'draft',
+          supplier: list.supplier || 'Mixed Suppliers',
+          items: typeof list.itemCount === 'number'
+            ? list.itemCount
+            : Array.isArray(list.items)
+              ? list.items.length
+              : list.items || 0,
+          total: 0,
+          created_at: list.created_at,
+        })) : [];
+        return { data: ordersData };
+      } catch (fallbackError) {
+        // If fallback also fails with auth error, don't log as error
+        if (fallbackError instanceof AuthenticationError || navigationEmitter.isRedirectingToLogin()) {
+          console.log('🚪 Fallback also requires authentication');
+          return { data: [] };
+        }
+        console.error('❌ Fallback to shopping lists also failed:', fallbackError);
+        return { data: [] };
+      }
+    }
+  }
+
+  /**
+   * Submit order for approval
+   */
+  async submitOrder(id: number): Promise<any> {
+    try {
+      await this.ensureToken();
+      console.log(`📋 Submitting order ${id}...`);
+      await this.updateShoppingListStatus(id, 'submitted');
+      return { success: true, id };
+    } catch (error: any) {
+      console.error('❌ Failed to submit order:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Approve order
+   */
+  async approveOrder(id: number): Promise<any> {
+    try {
+      await this.ensureToken();
+      console.log(`📋 Approving order ${id}...`);
+      await this.updateShoppingListStatus(id, 'approved');
+      return { success: true, id };
+    } catch (error: any) {
+      console.error('❌ Failed to approve order:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Complete order
+   */
+  async completeOrder(id: number): Promise<any> {
+    try {
+      await this.ensureToken();
+      console.log(`📋 Completing order ${id}...`);
+      await this.updateShoppingListStatus(id, 'completed');
+      return { success: true, id };
+    } catch (error: any) {
+      console.error('❌ Failed to complete order:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Cancel order
+   */
+  async cancelOrder(id: number, reason?: string): Promise<any> {
+    try {
+      await this.ensureToken();
+      console.log(`📋 Cancelling order ${id}...`);
+      // For now, we'll just update status - in the future this might need a separate endpoint
+      await this.updateShoppingListStatus(id, 'draft');
+      return { success: true, id };
+    } catch (error: any) {
+      console.error('❌ Failed to cancel order:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * ========================================================================
+   * RECIPES (FastAPI)
    * ========================================================================
    */
 
@@ -648,21 +1063,30 @@ class BackendAPIService {
     await this.ensureToken();
     console.log('🔨 Creating recipe in database:', data.name);
     
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.CREATE, {
+    const body: any = {
+      name: data.name,
+      description: data.description ?? null,
+      servings: data.yield?.quantity ?? 1,
+      ingredients: Array.isArray(data.ingredients) ? data.ingredients.map((i: any) => ({
+        product_id: i.productId ?? i.product_id,
+        quantity: i.quantity ?? 1,
+        unit: i.unit ?? 'unit',
+        notes: i.notes ?? null,
+      })) : [],
+      instructions: Array.isArray(data.instructions) && data.instructions.length > 0
+        ? data.instructions
+        : ['Add instructions in edit screen'],
+      prep_time: data.prep_time ?? null,
+      cook_time: data.cook_time ?? null,
+    };
+    const response = await apiService.apiRequest(API_ENDPOINTS.RECIPES.CREATE, {
       method: 'POST',
-      body: {
-        name: data.name,
-        description: data.description || '',
-        servings: data.yield?.quantity || 1,
-        servings_text: data.yield?.unit || '',
-        working_time: data.prep_time || 0,
-        waiting_time: data.cook_time || 0,
-        // TODO: Add steps and ingredients
-      },
+      body,
     });
 
     if (!response.success) {
-      throw new Error(response.error || 'Failed to create recipe');
+      const err = typeof response.error === 'string' ? response.error : JSON.stringify(response.error);
+      throw new Error(err || 'Failed to create recipe');
     }
 
     // CRITICAL: Clear cache so next GET returns fresh data
@@ -675,7 +1099,7 @@ class BackendAPIService {
     await this.ensureToken();
     console.log('📖 Fetching recipes from database...');
     
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.LIST, {
+    const response = await apiService.apiRequest(API_ENDPOINTS.RECIPES.LIST, {
       method: 'GET',
       cache: true,
     });
@@ -685,17 +1109,17 @@ class BackendAPIService {
       return [];
     }
 
-    // Django returns paginated results: { count, results: [...] }
+    // API may return paginated { count, results: [...] } or { recipes: [...], pagination }
     const recipes = response.data?.results || response.data || [];
     console.log(`✅ Loaded ${recipes.length} recipes from database`);
     return Array.isArray(recipes) ? recipes : [];
   }
 
-  async getRecipe(id: number): Promise<Recipe | null> {
+  async getRecipe(id: string): Promise<Recipe | null> {
     await this.ensureToken();
     console.log(`📖 Fetching recipe ${id} from database...`);
     
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.DETAIL(id), {
+    const response = await apiService.apiRequest(API_ENDPOINTS.RECIPES.DETAIL(id), {
       method: 'GET',
     });
 
@@ -707,12 +1131,12 @@ class BackendAPIService {
     return response.data;
   }
 
-  async updateRecipe(id: number, data: Partial<Recipe>): Promise<Recipe> {
+  async updateRecipe(id: string, data: Partial<Recipe>): Promise<Recipe> {
     await this.ensureToken();
     console.log(`🔨 Updating recipe ${id} in database`);
     
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.UPDATE(id), {
-      method: 'PATCH',
+    const response = await apiService.apiRequest(API_ENDPOINTS.RECIPES.UPDATE(id), {
+      method: 'PUT',
       body: data,
     });
 
@@ -726,11 +1150,11 @@ class BackendAPIService {
     return response.data;
   }
 
-  async deleteRecipe(id: number): Promise<void> {
+  async deleteRecipe(id: string): Promise<void> {
     await this.ensureToken();
     console.log(`🗑️ Deleting recipe ${id} from database`);
     
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.DELETE(id), {
+    const response = await apiService.apiRequest(API_ENDPOINTS.RECIPES.DELETE(id), {
       method: 'DELETE',
     });
 
@@ -745,7 +1169,7 @@ class BackendAPIService {
 
   /**
    * ========================================================================
-   * SHOPPING LISTS (Django Shopping List API)
+   * SHOPPING LISTS (FastAPI)
    * ========================================================================
    */
 
@@ -753,16 +1177,12 @@ class BackendAPIService {
     await this.ensureToken();
     console.log('🔨 Creating shopping list in database:', data.name);
     
-    // ShoppingListRecipe model requires: name (optional), recipe (optional), mealplan (optional), servings (required)
-    // For standalone lists (not from recipe), we use servings: 1 as a default
     const body = {
       name: data.name || 'Shopping List',
-      servings: 1,  // Required field for ShoppingListRecipe
-      recipe: null,  // Standalone list (not from recipe)
-      mealplan: null,  // Not from meal plan
+      location_id: (data as any).location_id ?? null,
     };
     
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.SHOPPING.CREATE, {
+    const response = await apiService.apiRequest(API_ENDPOINTS.SHOPPING.CREATE, {
       method: 'POST',
       body,
     });
@@ -781,7 +1201,8 @@ class BackendAPIService {
     await this.ensureToken();
     console.log('📖 Fetching shopping lists from database...');
     
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.SHOPPING.LIST, {
+    // Shopping lists (FastAPI)
+    const response = await apiService.apiRequest(API_ENDPOINTS.SHOPPING.LIST, {
       method: 'GET',
       cache: true,
     });
@@ -881,22 +1302,42 @@ class BackendAPIService {
     return normalizedLists;
   }
 
-  async getShoppingList(id: number): Promise<ShoppingList | null> {
-    console.log(`📖 Fetching shopping list ${id} from database...`);
-    
-    // Get all lists and filter (Django API doesn't have detail endpoint for shopping lists)
-    const lists = await this.getShoppingLists();
-    const list = lists.find(l => l.id === id);
-    
-    console.log(list ? `✅ Found shopping list ${id}` : `⚠️ Shopping list ${id} not found`);
-    return list || null;
+  async getShoppingList(id: string | number): Promise<ShoppingList | null> {
+    const idStr = String(id);
+    console.log(`📖 Fetching shopping list ${idStr} from database...`);
+    try {
+      const response = await apiService.apiRequest(API_ENDPOINTS.SHOPPING.DETAIL(idStr), {
+        method: 'GET',
+      });
+      if (!response.success) return null;
+      const d = response.data;
+      const rawItems = Array.isArray(d?.items) ? d.items : [];
+      const items = rawItems.map((i: any) => ({
+        ...i,
+        id: i?.id,
+        ingredient: i?.productName ?? i?.product_id ?? i?.ingredient ?? String(i?.productId ?? i?.product_id ?? ''),
+        quantity: typeof i?.quantity === 'number' ? String(i.quantity) : (i?.quantity ?? ''),
+        unit: i?.unit ?? '',
+        checked: Boolean(i?.checked),
+      }));
+      return {
+        ...d,
+        id: String(d?.id ?? idStr),
+        name: d?.name ?? 'Shopping List',
+        items,
+      };
+    } catch {
+      const lists = await this.getShoppingLists();
+      const list = lists.find((l: any) => String(l?.id) === idStr);
+      return list || null;
+    }
   }
 
   async updateShoppingList(id: number, data: Partial<ShoppingList>): Promise<ShoppingList> {
     await this.ensureToken();
     console.log(`🔨 Updating shopping list ${id} in database`);
     
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.SHOPPING.UPDATE(id), {
+    const response = await apiService.apiRequest(API_ENDPOINTS.SHOPPING.UPDATE(id), {
       method: 'PATCH',
       body: data,
     });
@@ -911,11 +1352,79 @@ class BackendAPIService {
     return response.data;
   }
 
+  async addShoppingListItem(
+    listId: string,
+    data: { productId: string; quantity: number; unit: string; notes?: string | null }
+  ): Promise<any> {
+    await this.ensureToken();
+    const response = await apiService.apiRequest(API_ENDPOINTS.SHOPPING.ITEMS(listId), {
+      method: 'POST',
+      body: {
+        product_id: data.productId,
+        quantity: data.quantity,
+        unit: data.unit,
+        notes: data.notes ?? null,
+      },
+    });
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to add item to shopping list');
+    }
+    apiService.clearCache();
+    return response.data;
+  }
+
+  async updateShoppingListItem(
+    listId: string,
+    itemId: string,
+    data: { quantity?: number; unit?: string; notes?: string | null; checked?: boolean; sortOrder?: number }
+  ): Promise<any> {
+    await this.ensureToken();
+    const response = await apiService.apiRequest(API_ENDPOINTS.SHOPPING.ITEM(listId, itemId), {
+      method: 'PUT',
+      body: {
+        quantity: data.quantity,
+        unit: data.unit,
+        notes: data.notes ?? null,
+        checked: data.checked,
+        sort_order: data.sortOrder,
+      },
+    });
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to update item');
+    }
+    apiService.clearCache();
+    return response.data;
+  }
+
+  async deleteShoppingListItem(listId: string, itemId: string): Promise<void> {
+    await this.ensureToken();
+    const response = await apiService.apiRequest(API_ENDPOINTS.SHOPPING.ITEM(listId, itemId), {
+      method: 'DELETE',
+    });
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to remove item');
+    }
+    apiService.clearCache();
+  }
+
+  async checkShoppingListItem(listId: string, itemId: string, checked: boolean): Promise<any> {
+    await this.ensureToken();
+    const response = await apiService.apiRequest(
+      `${API_ENDPOINTS.SHOPPING.ITEM(listId, itemId)}/check?checked=${encodeURIComponent(checked)}`,
+      { method: 'PATCH' }
+    );
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to update check state');
+    }
+    apiService.clearCache();
+    return response.data;
+  }
+
   async deleteShoppingList(id: number): Promise<void> {
     await this.ensureToken();
     console.log(`🗑️ Deleting shopping list ${id} from database`);
     
-    const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.SHOPPING.DELETE(id), {
+    const response = await apiService.apiRequest(API_ENDPOINTS.SHOPPING.DELETE(id), {
       method: 'DELETE',
     });
 
@@ -936,188 +1445,61 @@ class BackendAPIService {
 
   /**
    * ========================================================================
-   * ORGANIZATIONS (Django Organization API)
+   * ORGANIZATIONS (FastAPI / settings)
    * ========================================================================
    */
 
   async getOrganizations(): Promise<Organization[]> {
     try {
       await this.ensureToken();
-      console.log('📖 Fetching organizations from database...');
-      
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/organization/'), {
-        method: 'GET',
-        cache: false,
-      });
-
-      if (!response.success) {
-        console.warn('⚠️ Failed to fetch organizations');
-        return [];
-      }
-
-      // Log raw response for debugging
-      console.log('📡 Raw organizations response:', {
-        hasData: !!response.data,
-        dataType: typeof response.data,
-        dataKeys: response.data ? Object.keys(response.data) : [],
-        fullData: JSON.stringify(response.data, null, 2).substring(0, 500)
-      });
-
-      // Handle different response formats:
-      // apiService wraps: {data: serverResponse, status, success}
-      // Server response (updated): {success: true, data: {organizations: [...]}}
-      // Legacy: {success: true, data: {organization: {...}}}
-      let orgs: any[] = [];
-      const serverData = response.data;
-      
-      if (serverData?.results && Array.isArray(serverData.results)) {
-        // Django paginated format: {count, results: [...]}
-        orgs = serverData.results;
-        console.log('📋 Parsed as Django paginated format');
-      } else if (serverData?.data?.organizations && Array.isArray(serverData.data.organizations)) {
-        // Express API organizations array: {success: true, data: {organizations: [...]}}
-        orgs = serverData.data.organizations;
-        console.log('📋 Parsed as Express API organizations array format:', orgs.length, 'organizations');
-      } else if (serverData?.data?.organization) {
-        // Express API single organization (legacy): {success: true, data: {organization: {...}}}
-        const org = serverData.data.organization;
-        if (org && (org.id || org.name)) {
-          orgs = [org];
-          console.log('📋 Parsed as Express API single organization format (legacy):', org.name);
-        } else {
-          console.warn('⚠️ Organization object is invalid:', org);
-        }
-      } else if (serverData?.organization) {
-        // Direct organization in data: {organization: {...}}
-        const org = serverData.organization;
-        if (org && (org.id || org.name)) {
-          orgs = [org];
-          console.log('📋 Parsed as direct organization format:', org.name);
-        } else {
-          console.warn('⚠️ Organization object is invalid:', org);
-        }
-      } else if (serverData?.data && Array.isArray(serverData.data)) {
-        // Express API array format: {data: [...]}
-        orgs = serverData.data;
-        console.log('📋 Parsed as Express API array format');
-      } else if (Array.isArray(serverData)) {
-        // Direct array response
-        orgs = serverData;
-        console.log('📋 Parsed as direct array format');
-      } else if (serverData && typeof serverData === 'object') {
-        // Single organization object or try to extract
-        if (serverData.id || serverData.name) {
-          orgs = [serverData];
-          console.log('📋 Parsed as single organization object');
-        } else {
-          console.warn('⚠️ Unexpected response format, cannot parse organizations');
-          orgs = [];
-        }
-      }
-      
-      console.log(`✅ Loaded ${orgs.length} organizations from database`);
-      if (orgs.length > 0) {
-        console.log('📋 Organizations data:', orgs.map(o => ({ id: o.id, name: o.name })));
-      }
-      return orgs;
+      const response = await apiService.apiRequest(API_ENDPOINTS.SETTINGS.ORGANIZATION, { method: 'GET', cache: false });
+      if (!response.success || !response.data) return [];
+      const data = response.data as { id?: string; name?: string };
+      return [{ id: data.id, name: data.name }] as Organization[];
     } catch (error) {
-      console.error('❌ Failed to fetch organizations:', error);
+      console.error('Failed to fetch organization:', error);
       return [];
     }
   }
 
-  async createOrganization(name: string, type: string): Promise<Organization> {
-    try {
-      await this.ensureToken();
-      console.log('🔨 Creating organization in database:', name);
-      
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/organization/'), {
-        method: 'POST',
-        body: {
-          name: name,
-        },
-      });
-
-      if (!response.success) {
-        // Extract error message from nested error structure
-        let errorMessage = 'Failed to create organization';
-        
-        // Check response.error first (from apiService)
-        if (response.error) {
-          if (typeof response.error === 'string') {
-            errorMessage = response.error;
-          } else if (response.error.message) {
-            errorMessage = response.error.message;
-          }
-        }
-        
-        // Check errorData if available (from apiService)
-        const errorData = (response as any).errorData;
-        if (errorData) {
-          if (typeof errorData === 'string') {
-            errorMessage = errorData;
-          } else if (errorData.message) {
-            errorMessage = errorData.message;
-          } else if (errorData.error?.message) {
-            errorMessage = errorData.error.message;
-          }
-        }
-        
-        // Check for 409 conflict (duplicate name) and provide user-friendly message
-        if (response.status === 409) {
-          errorMessage = 'An organization with this name already exists. Please choose a different name.';
-        }
-        
-        throw new Error(errorMessage);
-      }
-
-      // CRITICAL: Clear cache so next GET returns fresh data
-      apiService.clearCache();
-      console.log('✅ Organization created in database, cache cleared');
-      return response.data;
-    } catch (error: any) {
-      console.error('❌ Failed to create organization:', error);
-      // Re-throw with proper error message if it's already an Error object
-      if (error instanceof Error) {
-        throw error;
-      }
-      throw new Error(error.message || 'Failed to create organization');
-    }
+  async createOrganization(name: string, _type: string): Promise<Organization> {
+    await this.ensureToken();
+    const response = await apiService.apiRequest(API_ENDPOINTS.SETTINGS.ORGANIZATION, {
+      method: 'PUT',
+      body: { name },
+    });
+    if (!response.success) throw new Error((response as any).error || 'Failed to update organization');
+    apiService.clearCache();
+    return response.data as Organization;
   }
 
-  async deleteOrganization(id: string | number): Promise<void> {
-    try {
-      await this.ensureToken();
-      // Convert to string if number (for UUID support)
-      const orgId = String(id);
-      console.log(`🗑️ Deleting organization ${orgId} from database`);
-      
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, `/api/organization/${orgId}/`), {
-        method: 'DELETE',
-      });
+  /**
+   * Update the current user's organization (name, domain).
+   * Backend only supports updating the current org; id is ignored.
+   */
+  async updateOrganization(_id: string | number, data: Partial<{ name: string; type?: string; country?: string; domain?: string | null }>): Promise<Organization> {
+    await this.ensureToken();
+    const body: { name?: string; domain?: string | null } = {};
+    if (data.name !== undefined) body.name = data.name;
+    if (data.domain !== undefined) body.domain = data.domain ?? null;
+    else if (data.country !== undefined) body.domain = data.country || null;
+    const response = await apiService.apiRequest(API_ENDPOINTS.SETTINGS.ORGANIZATION, {
+      method: 'PUT',
+      body,
+    });
+    if (!response.success) throw new Error((response as any).error || 'Failed to update organization');
+    apiService.clearCache();
+    return response.data as Organization;
+  }
 
-      if (!response.success) {
-        throw new Error(response.error || 'Failed to delete organization');
-      }
-
-      // CRITICAL: Clear cache so next GET returns fresh data
-      apiService.clearCache();
-      console.log(`✅ Organization ${orgId} deleted from database, cache cleared`);
-    } catch (error: any) {
-      console.error(`❌ Failed to delete organization ${id}:`, error);
-      throw error;
-    }
+  async deleteOrganization(_id: string | number): Promise<void> {
+    throw new Error('Delete organization is not supported; use web admin.');
   }
 
   async getUsers(): Promise<User[]> {
     try {
       await this.ensureToken();
-      console.log('📖 Fetching users from database...');
-      
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/user/'), {
-        method: 'GET',
-        cache: false,
-      });
+      const response = await apiService.apiRequest(API_ENDPOINTS.USERS.LIST, { method: 'GET', cache: false });
 
       if (!response.success) {
         console.warn('⚠️ Failed to fetch users');
@@ -1211,15 +1593,20 @@ class BackendAPIService {
   async createUser(name: string, email: string, role: string, organizationId: number): Promise<User> {
     try {
       await this.ensureToken();
-      console.log('🔨 Creating user in database:', name, email, role);
-      
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/user/create_user/'), {
+      console.log('Creating user via API:', name, email, role);
+
+      const nameParts = (name || '').trim().split(/\s+/).filter(Boolean);
+      const firstName = nameParts[0] || '';
+      const lastName = nameParts.slice(1).join(' ').trim() || '.';
+
+      const response = await apiService.request(buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.USERS.CREATE), {
         method: 'POST',
         body: {
-          name,
           email,
-          role,
-          space_id: organizationId,
+          first_name: firstName,
+          last_name: lastName,
+          role_name: role,
+          organization_id: organizationId,
         },
       });
 
@@ -1237,9 +1624,9 @@ class BackendAPIService {
         createdUserPayload?.temporaryPassword ??
         createdUserPayload?.temp_password;
 
-      const firstName = createdUserPayload?.firstName || createdUserPayload?.first_name || '';
-      const lastName = createdUserPayload?.lastName || createdUserPayload?.last_name || '';
-      const fullName = [firstName, lastName].filter(Boolean).join(' ').trim() || createdUserPayload?.name || name;
+      const resFirstName = createdUserPayload?.firstName || createdUserPayload?.first_name || '';
+      const resLastName = createdUserPayload?.lastName || createdUserPayload?.last_name || '';
+      const fullName = [resFirstName, resLastName].filter(Boolean).join(' ').trim() || createdUserPayload?.name || name;
 
       console.log('🔑 Temporary password:', tempPassword);
       
@@ -1262,21 +1649,20 @@ class BackendAPIService {
   async updateUser(id: number, data: any): Promise<User> {
     try {
       await this.ensureToken();
-      console.log(`🔧 Updating user ${id} in database`, data);
-      
-      // Transform frontend fields to Django User model fields
+      // Transform frontend fields to API shape
       const body: any = {};
       if (data.name) {
-        const nameParts = data.name.trim().split(' ');
+        const nameParts = data.name.trim().split(/\s+/).filter(Boolean);
         body.first_name = nameParts[0] || '';
-        body.last_name = nameParts.slice(1).join(' ') || '';
+        body.last_name = nameParts.slice(1).join(' ').trim() || '.';
       }
       if (data.first_name !== undefined) body.first_name = data.first_name;
       if (data.last_name !== undefined) body.last_name = data.last_name;
+      if (data.firstName !== undefined) body.first_name = data.firstName;
+      if (data.lastName !== undefined) body.last_name = data.lastName;
       if (data.email !== undefined) body.email = data.email;
-      // Note: username, role, organization_id cannot be changed via PATCH /api/user/{id}/
       
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, `/api/user/${id}/`), {
+      const response = await apiService.apiRequest(API_ENDPOINTS.USERS.UPDATE(String(id)), {
         method: 'PATCH',
         body,
       });
@@ -1300,7 +1686,7 @@ class BackendAPIService {
       await this.ensureToken();
       console.log(`🗑️ Deleting user ${id} from database`);
       
-      const response = await apiService.request(`/api/user/${id}/`, {
+      const response = await apiService.request(buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.USERS.UPDATE(String(id))), {
         method: 'DELETE',
       });
 
@@ -1319,28 +1705,141 @@ class BackendAPIService {
 
   /**
    * ========================================================================
-   * SUPPLIERS (Django Supermarket API)
+   * SUPPLIERS API
    * ========================================================================
    */
 
   async getSuppliers(): Promise<any[]> {
     try {
       await this.ensureToken();
+      
+      // If redirect is in progress, return empty array immediately
+      if (navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Redirect in progress, skipping suppliers fetch');
+        return [];
+      }
+
       console.log('📖 Fetching suppliers from unified API...');
 
-      const baseUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/suppliers');
-      const response = await apiService.request(baseUrl, {
+      const urlWithParams = `${buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.SUPPLIERS.LIST)}?limit=100&page=1`;
+      
+      // Verify token is set before making request
+      const currentToken = apiService.getToken();
+      if (!currentToken) {
+        console.error('❌ No token available for suppliers request');
+        console.error('❌ This indicates ensureToken() did not load a token from storage');
+        console.error('❌ User may need to log in again');
+        
+        // Try one more time to load token directly
+        try {
+          const AsyncStorage = await import('@react-native-async-storage/async-storage');
+          const directToken = await AsyncStorage.default.getItem('token') || 
+                             await AsyncStorage.default.getItem('access_token');
+          if (directToken) {
+            console.log('🔑 Found token in storage, setting it now');
+            apiService.setToken(directToken);
+            const verifyToken = apiService.getToken();
+            if (verifyToken) {
+              console.log('✅ Token successfully set after direct load');
+            } else {
+              console.error('❌ Token still not set after direct load - API service issue');
+              return [];
+            }
+          } else {
+            console.error('❌ No token found in AsyncStorage - user must log in');
+            return [];
+          }
+        } catch (storageError) {
+          console.error('❌ Failed to load token from storage:', storageError);
+          return [];
+        }
+      }
+      
+      // Double-check token is still available
+      const finalToken = apiService.getToken();
+      if (!finalToken) {
+        console.error('❌ Token lost between checks - cannot proceed');
+        return [];
+      }
+      
+      console.log('🔑 Token verified before request:', {
+        hasToken: !!finalToken,
+        tokenLength: finalToken.length,
+        tokenPreview: finalToken.substring(0, 20) + '...',
+      });
+      
+      const response = await apiService.request(urlWithParams, {
         method: 'GET',
         cache: true,
+        skipRedirectOn401: true, // Don't auto-redirect on auth failures - handle gracefully
       });
+      
+      // Log response details for debugging
+      console.log('📦 Supplier API Response Status:', response.status);
+      console.log('📦 Supplier API Response Success:', response.success);
+      if (response.data && typeof response.data === 'object') {
+        console.log('📦 Supplier API Response Keys:', Object.keys(response.data));
+      }
+
+      // Handle 401 authentication errors
+      // With skipRedirectOn401, we handle this gracefully without redirecting
+      if (response.status === 401 || (response.error && response.error.includes('authentication'))) {
+        console.warn('⚠️ Authentication failed for suppliers request');
+        console.warn('⚠️ Returning empty array instead of redirecting (skipRedirectOn401 is set)');
+        return [];
+      }
 
       if (!response.success) {
         console.warn('⚠️ Failed to fetch suppliers:', response.error || response.status);
         return [];
       }
 
-      const payload = this.unwrapPayload(response.data);
+      // Check if we got an HTML response instead of JSON
+      // Be very conservative - only trigger on clear indicators of login page
+      const payload = response.data;
+      const hasHtmlContent = payload && typeof payload === 'object' && 
+        payload.html && 
+        typeof payload.html === 'string' && 
+        payload.html.length > 1000 && // HTML should be substantial
+        (payload.html.includes('<!DOCTYPE html>') || payload.html.includes('<html>')) &&
+        (payload.html.includes('Sign In') || payload.html.includes('login') || payload.html.includes('password'));
+      
+      const hasLoginForm = payload && typeof payload === 'object' && 
+        payload.form && 
+        payload.form.fields && 
+        payload.form.fields.login &&
+        payload.form.fields.password;
+      
+      // Only treat as HTML login page if we have substantial HTML content AND login form
+      // This prevents false positives on valid JSON responses
+      if (hasHtmlContent && hasLoginForm) {
+        console.warn('⚠️ Received HTML login page instead of JSON. Authentication may have failed.');
+        console.warn('⚠️ Response keys:', Object.keys(payload));
+        console.warn('⚠️ HTML length:', payload.html?.length || 0);
+        console.warn('⚠️ This usually means:');
+        console.warn('   1. Authentication token is invalid or expired');
+        console.warn('   2. The endpoint requires different authentication');
+        console.warn('   3. Request is being routed incorrectly');
+        console.warn('⚠️ Returning empty array instead of redirecting to prevent app disruption.');
+        // Clear cache for this URL to prevent serving cached HTML
+        apiService.clearCache();
+        // Don't call handleAuthFailure() - just return empty array
+        // The user can still use other parts of the app
+        return [];
+      }
+
+      // For suppliers, we need both data and pagination, so don't unwrap yet
+      // extractListResponse will handle the structure
+      console.log('📦 Raw API response payload:', JSON.stringify(payload, null, 2));
+      console.log('📦 Payload type:', typeof payload);
+      console.log('📦 Payload keys:', payload ? Object.keys(payload) : 'null');
+      console.log('📦 Payload.data:', payload?.data);
+      console.log('📦 Payload.pagination:', payload?.pagination);
+      
       const { items: initialItems, total, next } = this.extractListResponse(payload);
+      console.log('📦 Extracted items:', initialItems?.length || 0);
+      console.log('📦 Extracted total:', total);
+      console.log('📦 Extracted next:', next);
 
       console.log(`✅ Loaded ${initialItems.length} of ${total} suppliers from unified API`);
 
@@ -1355,7 +1854,7 @@ class BackendAPIService {
         while (nextUrl && suppliers.length < total) {
           const absoluteUrl = nextUrl.startsWith('http')
             ? nextUrl
-            : buildUrl(API_CONFIG.FASTAPI_BASE_URL, nextUrl);
+            : buildUrl(API_CONFIG.BASE_URL, nextUrl);
 
           try {
             const nextResponse = await apiService.request(absoluteUrl, {
@@ -1389,9 +1888,13 @@ class BackendAPIService {
       }
 
       if (suppliers.length === 0) {
-        console.warn('⚠️ No suppliers returned from unified API. Payload diagnostics:', {
+        console.log('ℹ️ No suppliers found in database for current user/space.');
+        console.log('ℹ️ This is normal if no suppliers have been created yet.');
+        console.log('ℹ️ Payload structure:', {
           hasData: !!payload,
           payloadKeys: payload ? Object.keys(payload) : [],
+          count: payload?.count,
+          resultsLength: payload?.results?.length || 0,
         });
       } else {
         console.log('📦 First supplier sample:', JSON.stringify(suppliers[0], null, 2));
@@ -1399,17 +1902,41 @@ class BackendAPIService {
 
       return suppliers;
     } catch (error) {
+      // If it's an AuthenticationError, don't log as error - redirect is handling it
+      if (error instanceof AuthenticationError) {
+        console.log('🚪 Authentication required, redirecting to login');
+        return [];
+      }
       console.error('❌ Failed to fetch suppliers:', error);
       return [];
     }
   }
 
+  /**
+   * Create a minimal supplier for add-to-shopping flow.
+   * Uses FastAPI SupplierCreate: name (required), optional contact/notes.
+   */
+  async createSupplierSimple(data: { name: string; notes?: string }): Promise<{ id: string }> {
+    await this.ensureToken();
+    const body = { name: data.name.trim(), notes: data.notes || null };
+    const response = await apiService.apiRequest(API_ENDPOINTS.SUPPLIERS.CREATE, {
+      method: 'POST',
+      body,
+    });
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to create supplier');
+    }
+    apiService.clearCache();
+    const d = response.data;
+    return { id: String(d?.id ?? d?.pk ?? d) };
+  }
+
   async createSupplier(data: any): Promise<any> {
     try {
       await this.ensureToken();
-      console.log('🔨 Creating supplier (Supermarket) in database:', data.name);
+      console.log('🔨 Creating supplier in database:', data.name);
 
-      const response = await apiService.request(buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/suppliers'), {
+      const response = await apiService.apiRequest(API_ENDPOINTS.SUPPLIERS.CREATE, {
         method: 'POST',
         body: {
           name: data.name,
@@ -1422,12 +1949,51 @@ class BackendAPIService {
         throw new Error(response.error || 'Failed to create supplier');
       }
 
+      // Check if we got an HTML response instead of JSON
+      // Only trigger if we have actual HTML content
+      const responseData = response.data;
+      const hasHtmlContent = responseData && typeof responseData === 'object' && 
+        responseData.html && 
+        typeof responseData.html === 'string' && 
+        (responseData.html.includes('<!DOCTYPE html>') || responseData.html.includes('Sign In') || responseData.html.includes('login'));
+      
+      const hasLoginForm = responseData && typeof responseData === 'object' && 
+        responseData.form && 
+        responseData.form.fields && 
+        responseData.form.fields.login;
+      
+      if (hasHtmlContent || (hasLoginForm && responseData.html)) {
+        console.error('❌ Received HTML login page instead of JSON when creating supplier.');
+        console.error('❌ This means authentication failed or the endpoint is wrong.');
+        console.error('❌ Response keys:', Object.keys(responseData));
+        throw new Error('Authentication failed. Please log in again.');
+      }
+
       // CRITICAL: Clear cache so next GET returns fresh data
       apiService.clearCache();
       console.log('✅ Supplier created in database, cache cleared');
-      return response.data;
+      console.log('✅ Created supplier response:', JSON.stringify(responseData, null, 2));
+      return responseData;
     } catch (error) {
       console.error('❌ Failed to create supplier:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get a single supplier by ID with accounts (for detail screen and linked accounts).
+   */
+  async getSupplierDetail(supplierId: string | number): Promise<any> {
+    try {
+      await this.ensureToken();
+      const id = String(supplierId);
+      const response = await apiService.apiRequest(API_ENDPOINTS.SUPPLIERS.DETAIL(id), { method: 'GET' });
+      if (!response.success) {
+        throw new Error(response.error || 'Failed to fetch supplier');
+      }
+      return response.data;
+    } catch (error: any) {
+      console.error('❌ Failed to fetch supplier detail:', error);
       throw error;
     }
   }
@@ -1450,8 +2016,8 @@ class BackendAPIService {
       if (data.opening_hours !== undefined) body.opening_hours = data.opening_hours;
       if (data.logo_uri !== undefined) body.logo_uri = data.logo_uri;
       
-      const response = await apiService.request(buildUrl(API_CONFIG.FASTAPI_BASE_URL, `/ai/v1/suppliers/${supplierId}`), {
-        method: 'PATCH',
+      const response = await apiService.apiRequest(API_ENDPOINTS.SUPPLIERS.UPDATE(String(supplierId)), {
+        method: 'PUT',
         body,
       });
 
@@ -1476,7 +2042,7 @@ class BackendAPIService {
       const supplierId = String(id);
       console.log(`🗑️ Deleting supplier ${supplierId} from database`);
 
-      const response = await apiService.request(buildUrl(API_CONFIG.FASTAPI_BASE_URL, `/ai/v1/suppliers/${supplierId}`), {
+      const response = await apiService.request(buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.SUPPLIERS.DELETE(supplierId)), {
         method: 'DELETE',
       });
 
@@ -1497,18 +2063,35 @@ class BackendAPIService {
   async createSupplierAccount(data: any): Promise<any> {
     try {
       await this.ensureToken();
-      console.log('🔨 Creating supplier account in database:', data.account_number);
-      
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/supplier-account/'), {
-        method: 'POST',
-        body: data,
-      });
+      const supplierId = data.supplierId ?? data.supermarket ?? data.supermarket_id ?? data.supplier_id;
+      const locationId = data.locationId ?? data.site ?? data.site_id ?? data.location_id;
+      console.log('🔨 Creating supplier account in database:', { supplierId, locationId, accountNumber: data.accountNumber ?? data.account_number });
+
+      if (!supplierId) {
+        throw new Error('Supplier is required to create an account');
+      }
+
+      if (!locationId) {
+        throw new Error('Location/Site is required to create an account');
+      }
+
+      const response = await apiService.apiRequest(
+        API_ENDPOINTS.SUPPLIERS.ACCOUNTS(String(supplierId)),
+        {
+          method: 'POST',
+          body: {
+            location_id: locationId,
+            account_number: data.accountNumber ?? data.account_number ?? data.account_barcode ?? null,
+            credit_terms: data.creditTerms ?? data.payment_terms ?? data.credit_terms ?? null,
+            is_active: data.isActive ?? data.is_active ?? true,
+          },
+        }
+      );
 
       if (!response.success) {
         throw new Error(response.error || 'Failed to create supplier account');
       }
 
-      // CRITICAL: Clear cache so next GET returns fresh data
       apiService.clearCache();
       console.log('✅ Supplier account created in database, cache cleared');
       return response.data;
@@ -1518,14 +2101,13 @@ class BackendAPIService {
     }
   }
 
-  async deleteSupplierAccount(id: number): Promise<void> {
+  async deleteSupplierAccount(supplierId: string | number, accountId: string | number): Promise<void> {
     try {
       await this.ensureToken();
-      console.log(`🗑️ Deleting supplier account ${id} from database`);
-      
-      const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, `/api/supplier-account/${id}/`), {
-        method: 'DELETE',
-      });
+      const response = await apiService.apiRequest(
+        API_ENDPOINTS.SUPPLIERS.ACCOUNT(String(supplierId), String(accountId)),
+        { method: 'DELETE' }
+      );
 
       if (!response.success) {
         throw new Error(response.error || 'Failed to delete supplier account');
@@ -1542,9 +2124,9 @@ class BackendAPIService {
 
   async getSites(): Promise<any[]> {
     await this.ensureToken();
-    console.log('📍 Loading sites from database...');
-    
-    const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/site/'), {
+    console.log('Loading locations (sites) from API...');
+
+    const response = await apiService.request(buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.LOCATIONS.LIST), {
       method: 'GET',
     });
 
@@ -1553,29 +2135,17 @@ class BackendAPIService {
       return [];
     }
 
-    const sites = response.data?.results || response.data || [];
+    const sites = Array.isArray(response.data) ? response.data : (response.data?.locations ?? response.data?.results ?? []);
     console.log(`✅ Loaded ${sites.length} sites from database`);
     return sites;
   }
 
   async createSite(siteData: any): Promise<any> {
     await this.ensureToken();
-    console.log('📍 Creating site in database:', siteData);
-    
-    // Only send fields the SiteSerializer accepts
-    const body: any = {
-      name: siteData.name,
-      organization: siteData.organization, // ID expected
-      address: siteData.address || '',
-      country: siteData.country || '',
-      region: siteData.region || '',
-      tax_region: siteData.tax_region || null,
-      is_active: siteData.is_active !== undefined ? siteData.is_active : true,
-    };
-    
-    const response = await apiService.request(buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/site/'), {
+    const address = typeof siteData.address === 'object' ? siteData.address : { raw: siteData.address || '' };
+    const response = await apiService.apiRequest(API_ENDPOINTS.LOCATIONS.CREATE, {
       method: 'POST',
-      body,
+      body: { name: siteData.name, address },
     });
 
     if (!response.success) {
@@ -1635,7 +2205,7 @@ class BackendAPIService {
         ...(params.siteId && { site_id: params.siteId }),
       });
 
-      const baseUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/reports/cost-summary');
+      const baseUrl = buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.REPORTS.SUMMARY);
       const url = `${baseUrl}?${queryParams.toString()}`;
 
       const response = await apiService.request(url, {
@@ -1665,7 +2235,7 @@ class BackendAPIService {
         ...(params.supplierId && { supplier_id: params.supplierId }),
       });
 
-      const baseUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/reports/expense-analytics');
+      const baseUrl = buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.REPORTS.SUMMARY);
       const url = `${baseUrl}?${queryParams.toString()}`;
 
       const response = await apiService.request(url, {
@@ -1695,7 +2265,7 @@ class BackendAPIService {
         ...(params.supplierId && { supplier_id: params.supplierId }),
       });
 
-      const baseUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/reports/supplier-performance');
+      const baseUrl = buildUrl(API_CONFIG.BASE_URL, '/api/v1/reports/summary');
       const url = `${baseUrl}?${queryParams.toString()}`;
 
       const response = await apiService.request(url, {

@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { prisma } from '@/config/database';
 import { SupplierService } from '../../services/supplierService';
 import { 
   createSupplierSchema, 
@@ -15,10 +16,23 @@ import {
 const supplierService = new SupplierService();
 
 export class SupplierController {
+  // Helper method to get organizationId (same pattern as recipes controller)
+  private async getOrganizationId(req: Request): Promise<string | null> {
+    const userId = (req as any).user?.userId;
+    if (!userId) {
+      return null;
+    }
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { organizationId: true },
+    });
+    return user?.organizationId || null;
+  }
+
   // Supplier endpoints
   async createSupplier(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -29,9 +43,8 @@ export class SupplierController {
       };
 
       const validatedData = createSupplierSchema.parse(payload);
-      const { logoUri: _logoUri, ...data } = validatedData;
 
-      const supplier = await supplierService.createSupplier(organizationId, data);
+      const supplier = await supplierService.createSupplier(organizationId, validatedData);
       
       res.status(201).json({
         success: true,
@@ -48,7 +61,7 @@ export class SupplierController {
 
   async getSuppliers(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -65,7 +78,10 @@ export class SupplierController {
 
       const result = await supplierService.getSuppliers(organizationId, query);
       
-      res.json({
+      console.log(`📦 getSuppliers: organizationId=${organizationId}, found ${result.suppliers.length} suppliers, total=${result.total}`);
+      console.log(`📦 Query params:`, query);
+      
+      const response = {
         success: true,
         data: result.suppliers,
         pagination: {
@@ -74,7 +90,15 @@ export class SupplierController {
           total: result.total,
           pages: Math.ceil(result.total / query.limit)
         }
+      };
+      
+      console.log(`📦 Response structure:`, {
+        success: response.success,
+        dataLength: response.data.length,
+        pagination: response.pagination
       });
+      
+      res.json(response);
     } catch (error) {
       console.error('Error fetching suppliers:', error);
       res.status(500).json({
@@ -86,7 +110,7 @@ export class SupplierController {
 
   async getSupplierById(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -116,7 +140,7 @@ export class SupplierController {
 
   async updateSupplier(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -128,9 +152,8 @@ export class SupplierController {
       };
 
       const validatedData = updateSupplierSchema.parse(payload);
-      const { logoUri: _logoUri, ...data } = validatedData;
 
-      const supplier = await supplierService.updateSupplier(id, organizationId, data);
+      const supplier = await supplierService.updateSupplier(id, organizationId, validatedData);
       
       if (!supplier) {
         return res.status(404).json({
@@ -154,7 +177,7 @@ export class SupplierController {
 
   async deleteSupplier(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -185,7 +208,7 @@ export class SupplierController {
   // Product endpoints
   async createProduct(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -208,7 +231,7 @@ export class SupplierController {
 
   async getProducts(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -246,7 +269,7 @@ export class SupplierController {
 
   async getProductById(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -276,7 +299,7 @@ export class SupplierController {
 
   async updateProduct(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -307,7 +330,7 @@ export class SupplierController {
 
   async deleteProduct(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -362,7 +385,7 @@ export class SupplierController {
 
   async getOrders(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -402,7 +425,7 @@ export class SupplierController {
 
   async getOrderById(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -466,7 +489,7 @@ export class SupplierController {
   // Delivery endpoints
   async createDelivery(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -489,7 +512,7 @@ export class SupplierController {
 
   async getDeliveries(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -563,7 +586,7 @@ export class SupplierController {
   // Invoice endpoints
   async createInvoice(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -586,7 +609,7 @@ export class SupplierController {
 
   async getInvoices(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -626,7 +649,7 @@ export class SupplierController {
 
   async updateInvoiceStatus(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -659,7 +682,7 @@ export class SupplierController {
   // Price change endpoints
   async createPriceChange(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -683,7 +706,7 @@ export class SupplierController {
   // Performance metrics endpoints
   async getPerformanceMetrics(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -721,7 +744,7 @@ export class SupplierController {
 
   async calculatePerformanceMetrics(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -745,8 +768,7 @@ export class SupplierController {
   // Supplier account methods
   async getSupplierAccounts(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
-      
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -767,8 +789,7 @@ export class SupplierController {
 
   async createSupplierAccount(req: Request, res: Response) {
     try {
-      const organizationId = req.user?.organizationId;
-      
+      const organizationId = await this.getOrganizationId(req);
       if (!organizationId) {
         return res.status(401).json({ error: 'Unauthorized' });
       }
@@ -783,6 +804,31 @@ export class SupplierController {
       res.status(500).json({
         success: false,
         error: error instanceof Error ? error.message : 'Failed to create supplier account'
+      });
+    }
+  }
+
+  async deleteSupplierAccount(req: Request, res: Response) {
+    try {
+      const organizationId = await this.getOrganizationId(req);
+      if (!organizationId) {
+        return res.status(401).json({ error: 'Unauthorized' });
+      }
+
+      const accountId = req.params.id;
+      if (!accountId) {
+        return res.status(400).json({ error: 'Account ID is required' });
+      }
+
+      await supplierService.deleteSupplierAccount(accountId, organizationId);
+
+      res.status(204).send();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to delete supplier account';
+      const status = message.includes('not found') ? 404 : 500;
+      res.status(status).json({
+        success: false,
+        error: message
       });
     }
   }

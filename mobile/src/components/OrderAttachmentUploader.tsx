@@ -119,7 +119,7 @@ export default function OrderAttachmentUploader({
       // Upload to backend
       const { API_CONFIG, buildUrl } = await import('../config/api');
       const response = await fetch(
-        buildUrl(API_CONFIG.DJANGO_BASE_URL, `/api/shopping-list/${orderId}/upload_attachment/`),
+        buildUrl(API_CONFIG.BASE_URL, `/api/v1/orders/${orderId}/attachments`),
         {
           method: 'POST',
           headers: {

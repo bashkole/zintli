@@ -25,8 +25,8 @@ Based on the specification, this is a greenfield project with no existing starte
 
 | Component | Description | Default Port(s) | Communication Notes |
 | --- | --- | --- | --- |
-| API Server (`api`) | Node/Express application handling `ai/v1` routes | `3000` (HTTP) | Bound locally; reverse proxy terminates TLS. Swagger available at `/api-docs`. |
-| Admin Web (`web`) | React/Next admin shell | `3001` (HTTP) | Consumes API via `API_URL` env (defaults to `http://localhost:3000/ai/v1`). |
+| API Server (`api`) | Node/Express application handling `api/v1` routes | `3000` (HTTP) | Bound locally; reverse proxy terminates TLS. Swagger available at `/api-docs`. |
+| Admin Web (`web`) | React/Next admin shell | `3001` (HTTP) | Consumes API via `API_URL` env (defaults to `http://localhost:3000/api/v1`). |
 | React Native Metro | Development bundler for mobile | `19000` (HTTP), `19001` (WS) | Proxies API traffic to port `3000`; ensure Metro `.env` mirrors API base URL. |
 | Legacy Django (`legacy-django`) | Historic supermarket/auth service | `8000` (internal) | Runs inside Docker; exposed externally only through legacy proxy. |
 | Legacy Proxy (`legacy-api`) | Public bridge to Django service | `18080` (HTTP) | `LEGACY_API_BASE_URL` defaults to `http://217.154.113.94:18080`. Only background syncs should touch it. |
@@ -1363,7 +1363,7 @@ components:
 **Purpose:** Provide accurate nutritional information for ingredients and recipe analysis
 
 **Documentation:** https://fdc.nal.usda.gov/api-guide.html
-**Base URL(s):** https://api.nal.usda.gov/fdc/v1/
+**Base URL(s):** https://api.nal.usda.gov/fdc/
 **Authentication:** API Key
 **Rate Limits:** 1,000 requests per hour
 

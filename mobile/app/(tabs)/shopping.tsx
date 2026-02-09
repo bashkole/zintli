@@ -4,7 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'expo-router';
 import COLORS from '../../src/constants/colors';
-import backendService from '../../src/services/backend-api';
+import backendService, { AuthenticationError } from '../../src/services/backend-api';
+import { navigationEmitter } from '../../src/utils/navigation';
 
 export default function ShoppingScreen() {
   const router = useRouter();
@@ -16,13 +17,32 @@ export default function ShoppingScreen() {
   }, []);
 
   const loadShoppingLists = async () => {
+    // If redirect is in progress, don't try to load data
+    if (navigationEmitter.isRedirectingToLogin()) {
+      console.log('🚪 Redirect in progress, skipping shopping list load');
+      return;
+    }
+
     try {
       console.log('🛒 Loading shopping lists from database...');
       const lists = await backendService.getShoppingLists();
+      
+      // If redirect started during the API call, stop processing
+      if (navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Redirect started during load, stopping');
+        return;
+      }
+      
       console.log('📦 Loaded shopping lists:', lists?.length || 0);
       console.log('Shopping lists data:', lists);
       setShoppingLists(Array.isArray(lists) ? lists : []);
     } catch (error) {
+      // Check if it's an authentication error - if so, stop execution (redirect is handling it)
+      if (error instanceof AuthenticationError || navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Authentication required, stopping shopping list load');
+        return; // Stop execution, redirect is in progress
+      }
+      
       console.error('❌ Failed to load shopping lists:', error);
       setShoppingLists([]);
     }
@@ -174,6 +194,7 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     padding: 24,
+    paddingBottom: 80,
   },
   emptyState: {
     alignItems: 'center',

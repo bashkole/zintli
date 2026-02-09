@@ -46,12 +46,19 @@ export const errorHandler = (
   });
 
   // Send error response
-  res.status(statusCode).json({
-    success: false,
-    error: {
-      message: isOperational ? message : 'Internal Server Error',
-      statusCode,
-      ...(process.env['NODE_ENV'] === 'development' && { stack: error.stack }),
-    },
-  });
+  // For 401 errors, use simpler format that matches client expectations
+  if (statusCode === 401) {
+    res.status(statusCode).json({
+      error: isOperational ? message : 'Unauthorized',
+    });
+  } else {
+    res.status(statusCode).json({
+      success: false,
+      error: {
+        message: isOperational ? message : 'Internal Server Error',
+        statusCode,
+        ...(process.env['NODE_ENV'] === 'development' && { stack: error.stack }),
+      },
+    });
+  }
 };

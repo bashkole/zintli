@@ -12,7 +12,7 @@ const router = Router();
 
 /**
  * @swagger
- * /api/v1/uploads/sales:
+ * /api/uploads/sales:
  *   post:
  *     summary: Upload sales data CSV
  *     tags: [Uploads]
@@ -82,7 +82,7 @@ router.post(
 
 /**
  * @swagger
- * /api/v1/uploads/stock:
+ * /api/uploads/stock:
  *   post:
  *     summary: Upload stock data CSV
  *     tags: [Uploads]
@@ -152,7 +152,7 @@ router.post(
 
 /**
  * @swagger
- * /api/v1/uploads/{uploadId}/status:
+ * /api/uploads/{uploadId}/status:
  *   get:
  *     summary: Get upload status
  *     tags: [Uploads]
@@ -212,7 +212,7 @@ router.get(
 
 /**
  * @swagger
- * /api/v1/uploads/templates/sales:
+ * /api/uploads/templates/sales:
  *   get:
  *     summary: Get sales upload template
  *     tags: [Uploads]
@@ -240,7 +240,7 @@ router.get(
 
 /**
  * @swagger
- * /api/v1/uploads/templates/stock:
+ * /api/uploads/templates/stock:
  *   get:
  *     summary: Get stock upload template
  *     tags: [Uploads]

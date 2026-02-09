@@ -13,7 +13,7 @@ const router = Router();
 
 /**
  * @swagger
- * /api/v1/reconciliation/locations/{locationId}/reconcile:
+ * /api/reconciliation/locations/{locationId}/reconcile:
  *   post:
  *     summary: Perform stock reconciliation for a location
  *     tags: [Reconciliation]
@@ -114,7 +114,7 @@ router.post(
 
 /**
  * @swagger
- * /api/v1/reconciliation/reports:
+ * /api/reconciliation/reports:
  *   post:
  *     summary: Generate reconciliation report for multiple locations
  *     tags: [Reconciliation]
@@ -192,7 +192,7 @@ router.post(
 
 /**
  * @swagger
- * /api/v1/reconciliation/locations/{locationId}/history:
+ * /api/reconciliation/locations/{locationId}/history:
  *   get:
  *     summary: Get reconciliation history for a location
  *     tags: [Reconciliation]
@@ -255,7 +255,7 @@ router.get(
 
 /**
  * @swagger
- * /api/v1/reconciliation/export/{reconciliationId}:
+ * /api/reconciliation/export/{reconciliationId}:
  *   get:
  *     summary: Export reconciliation data to CSV
  *     tags: [Reconciliation]

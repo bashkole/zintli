@@ -7,7 +7,7 @@
 
 ## Summary
 
-Implement secure authentication and user management system for food service professionals with role-based access control across multiple locations. The system must support mobile-first architecture with offline capabilities, secure session management, multi-location organizational hierarchy, and maintain compatibility with the legacy Django endpoints until all clients migrate to the modern `ai/v1` surface.
+Implement secure authentication and user management system for food service professionals with role-based access control across multiple locations. The system must support mobile-first architecture with offline capabilities, secure session management, multi-location organizational hierarchy, and maintain compatibility with the legacy Django endpoints until all clients migrate to the modern `api/v1` surface.
 
 ## Technical Context
 
@@ -25,7 +25,7 @@ Implement secure authentication and user management system for food service prof
 
 | Service | Endpoint | Purpose |
 | --- | --- | --- |
-| Modern API (`api`) | `http://localhost:3000/ai/v1/auth` | Core auth/login/logout/role routes exposed to clients. |
+| Modern API (`api`) | `http://localhost:3000/api/auth` | Core auth/login/logout/role routes exposed to clients. |
 | Legacy Django (`legacy-api`) | `http://217.154.113.94:18080/api/auth/` | Transitional endpoints still consumed by legacy mobile flows. |
 | Redis | `redis://localhost:6379` | Session lockout counters, token blacklists. |
 | PostgreSQL | `postgresql://localhost:5432/zintli_dev` | Persistent user, role, and session metadata. |

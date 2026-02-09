@@ -1,14 +1,14 @@
 # Authentication & Core Migration Plan
 
 ## Overview
-This document outlines the comprehensive plan for implementing authentication and core migration for Zintli's professional F&B operations system. Following the brownfield development process, we'll build upon the existing Tandoor codebase while adding professional features and mobile API support.
+This document outlines the comprehensive plan for implementing authentication and core migration for Zintli's professional F&B operations system. Following the brownfield development process, we'll build upon the existing Zintli codebase while adding professional features and mobile API support.
 
 ---
 
 ## 🎯 **PROJECT CONTEXT**
 
 ### **Current State Analysis**
-- **Existing Codebase**: Tandoor Django application with Vue.js frontend
+- **Existing Codebase**: Zintli Django application with Vue.js frontend
 - **Database**: PostgreSQL with existing recipe management schema
 - **Authentication**: Django allauth with OAuth2 support
 - **API**: Django REST Framework with OpenAPI documentation
@@ -32,7 +32,7 @@ This document outlines the comprehensive plan for implementing authentication an
 
 **Objectives**:
 - Create professional F&B database schema
-- Migrate existing Tandoor data
+- Migrate existing Zintli data
 - Set up multi-site support
 - Implement role-based access control
 
@@ -270,13 +270,13 @@ This document outlines the comprehensive plan for implementing authentication an
 1. **Recipe Management API**
    ```python
    # API endpoints to implement
-   - GET /api/v1/recipes/ (list recipes)
-   - POST /api/v1/recipes/ (create recipe)
-   - GET /api/v1/recipes/{id}/ (get recipe)
-   - PUT /api/v1/recipes/{id}/ (update recipe)
-   - DELETE /api/v1/recipes/{id}/ (delete recipe)
-   - POST /api/v1/recipes/{id}/approve/ (approve recipe)
-   - POST /api/v1/recipes/{id}/revert/ (revert recipe)
+   - GET /api/recipes/ (list recipes)
+   - POST /api/recipes/ (create recipe)
+   - GET /api/recipes/{id}/ (get recipe)
+   - PUT /api/recipes/{id}/ (update recipe)
+   - DELETE /api/recipes/{id}/ (delete recipe)
+   - POST /api/recipes/{id}/approve/ (approve recipe)
+   - POST /api/recipes/{id}/revert/ (revert recipe)
    ```
 
 2. **Ingredient Management API**
@@ -310,11 +310,11 @@ This document outlines the comprehensive plan for implementing authentication an
 1. **Invoice Management**
    ```python
    # Invoice API endpoints
-   - GET /api/v1/invoices/ (list invoices)
-   - POST /api/v1/invoices/ (create invoice)
-   - GET /api/v1/invoices/{id}/ (get invoice)
-   - POST /api/v1/invoices/{id}/approve/ (approve invoice)
-   - POST /api/v1/invoices/{id}/match-shopping-list/ (match items)
+   - GET /api/invoices/ (list invoices)
+   - POST /api/invoices/ (create invoice)
+   - GET /api/invoices/{id}/ (get invoice)
+   - POST /api/invoices/{id}/approve/ (approve invoice)
+   - POST /api/invoices/{id}/match-shopping-list/ (match items)
    ```
 
 2. **Expense Analytics**

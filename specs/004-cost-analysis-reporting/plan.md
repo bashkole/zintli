@@ -31,7 +31,7 @@ Deliver real-time recipe costing, supplier price tracking/comparison, CSV-based 
 
 | Service | Endpoint | Purpose |
 | --- | --- | --- |
-| Modern API (`api`) | `http://localhost:3000/ai/v1` | Costing, pricing, report routes consumed by mobile and admin clients. |
+| Modern API (`api`) | `http://localhost:3000/api/v1` | Costing, pricing, report routes consumed by mobile and admin clients. |
 | Upload Worker | `redis://localhost:6379` | CSV job orchestration and status tracking. |
 | Legacy Django | `http://217.154.113.94:18080` | Source-of-truth for historical supermarket data while migration completes. |
 | PostgreSQL | `postgresql://localhost:5432/zintli_dev` | Cost, pricing, and reporting datastore. |

@@ -7,6 +7,7 @@ import COLORS from '../../src/constants/colors';
 import { SkeletonCard } from '../../src/components/SkeletonCard';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
 import React from 'react';
+import { navigationEmitter } from '../../src/utils/navigation';
 
 export default function RecipesScreen() {
   const router = useRouter();
@@ -26,15 +27,36 @@ export default function RecipesScreen() {
   );
 
   const loadRecipes = async () => {
+    // If redirect is in progress, don't try to load data
+    if (navigationEmitter.isRedirectingToLogin()) {
+      console.log('🚪 Redirect in progress, skipping recipe load');
+      return;
+    }
+
     setLoading(true);
     try {
       console.log('📖 Loading recipes...');
       const backendService = await import('../../src/services/backend');
       const allRecipes = await backendService.default.getRecipes();
+      
+      // If redirect started during the API call, stop processing
+      if (navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Redirect started during load, stopping');
+        setLoading(false);
+        return;
+      }
+      
       console.log('📦 Loaded recipes:', allRecipes?.length || 0);
       // Ensure recipes is always an array
       setRecipes(Array.isArray(allRecipes) ? allRecipes : []);
-    } catch (error) {
+    } catch (error: any) {
+      // Check if redirect is in progress
+      if (navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Authentication required, stopping recipe load');
+        setLoading(false);
+        return; // Stop execution, redirect is in progress
+      }
+      
       console.error('❌ Failed to load recipes:', error);
       setRecipes([]); // Set empty array on error
     } finally {
@@ -118,33 +140,36 @@ export default function RecipesScreen() {
           </View>
         ) : (
           <>
-            {/* Recipe Card Example */}
-            <Pressable 
-              style={styles.recipeCard}
-              onPress={() => router.push({
-                pathname: '/recipe-detail',
-                params: { id: '1' }
-              })}
-            >
-          <View style={styles.recipeHeader}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.recipeName}>Classic Margherita Pizza</Text>
-              <Text style={styles.recipeInfo}>12 servings • 45 min</Text>
-            </View>
-            <View style={styles.costBadge}>
-              <Text style={styles.costText}>$4.50/serving</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} style={{ marginLeft: 8 }} />
-          </View>
-          <View style={styles.recipeTags}>
-            <View style={styles.tag}>
-              <Text style={styles.tagText}>Italian</Text>
-            </View>
-            <View style={styles.tag}>
-              <Text style={styles.tagText}>Vegetarian</Text>
-            </View>
-          </View>
-        </Pressable>
+            {filteredRecipes.map((recipe) => (
+              <Pressable
+                key={recipe.id}
+                style={styles.recipeCard}
+                onPress={() => router.push({
+                  pathname: '/recipe-detail',
+                  params: { id: String(recipe.id) }
+                })}
+              >
+                <View style={styles.recipeHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.recipeName}>{recipe.name || 'Untitled Recipe'}</Text>
+                    <Text style={styles.recipeInfo}>
+                      {recipe.servings ?? recipe.yield?.quantity ?? 1} servings
+                      {(recipe.prep_time ?? recipe.cook_time) ? ` • ${(recipe.prep_time || 0) + (recipe.cook_time || 0)} min` : ''}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} style={{ marginLeft: 8 }} />
+                </View>
+                {recipe.tags && recipe.tags.length > 0 && (
+                  <View style={styles.recipeTags}>
+                    {recipe.tags.slice(0, 3).map((tag: string, i: number) => (
+                      <View key={i} style={styles.tag}>
+                        <Text style={styles.tagText}>{typeof tag === 'string' ? tag : (tag as any)?.name ?? ''}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </Pressable>
+            ))}
 
         {/* Empty State */}
         {searchQuery.length > 0 && filteredRecipes.length === 0 ? (
@@ -211,6 +236,7 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     padding: 24,
+    paddingBottom: 80,
     gap: 16,
   },
   searchBar: {

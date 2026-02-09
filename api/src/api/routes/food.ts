@@ -19,6 +19,9 @@ const LEGACY_UNITS = [
   { id: '8', name: 'tsp' },
 ];
 
+const CATALOG_ORGANIZATION_ID = config.catalog.organizationId;
+const CATALOG_ORGANIZATION_NAME = config.catalog.organizationName;
+
 const resolveUnitName = (input: unknown): string | undefined => {
   if (typeof input === 'string') {
     const trimmed = input.trim();
@@ -362,6 +365,78 @@ const requireOrganizationId = (req: AuthenticatedRequest): string => {
   return organizationId;
 };
 
+const ensureCatalogOrganizationExists = async (creatorUserId?: string) => {
+  const existing = await prisma.organization.findUnique({
+    where: { id: CATALOG_ORGANIZATION_ID },
+  });
+
+  if (existing) {
+    return existing;
+  }
+
+  const ownerUser =
+    (creatorUserId
+      ? { id: creatorUserId }
+      : await prisma.user.findFirst({
+          where: { email: config.appOwner.email },
+          select: { id: true },
+        })) ||
+    (await prisma.user.findFirst({
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+    }));
+
+  if (!ownerUser?.id) {
+    throw new CustomError('Catalog organization is not configured', 500);
+  }
+
+  try {
+    return await prisma.organization.create({
+      data: {
+        id: CATALOG_ORGANIZATION_ID,
+        name: CATALOG_ORGANIZATION_NAME,
+        createdBy: ownerUser.id,
+        isActive: true,
+      },
+    });
+  } catch (error) {
+    const fallback = await prisma.organization.findUnique({
+      where: { id: CATALOG_ORGANIZATION_ID },
+    });
+    if (fallback) {
+      return fallback;
+    }
+    throw error;
+  }
+};
+
+const getAccessibleOrganizationIds = (req: AuthenticatedRequest): string[] => {
+  const ids = new Set<string>([CATALOG_ORGANIZATION_ID]);
+  const resolved = resolveOrganizationId(req);
+  if (resolved) {
+    ids.add(resolved);
+  }
+  return Array.from(ids);
+};
+
+const buildOrganizationWhereClause = (organizationIds: string[]): string | { in: string[] } => {
+  const unique = Array.from(new Set(organizationIds.filter(Boolean)));
+  if (unique.length === 0) {
+    return CATALOG_ORGANIZATION_ID;
+  }
+  return unique.length === 1 ? unique[0] : { in: unique };
+};
+
+const getOrganizationIdForCreation = async (req: AuthenticatedRequest): Promise<string> => {
+  const resolved = resolveOrganizationId(req);
+  if (resolved) {
+    return resolved;
+  }
+
+  await ensureCatalogOrganizationExists(req.user?.userId);
+  return CATALOG_ORGANIZATION_ID;
+};
+
 const handleError = (fn: (req: AuthenticatedRequest, res: Response, next: NextFunction) => Promise<unknown>) => {
   return (req: Request, res: Response, next: NextFunction) => {
     fn(req as AuthenticatedRequest, res, next).catch(next);
@@ -408,7 +483,7 @@ const handleError = (fn: (req: AuthenticatedRequest, res: Response, next: NextFu
 router.get(
   '/',
   handleError(async (req, res) => {
-    const organizationId = requireOrganizationId(req);
+    const accessibleOrganizationIds = getAccessibleOrganizationIds(req);
     const {
       search,
       category,
@@ -422,7 +497,7 @@ router.get(
     const skip = (parsedPage - 1) * parsedLimit;
 
     const where: any = {
-      organizationId,
+      organizationId: buildOrganizationWhereClause(accessibleOrganizationIds),
       ...(includeInactive === 'true' ? {} : { isActive: true }),
     };
 
@@ -503,15 +578,24 @@ router.post(
     const legacyTargetsAvailable = hasLegacyProxyTargets(req);
 
     if (wantsLegacyProxy && legacyTargetsAvailable) {
-      const legacyPayload = await forwardLegacyFoodRequest(req, 'POST', '/api/food/', req.body);
-      res.status(201).json({
-        success: true,
-        data: extractLegacyData(legacyPayload),
-      });
-      return;
-    }
+      try {
+        const legacyPayload = await forwardLegacyFoodRequest(req, 'POST', '/api/food/', req.body);
+        res.status(201).json({
+          success: true,
+          data: extractLegacyData(legacyPayload),
+        });
+        return;
+      } catch (error) {
+        if (error instanceof CustomError && error.statusCode >= 400 && error.statusCode < 500) {
+          throw error;
+        }
 
-    if (wantsLegacyProxy && !legacyTargetsAvailable) {
+        logger.warn('Legacy ingredient proxy failed, falling back to Prisma handler', {
+          path: req.originalUrl,
+          message: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    } else if (wantsLegacyProxy && !legacyTargetsAvailable) {
       logger.warn('Legacy payload detected but no legacy proxy targets available; falling back to Prisma', {
         path: req.originalUrl,
       });
@@ -527,7 +611,7 @@ router.post(
       throw new CustomError(message, 400);
     }
 
-    const organizationId = requireOrganizationId(req);
+    const organizationId = await getOrganizationIdForCreation(req);
 
     const existing = await prisma.product.findFirst({
       where: {
@@ -592,7 +676,7 @@ router.post(
 router.get(
   '/search',
   handleError(async (req, res) => {
-    const organizationId = requireOrganizationId(req);
+    const accessibleOrganizationIds = getAccessibleOrganizationIds(req);
     const query = (req.query.q as string | undefined)?.trim() ?? '';
 
     if (!query) {
@@ -605,7 +689,7 @@ router.get(
 
     const results = await prisma.product.findMany({
       where: {
-        organizationId,
+        organizationId: buildOrganizationWhereClause(accessibleOrganizationIds),
         isActive: true,
         name: {
           contains: query,
@@ -670,12 +754,12 @@ router.get(
       }
     }
 
-    const organizationId = requireOrganizationId(req);
+    const accessibleOrganizationIds = getAccessibleOrganizationIds(req);
 
     const product = await prisma.product.findFirst({
       where: {
         id,
-        organizationId,
+        organizationId: buildOrganizationWhereClause(accessibleOrganizationIds),
       },
     });
 

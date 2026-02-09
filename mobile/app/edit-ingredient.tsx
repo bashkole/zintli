@@ -10,7 +10,8 @@ import { confirmDelete } from '../src/utils/confirmDelete';
 export default function EditIngredientScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
-  const ingredientId = parseInt(params.id as string);
+  // Backend uses UUID for ingredient id; keep as string (parseInt would break UUIDs)
+  const ingredientId = (params.id as string) ?? '';
   
   console.log('📖 Edit ingredient screen loaded with params:', params);
   console.log('📖 Ingredient ID:', ingredientId);
@@ -107,9 +108,8 @@ export default function EditIngredientScreen() {
 
   const loadIngredient = async () => {
     console.log('📖 Loading ingredient with ID:', ingredientId);
-    console.log('📖 Is ingredientId valid?', !isNaN(ingredientId));
     
-    if (isNaN(ingredientId)) {
+    if (!ingredientId || typeof ingredientId !== 'string') {
       console.error('📖 Invalid ingredient ID!');
       Alert.alert('Error', 'Invalid ingredient ID');
       setIsLoading(false);
@@ -764,6 +764,7 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     padding: 24,
+    paddingBottom: 80,
     gap: 20,
   },
   inputContainer: {

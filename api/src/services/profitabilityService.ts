@@ -1,5 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
+import { recipeRepository, locationRepository } from '@/repositories';
+import { prisma } from '@/config/database';
 
 export interface ProfitabilityAnalysis {
   recipeId: string;
@@ -69,7 +71,7 @@ export interface LocationProfitabilityAnalysis {
 }
 
 export class ProfitabilityService {
-  constructor(private prisma: PrismaClient) {}
+  constructor(private prisma: PrismaClient = prisma) {}
 
   /**
    * Analyze profitability for a specific recipe
@@ -81,18 +83,15 @@ export class ProfitabilityService {
     startDate?: Date,
     endDate?: Date
   ): Promise<ProfitabilityAnalysis | null> {
-    const recipe = await this.prisma.recipe.findFirst({
-      where: {
-        id: recipeId,
-        organizationId,
-        ...(locationId && { locationId })
-      },
-      include: {
-        location: true
-      }
-    });
+    // Use repository to find recipe
+    const recipe = await recipeRepository.findById(recipeId);
 
-    if (!recipe) {
+    if (!recipe || recipe.organizationId !== organizationId) {
+      return null;
+    }
+
+    // Verify location if specified
+    if (locationId && recipe.locationId !== locationId) {
       return null;
     }
 
@@ -207,12 +206,10 @@ export class ProfitabilityService {
     const defaultStartDate = startDate || new Date(now.getFullYear(), now.getMonth(), 1);
     const defaultEndDate = endDate || now;
 
-    // Get all recipes for the organization/location
-    const recipes = await this.prisma.recipe.findMany({
-      where: {
-        organizationId,
-        ...(locationId && { locationId })
-      }
+    // Get all recipes for the organization/location using repository
+    const recipes = await recipeRepository.findMany({
+      organizationId,
+      ...(locationId && { locationId }),
     });
 
     const recipeAnalyses = await Promise.all(
@@ -270,9 +267,9 @@ export class ProfitabilityService {
     const defaultStartDate = startDate || new Date(now.getFullYear(), now.getMonth(), 1);
     const defaultEndDate = endDate || now;
 
-    // Get all locations
-    const locations = await this.prisma.location.findMany({
-      where: { organizationId }
+    // Get all locations using repository
+    const locations = await locationRepository.findMany({
+      organizationId,
     });
 
     const locationAnalyses = await Promise.all(

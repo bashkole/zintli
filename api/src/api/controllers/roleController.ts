@@ -1,69 +1,26 @@
 import { Response, NextFunction } from 'express';
-import { prisma } from '@/config/database';
+import { RoleService } from '@/services/roleService';
+import { UserService } from '@/services/userService';
 import { CustomError } from '@/api/middleware/errorHandler';
 import { logger } from '@/utils/logger';
 import { auditService } from '@/services/auditService';
 import { securityService } from '@/services/securityService';
 import { AuthenticatedRequest } from '@/api/middleware/auth';
-import { ROLE_PERMISSIONS } from '@/services/rbacService';
+
+const roleService = new RoleService();
+const userService = new UserService();
 
 export const roleController = {
   async getRoles(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const userId = req.user!.userId;
-      const organizationId = req.query['organizationId'] as string;
+      const authUser = req.user!;
+      const organizationId = req.query['organizationId'] as string | null;
 
-      // Get user's organization
-      const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { organizationId: true },
-      });
-
-      if (!user) {
-        throw new CustomError('User not found', 404);
-      }
-
-      const targetOrganizationId = organizationId || user.organizationId;
-
-      const roles = await prisma.role.findMany({
-        where: {
-          OR: [
-            { organizationId: targetOrganizationId },
-            { isSystemRole: true },
-          ],
-        },
-        select: {
-          id: true,
-          name: true,
-          description: true,
-          permissions: true,
-          isSystemRole: true,
-          organizationId: true,
-          createdAt: true,
-          updatedAt: true,
-          _count: {
-            select: {
-              users: true,
-            },
-          },
-        },
-        orderBy: [
-          { isSystemRole: 'desc' },
-          { name: 'asc' },
-        ],
-      });
-
-      // Add default permissions for system roles
-      const rolesWithPermissions = roles.map(role => ({
-        ...role,
-        effectivePermissions: role.isSystemRole 
-          ? ROLE_PERMISSIONS[role.name] || []
-          : (role.permissions as any) || [],
-      }));
+      const result = await roleService.listRoles(organizationId || null, authUser);
 
       res.json({
         success: true,
-        data: { roles: rolesWithPermissions },
+        data: { roles: result.roles },
       });
     } catch (error) {
       next(error);
@@ -73,50 +30,13 @@ export const roleController = {
   async getRole(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { roleId } = req.params;
+      const authUser = req.user!;
 
-      const role = await prisma.role.findUnique({
-        where: { id: roleId },
-        select: {
-          id: true,
-          name: true,
-          description: true,
-          permissions: true,
-          isSystemRole: true,
-          organizationId: true,
-          createdAt: true,
-          updatedAt: true,
-          organization: {
-            select: {
-              id: true,
-              name: true,
-            },
-          },
-          users: {
-            select: {
-              id: true,
-              email: true,
-              firstName: true,
-              lastName: true,
-              isActive: true,
-            },
-          },
-        },
-      });
-
-      if (!role) {
-        throw new CustomError('Role not found', 404);
-      }
-
-      const roleWithPermissions = {
-        ...role,
-        effectivePermissions: role.isSystemRole 
-          ? ROLE_PERMISSIONS[role.name] || []
-          : (role.permissions as any) || [],
-      };
+      const role = await roleService.getRoleById(roleId, authUser);
 
       res.json({
         success: true,
-        data: { role: roleWithPermissions },
+        data: { role },
       });
     } catch (error) {
       next(error);
@@ -126,67 +46,27 @@ export const roleController = {
   async createRole(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { name, description, permissions } = req.body;
-      const userId = req.user!.userId;
+      const authUser = req.user!;
 
-      // Get user's organization
-      const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { organizationId: true },
-      });
-
-      if (!user) {
-        throw new CustomError('User not found', 404);
-      }
-
-      // Check if role name already exists in organization
-      const existingRole = await prisma.role.findUnique({
-        where: {
-          name_organizationId: {
-            name,
-            organizationId: user.organizationId,
-          },
-        },
-      });
-
-      if (existingRole) {
-        throw new CustomError('Role name already exists in this organization', 409);
-      }
-
-      const role = await prisma.role.create({
-        data: {
-          name,
-          description,
-          permissions: permissions || [],
-          organizationId: user.organizationId,
-        },
-        select: {
-          id: true,
-          name: true,
-          description: true,
-          permissions: true,
-          isSystemRole: true,
-          organizationId: true,
-          createdAt: true,
-          updatedAt: true,
-        },
-      });
+      const role = await roleService.createRole(
+        { name, description, permissions },
+        authUser
+      );
 
       // Log role creation
       await auditService.log({
-        userId,
+        userId: authUser.userId,
         action: 'ROLE_CREATED',
         resource: 'ROLE',
         resourceId: role.id,
         details: { 
           roleName: name,
-          organizationId: user.organizationId,
+          organizationId: role.organizationId,
           permissions,
         },
         ipAddress: securityService.extractIPAddress(req),
         userAgent: securityService.sanitizeDeviceInfo(req.headers['user-agent'] || ''),
       });
-
-      logger.info('Role created successfully', { roleId: role.id, name: role.name });
 
       res.status(201).json({
         success: true,
@@ -202,66 +82,18 @@ export const roleController = {
     try {
       const { roleId } = req.params;
       const { name, description, permissions } = req.body;
-      const userId = req.user!.userId;
+      const authUser = req.user!;
 
-      const existingRole = await prisma.role.findUnique({
-        where: { id: roleId },
-        include: {
-          organization: {
-            select: {
-              id: true,
-              name: true,
-            },
-          },
-        },
-      });
-
-      if (!existingRole) {
-        throw new CustomError('Role not found', 404);
-      }
-
-      if (existingRole.isSystemRole) {
-        throw new CustomError('Cannot modify system roles', 403);
-      }
-
-      // Check if new name conflicts with existing role
-      if (name && name !== existingRole.name) {
-        const conflictingRole = await prisma.role.findUnique({
-          where: {
-            name_organizationId: {
-              name,
-              organizationId: existingRole.organizationId,
-            },
-          },
-        });
-
-        if (conflictingRole) {
-          throw new CustomError('Role name already exists in this organization', 409);
-        }
-      }
-
-      const updatedRole = await prisma.role.update({
-        where: { id: roleId },
-        data: {
-          name: name || existingRole.name,
-          description: description !== undefined ? description : existingRole.description,
-          permissions: permissions !== undefined ? permissions : existingRole.permissions,
-        },
-        select: {
-          id: true,
-          name: true,
-          description: true,
-          permissions: true,
-          isSystemRole: true,
-          organizationId: true,
-          createdAt: true,
-          updatedAt: true,
-        },
-      });
+      const existingRole = await roleService.getRoleById(roleId, authUser);
+      const updatedRole = await roleService.updateRole(
+        roleId,
+        { name, description, permissions },
+        authUser
+      );
 
       // Log role update
       await auditService.log({
-        userId,
+        userId: authUser.userId,
         action: 'ROLE_UPDATED',
         resource: 'ROLE',
         resourceId: roleId,
@@ -287,39 +119,14 @@ export const roleController = {
   async deleteRole(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { roleId } = req.params;
-      const userId = req.user!.userId;
+      const authUser = req.user!;
 
-      const role = await prisma.role.findUnique({
-        where: { id: roleId },
-        include: {
-          users: {
-            select: {
-              id: true,
-              email: true,
-            },
-          },
-        },
-      });
-
-      if (!role) {
-        throw new CustomError('Role not found', 404);
-      }
-
-      if (role.isSystemRole) {
-        throw new CustomError('Cannot delete system roles', 403);
-      }
-
-      if (role.users.length > 0) {
-        throw new CustomError('Cannot delete role that is assigned to users', 409);
-      }
-
-      await prisma.role.delete({
-        where: { id: roleId },
-      });
+      const role = await roleService.getRoleById(roleId, authUser);
+      await roleService.deleteRole(roleId, authUser);
 
       // Log role deletion
       await auditService.log({
-        userId,
+        userId: authUser.userId,
         action: 'ROLE_DELETED',
         resource: 'ROLE',
         resourceId: roleId,
@@ -343,73 +150,39 @@ export const roleController = {
   async assignRoleToUser(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { userId: targetUserId, roleId } = req.body;
-      const assignerId = req.user!.userId;
+      const authUser = req.user!;
 
-      // Verify target user exists
-      const targetUser = await prisma.user.findUnique({
-        where: { id: targetUserId },
-        include: {
-          organization: {
-            select: {
-              id: true,
-              name: true,
-            },
-          },
-          role: {
-            select: {
-              id: true,
-              name: true,
-            },
-          },
-        },
-      });
-
+      // Verify role exists
+      const role = await roleService.getRoleById(roleId, authUser);
+      
+      // Verify target user exists and get their current role
+      const { userRepository } = await import('@/repositories');
+      const targetUser = await userRepository.findById(targetUserId);
+      
       if (!targetUser) {
         throw new CustomError('Target user not found', 404);
       }
 
-      // Verify role exists and is in same organization
-      const role = await prisma.role.findUnique({
-        where: { id: roleId },
-      });
-
-      if (!role) {
-        throw new CustomError('Role not found', 404);
-      }
-
+      // Verify role and user are in same organization
       if (role.organizationId && role.organizationId !== targetUser.organizationId) {
         throw new CustomError('Role and user must be in the same organization', 400);
       }
 
       // Update user's role
-      const updatedUser = await prisma.user.update({
-        where: { id: targetUserId },
-        data: { roleId },
-        select: {
-          id: true,
-          email: true,
-          firstName: true,
-          lastName: true,
-          role: {
-            select: {
-              id: true,
-              name: true,
-              description: true,
-            },
-          },
-        },
+      const updatedUser = await userRepository.update(targetUserId, {
+        roleId,
       });
 
       // Log role assignment
       await auditService.log({
-        userId: assignerId,
+        userId: authUser.userId,
         action: auditService.ACTIONS.USER_ROLE_CHANGED,
         resource: auditService.RESOURCES.USER,
         resourceId: targetUserId,
         details: { 
           targetUserId,
           targetUserEmail: targetUser.email,
-          oldRole: targetUser.role.name,
+          oldRole: targetUser.role?.name || 'none',
           newRole: role.name,
           organizationId: targetUser.organizationId,
         },
@@ -430,8 +203,7 @@ export const roleController = {
   async getRolePermissions(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { roleName } = req.params;
-
-      const permissions = ROLE_PERMISSIONS[roleName] || [];
+      const permissions = roleService.getRolePermissions(roleName);
 
       res.json({
         success: true,

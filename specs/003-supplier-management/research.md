@@ -43,7 +43,7 @@
 - Supplier deactivation with pending orders → block new orders; allow fulfillment; UI warnings.
 
 ## Network & Port Alignment
-- **Modern Supplier API (`api`)** – `http://localhost:3000/ai/v1/suppliers` for CRUD, pricing sync, and reporting endpoints.
+- **Modern Supplier API (`api`)** – `http://localhost:3000/api/suppliers` for CRUD, pricing sync, and reporting endpoints.
 - **Legacy Supermarket API** – `http://217.154.113.94:18080/api/supermarket/` (or `http://localhost:18080/api/supermarket/`) until migration completes.
 - **Redis** – `redis://localhost:6379` backing supplier caches and queue orchestration.
 - **PostgreSQL** – `postgresql://localhost:5432/zintli_dev` holding supplier, pricing, and audit data.

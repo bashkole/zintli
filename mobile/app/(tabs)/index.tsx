@@ -483,6 +483,7 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     padding: 24,
+    paddingBottom: 80,
     gap: 16,
   },
   infoCard: {

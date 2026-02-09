@@ -2,6 +2,8 @@ import { PrismaClient } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import * as csv from 'fast-csv';
 import { Readable } from 'stream';
+import { recipeRepository, locationRepository, productRepository } from '@/repositories';
+import { prisma } from '@/config/database';
 
 export interface UploadResult {
   uploadId: string;
@@ -39,7 +41,7 @@ export interface StockRecordData {
 }
 
 export class UploadService {
-  constructor(private prisma: PrismaClient) {}
+  constructor(private prisma: PrismaClient = prisma) {}
 
   /**
    * Process sales data CSV upload
@@ -408,24 +410,18 @@ export class UploadService {
     const recipeIds = [...new Set(records.map(r => r.recipeId))];
     const locationIds = [...new Set(records.map(r => r.locationId))];
 
-    // Check if recipes exist
-    const existingRecipes = await this.prisma.recipe.findMany({
-      where: {
-        id: { in: recipeIds },
-        organizationId
-      },
-      select: { id: true }
+    // Check if recipes exist using repository
+    const existingRecipes = await recipeRepository.findMany({
+      id: { in: recipeIds },
+      organizationId,
     });
 
     const existingRecipeIds = new Set(existingRecipes.map(r => r.id));
 
-    // Check if locations exist
-    const existingLocations = await this.prisma.location.findMany({
-      where: {
-        id: { in: locationIds },
-        organizationId
-      },
-      select: { id: true }
+    // Check if locations exist using repository
+    const existingLocations = await locationRepository.findMany({
+      id: { in: locationIds },
+      organizationId,
     });
 
     const existingLocationIds = new Set(existingLocations.map(l => l.id));
@@ -475,24 +471,18 @@ export class UploadService {
     const productIds = [...new Set(records.map(r => r.productId))];
     const locationIds = [...new Set(records.map(r => r.locationId))];
 
-    // Check if products exist
-    const existingProducts = await this.prisma.product.findMany({
-      where: {
-        id: { in: productIds },
-        organizationId
-      },
-      select: { id: true }
+    // Check if products exist using repository
+    const existingProducts = await productRepository.findMany({
+      id: { in: productIds },
+      organizationId,
     });
 
     const existingProductIds = new Set(existingProducts.map(p => p.id));
 
-    // Check if locations exist
-    const existingLocations = await this.prisma.location.findMany({
-      where: {
-        id: { in: locationIds },
-        organizationId
-      },
-      select: { id: true }
+    // Check if locations exist using repository
+    const existingLocations = await locationRepository.findMany({
+      id: { in: locationIds },
+      organizationId,
     });
 
     const existingLocationIds = new Set(existingLocations.map(l => l.id));

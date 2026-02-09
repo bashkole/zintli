@@ -15,47 +15,70 @@ export default function IndexScreen() {
   const checkExistingToken = async () => {
     try {
       const AsyncStorage = await import('@react-native-async-storage/async-storage');
-      const token = await AsyncStorage.default.getItem('access_token');
+      // Check both 'token' and 'access_token' for backward compatibility
+      const token = await AsyncStorage.default.getItem('token') || await AsyncStorage.default.getItem('access_token');
       const expires = await AsyncStorage.default.getItem('token_expires');
       const authVersion = await AsyncStorage.default.getItem('auth_version');
       
       console.log('🔐 Checking for existing token...');
       
-      // Check auth version - if old OAuth2 tokens, clear them
-      if (authVersion !== 'v2_token_auth') {
+      // Check auth version - only clear if it's an OLD version (not if missing)
+      // Missing auth_version is OK for new logins, only clear if it's explicitly an old version
+      if (authVersion && authVersion !== 'v2_token_auth') {
         console.log('⚠️ Old authentication version detected, clearing storage...');
         await AsyncStorage.default.clear();
         setChecking(false);
         return;
       }
       
-      if (token && expires) {
-        // Check if token is expired
-        const expiryDate = new Date(expires);
-        const now = new Date();
-        
-        if (expiryDate > now) {
-          console.log('✅ Found valid token, auto-login');
-          console.log('🔑 Token:', token.substring(0, 20) + '...');
+      // If no auth_version but we have a token, set the version for future checks
+      if (!authVersion && token) {
+        await AsyncStorage.default.setItem('auth_version', 'v2_token_auth');
+        console.log('✅ Set auth version for future checks');
+      }
+      
+      if (token) {
+        // If token exists but no expiry, still try to use it (JWT tokens are self-contained)
+        if (expires) {
+          const expiryDate = new Date(expires);
+          const now = new Date();
           
-          // CRITICAL: Set token in API service BEFORE navigating
-          const apiService = await import('../src/services/api');
-          apiService.default.setToken(token);
-          console.log('✅ Token set in API service');
-          
-          router.replace('/(tabs)');
-          return;
-        } else {
-          console.log('⚠️ Token expired, clearing');
-          await AsyncStorage.default.multiRemove(['access_token', 'refresh_token', 'user', 'token_expires', 'auth_version']);
+          if (expiryDate <= now) {
+            console.log('⚠️ Token expired, clearing');
+            await AsyncStorage.default.multiRemove(['token', 'access_token', 'refreshToken', 'refresh_token', 'user', 'currentSite', 'token_expires', 'auth_version']);
+            setChecking(false);
+            return;
+          }
         }
+        
+        console.log('✅ Found token, attempting auto-login');
+        console.log('🔑 Token:', token.substring(0, 20) + '...');
+        
+        // CRITICAL: Set token in API service BEFORE navigating
+        const apiService = await import('../src/services/api');
+        apiService.default.setToken(token);
+        console.log('✅ Token set in API service');
+        
+        // Migrate token key if needed (from access_token to token)
+        if (await AsyncStorage.default.getItem('access_token') && !await AsyncStorage.default.getItem('token')) {
+          await AsyncStorage.default.setItem('token', token);
+          const refreshToken = await AsyncStorage.default.getItem('refresh_token');
+          if (refreshToken) {
+            await AsyncStorage.default.setItem('refreshToken', refreshToken);
+          }
+          console.log('🔄 Migrated token keys for consistency');
+        }
+        
+        router.replace('/(tabs)');
+        return;
       } else {
         console.log('ℹ️ No existing token found');
       }
     } catch (error) {
       console.log('❌ Error checking token:', error);
+    } finally {
+      setChecking(false);
     }
-    setChecking(false);
   };
 
   if (checking) {

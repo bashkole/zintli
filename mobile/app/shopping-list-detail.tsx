@@ -7,7 +7,7 @@ import COLORS from '../src/constants/colors';
 import backendService from '../src/services/backend-api';
 
 interface ShoppingItem {
-  id?: number;
+  id?: string;
   ingredient: string;
   quantity: string;
   unit: string;
@@ -17,7 +17,7 @@ interface ShoppingItem {
 export default function ShoppingListDetailScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
-  const listId = parseInt(params.id as string);
+  const listId = String(params.id ?? '');
   
   const [shoppingList, setShoppingList] = useState<any>(null);
   const [items, setItems] = useState<ShoppingItem[]>([]);
@@ -32,10 +32,13 @@ export default function ShoppingListDetailScreen() {
   const [itemPrice, setItemPrice] = useState('');
   const [itemNotInSupplierDB, setItemNotInSupplierDB] = useState(false);
   
+  // Selected product/ingredient id for API (when adding from picker)
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   // Ingredients for autocomplete
   const [availableIngredients, setAvailableIngredients] = useState<any[]>([]);
   const [ingredientSearch, setIngredientSearch] = useState('');
   const [showIngredientPicker, setShowIngredientPicker] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     loadList();
@@ -81,30 +84,70 @@ export default function ShoppingListDetailScreen() {
     }
   };
 
-  const handleAddItem = () => {
+  const resolveProductId = (): string | null => {
+    if (selectedProductId) return selectedProductId;
+    const name = itemIngredient.trim().toLowerCase();
+    const match = availableIngredients.find(
+      (ing) => ing?.name?.toLowerCase() === name
+    );
+    return match?.id != null ? String(match.id) : null;
+  };
+
+  const handleAddItem = async () => {
     if (!itemIngredient.trim() || !itemQuantity.trim()) {
       Alert.alert('Validation Error', 'Ingredient and quantity are required');
       return;
     }
 
-    const newItem: ShoppingItem = {
-      ingredient: itemIngredient.trim(),
-      quantity: itemQuantity.trim(),
-      unit: itemUnit.trim() || 'units',
-      checked: false,
-    };
-
-    if (editingIndex !== null) {
-      // Update existing item
-      const updatedItems = [...items];
-      updatedItems[editingIndex] = newItem;
-      setItems(updatedItems);
-    } else {
-      // Add new item
-      setItems([...items, newItem]);
+    const qty = parseFloat(itemQuantity.trim());
+    if (Number.isNaN(qty) || qty <= 0) {
+      Alert.alert('Validation Error', 'Enter a valid quantity');
+      return;
     }
 
-    closeModal();
+    const unit = itemUnit.trim() || 'units';
+
+    if (editingIndex !== null && items[editingIndex]?.id) {
+      try {
+        setSaving(true);
+        await backendService.updateShoppingListItem(listId, items[editingIndex].id!, {
+          quantity: qty,
+          unit,
+        });
+        await loadList();
+        closeModal();
+      } catch (e: any) {
+        Alert.alert('Error', e?.message ?? 'Failed to update item');
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    const productId = resolveProductId();
+    if (!productId) {
+      Alert.alert(
+        'Cannot save',
+        'Select an ingredient from the list above so it can be saved to your shopping list. Custom names are not saved yet.'
+      );
+      return;
+    }
+
+    try {
+      setSaving(true);
+      await backendService.addShoppingListItem(listId, {
+        productId,
+        quantity: qty,
+        unit,
+        notes: null,
+      });
+      await loadList();
+      closeModal();
+    } catch (e: any) {
+      Alert.alert('Error', e?.message ?? 'Failed to add item');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleEditItem = (index: number) => {
@@ -112,29 +155,59 @@ export default function ShoppingListDetailScreen() {
     setItemIngredient(item.ingredient);
     setItemQuantity(item.quantity);
     setItemUnit(item.unit);
+    setSelectedProductId((item as any).productId ? String((item as any).productId) : null);
     setEditingIndex(index);
     setShowAddModal(true);
   };
 
   const handleRemoveItem = (index: number) => {
+    const item = items[index];
     Alert.alert(
       'Remove Item',
-      `Remove ${items[index].ingredient}?`,
+      `Remove ${item.ingredient}?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Remove',
           style: 'destructive',
-          onPress: () => setItems(items.filter((_, i) => i !== index)),
+          onPress: async () => {
+            if (item.id) {
+              try {
+                setSaving(true);
+                await backendService.deleteShoppingListItem(listId, item.id);
+                await loadList();
+              } catch (e: any) {
+                Alert.alert('Error', e?.message ?? 'Failed to remove item');
+              } finally {
+                setSaving(false);
+              }
+            } else {
+              setItems(items.filter((_, i) => i !== index));
+            }
+          },
         },
       ]
     );
   };
 
-  const toggleItemChecked = (index: number) => {
-    const updatedItems = [...items];
-    updatedItems[index].checked = !updatedItems[index].checked;
-    setItems(updatedItems);
+  const toggleItemChecked = async (index: number) => {
+    const item = items[index];
+    const newChecked = !item.checked;
+    if (item.id) {
+      try {
+        setSaving(true);
+        await backendService.checkShoppingListItem(listId, item.id, newChecked);
+        await loadList();
+      } catch (e: any) {
+        Alert.alert('Error', e?.message ?? 'Failed to update');
+      } finally {
+        setSaving(false);
+      }
+    } else {
+      const updatedItems = [...items];
+      updatedItems[index] = { ...item, checked: newChecked };
+      setItems(updatedItems);
+    }
   };
 
   const closeModal = () => {
@@ -146,6 +219,7 @@ export default function ShoppingListDetailScreen() {
     setItemSize('');
     setItemPrice('');
     setItemNotInSupplierDB(false);
+    setSelectedProductId(null);
     setShowIngredientPicker(false);
     setIngredientSearch('');
   };
@@ -257,7 +331,7 @@ export default function ShoppingListDetailScreen() {
         </Pressable>
       </View>
 
-      <ScrollView style={styles.content}>
+      <ScrollView style={styles.content} contentContainerStyle={styles.contentContainer}>
         {/* List Info */}
         <View style={styles.infoCard}>
           <View style={styles.infoRow}>
@@ -319,7 +393,7 @@ export default function ShoppingListDetailScreen() {
           ) : (
             <View style={styles.itemsList}>
               {items.map((item, index) => (
-                <View key={index} style={styles.itemCard}>
+                <View key={item.id ?? `item-${index}`} style={styles.itemCard}>
                   <Pressable 
                     style={styles.itemCheckbox}
                     onPress={() => toggleItemChecked(index)}
@@ -380,7 +454,12 @@ export default function ShoppingListDetailScreen() {
                 </Pressable>
               </View>
 
-              <View style={styles.modalBody}>
+              <ScrollView
+                style={styles.modalBodyScroll}
+                contentContainerStyle={styles.modalBody}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={true}
+              >
                 <View style={styles.inputContainer}>
                   <Text style={styles.label}>Ingredient *</Text>
                   <Pressable
@@ -415,6 +494,7 @@ export default function ShoppingListDetailScreen() {
                               onPress={() => {
                                 setItemIngredient(ing.name);
                                 setItemUnit(ing.preferred_unit || '');
+                                setSelectedProductId(ing.id != null ? String(ing.id) : null);
                                 setShowIngredientPicker(false);
                                 setIngredientSearch('');
                               }}
@@ -517,7 +597,7 @@ export default function ShoppingListDetailScreen() {
                     </Text>
                   </View>
                 )}
-              </View>
+              </ScrollView>
 
               <View style={styles.modalFooter}>
                 <Pressable
@@ -527,11 +607,12 @@ export default function ShoppingListDetailScreen() {
                   <Text style={styles.modalButtonTextSecondary}>Cancel</Text>
                 </Pressable>
                 <Pressable
-                  style={[styles.modalButton, styles.modalButtonPrimary]}
+                  style={[styles.modalButton, styles.modalButtonPrimary, saving && styles.modalButtonDisabled]}
                   onPress={handleAddItem}
+                  disabled={saving}
                 >
                   <Text style={styles.modalButtonTextPrimary}>
-                    {editingIndex !== null ? 'Update' : 'Add'}
+                    {saving ? 'Saving...' : editingIndex !== null ? 'Update' : 'Add'}
                   </Text>
                 </Pressable>
               </View>
@@ -593,7 +674,10 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
+  },
+  contentContainer: {
     padding: 24,
+    paddingBottom: 80,
   },
   infoCard: {
     backgroundColor: COLORS.backgroundLight,
@@ -714,13 +798,14 @@ const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'flex-end',
+    justifyContent: 'flex-start',
+    paddingTop: 48,
+    paddingHorizontal: 16,
   },
   modalContent: {
     backgroundColor: COLORS.background,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    maxHeight: '60%',
+    borderRadius: 24,
+    height: '88%',
   },
   modalHeader: {
     flexDirection: 'row',
@@ -736,9 +821,13 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: COLORS.foreground,
   },
+  modalBodyScroll: {
+    flex: 1,
+  },
   modalBody: {
     padding: 24,
     gap: 16,
+    paddingBottom: 32,
   },
   inputContainer: {
     gap: 8,
@@ -875,6 +964,9 @@ const styles = StyleSheet.create({
   },
   modalButtonPrimary: {
     backgroundColor: COLORS.primary,
+  },
+  modalButtonDisabled: {
+    opacity: 0.6,
   },
   modalButtonTextSecondary: {
     fontSize: 16,

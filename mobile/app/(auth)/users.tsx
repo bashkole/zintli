@@ -5,8 +5,10 @@ import { useState, useEffect } from 'react';
 import React from 'react';
 import { useRouter, useFocusEffect } from 'expo-router';
 import COLORS from '../../src/constants/colors';
-import backendService from '../../src/services/backend-api';
+import backendService, { AuthenticationError } from '../../src/services/backend-api';
 import { SkeletonCard } from '../../src/components/SkeletonCard';
+import { safeGoBack } from '../../src/utils/navigation';
+import { navigationEmitter } from '../../src/utils/navigation';
 
 export default function UsersScreen() {
   const router = useRouter();
@@ -35,8 +37,21 @@ export default function UsersScreen() {
   );
 
   const loadOrganizations = async () => {
+    // If redirect is in progress, don't try to load data
+    if (navigationEmitter.isRedirectingToLogin()) {
+      console.log('🚪 Redirect in progress, skipping organization load');
+      return;
+    }
+
     try {
       const orgs = await backendService.getOrganizations();
+      
+      // If redirect started during the API call, stop processing
+      if (navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Redirect started during load, stopping');
+        return;
+      }
+      
       console.log('📋 Loaded organizations for users:', orgs?.length || 0, orgs);
       // Ensure orgs is always an array
       const orgArray = Array.isArray(orgs) ? orgs : [];
@@ -45,19 +60,47 @@ export default function UsersScreen() {
         setSelectedOrgId(orgArray[0].id!);
       }
     } catch (error) {
+      // Check if it's an authentication error - if so, stop execution (redirect is handling it)
+      if (error instanceof AuthenticationError || navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Authentication required, stopping organization load');
+        return; // Stop execution, redirect is in progress
+      }
+      
       console.error('Error loading organizations:', error);
       setOrganizations([]); // Set empty array on error
     }
   };
 
   const loadUsers = async () => {
+    // If redirect is in progress, don't try to load data
+    if (navigationEmitter.isRedirectingToLogin()) {
+      console.log('🚪 Redirect in progress, skipping user load');
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     try {
       const allUsers = await backendService.getUsers();
+      
+      // If redirect started during the API call, stop processing
+      if (navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Redirect started during load, stopping');
+        setLoading(false);
+        return;
+      }
+      
       console.log('👥 Loaded users:', allUsers?.length || 0, allUsers);
       // Ensure users is always an array
       setUsers(Array.isArray(allUsers) ? allUsers : []);
     } catch (error) {
+      // Check if it's an authentication error - if so, stop execution (redirect is handling it)
+      if (error instanceof AuthenticationError || navigationEmitter.isRedirectingToLogin()) {
+        console.log('🚪 Authentication required, stopping user load');
+        setLoading(false);
+        return; // Stop execution, redirect is in progress
+      }
+      
       console.error('Error loading users:', error);
       setUsers([]); // Set empty array on error
     } finally {
@@ -119,7 +162,7 @@ export default function UsersScreen() {
       <StatusBar style="light" />
       
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()}>
+        <Pressable onPress={() => safeGoBack(router)}>
           <Ionicons name="arrow-back" size={24} color={COLORS.foreground} />
         </Pressable>
         <Text style={styles.headerTitle}>Users</Text>
@@ -369,6 +412,7 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     padding: 24,
+    paddingBottom: 80,
     gap: 16,
   },
   formCard: {

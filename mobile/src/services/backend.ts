@@ -396,7 +396,7 @@ class BackendService {
     console.log('Organization:', orgName);
     
     // This would call the backend email service:
-    // await apiService.djangoRequest('/api/send-email/', {
+    // await apiService.apiRequest('/api/send-email/', {
     //   method: 'POST',
     //   body: {
     //     to: user.email,
@@ -414,13 +414,12 @@ class BackendService {
     try {
       console.log('🔨 Creating ingredient via API:', data.name);
       
-      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.CREATE, {
+      const response = await apiService.apiRequest(API_ENDPOINTS.FOOD.CREATE, {
         method: 'POST',
         body: {
           name: data.name,
           category: data.category,
-          // Map to Django Food model fields
-          // TODO: Add proper field mapping when Django model is updated
+          // Map to API (FastAPI) model fields
         },
       });
 
@@ -443,7 +442,7 @@ class BackendService {
     try {
       console.log('📖 Fetching ingredients from API...');
       
-      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.FOOD.LIST, {
+      const response = await apiService.apiRequest(API_ENDPOINTS.FOOD.LIST, {
         method: 'GET',
         cache: true,
       });
@@ -468,18 +467,26 @@ class BackendService {
     try {
       console.log('🔨 Creating recipe via API:', data.name);
       
-      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.CREATE, {
+      const body: any = {
+        name: data.name,
+        description: data.description ?? null,
+        servings: data.yield?.quantity ?? 1,
+        ingredients: Array.isArray(data.ingredients) ? data.ingredients.map((i: any) => ({
+          product_id: i.productId ?? i.product_id,
+          quantity: i.quantity ?? 1,
+          unit: i.unit ?? 'unit',
+          notes: i.notes ?? null,
+        })) : [],
+        instructions: Array.isArray(data.instructions) ? data.instructions : ['Add instructions in edit screen'],
+      };
+      const response = await apiService.apiRequest(API_ENDPOINTS.RECIPES.CREATE, {
         method: 'POST',
-        body: {
-          name: data.name,
-          description: data.description,
-          servings: data.yield.quantity,
-          // TODO: Map all fields to Django Recipe model
-        },
+        body,
       });
 
       if (!response.success) {
-        throw new Error(response.error || 'Failed to create recipe');
+        const err = typeof response.error === 'string' ? response.error : JSON.stringify(response.error);
+        throw new Error(err || 'Failed to create recipe');
       }
 
       console.log('✅ Recipe created in database:', response.data);
@@ -497,7 +504,7 @@ class BackendService {
     try {
       console.log('📖 Fetching recipes from API...');
       
-      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.LIST, {
+      const response = await apiService.apiRequest(API_ENDPOINTS.RECIPES.LIST, {
         method: 'GET',
         cache: true,
       });
@@ -507,8 +514,10 @@ class BackendService {
         return [];
       }
 
-      console.log(`✅ Loaded ${response.data?.length || 0} recipes from database`);
-      return response.data || [];
+      // API returns { recipes: [...], pagination: {...} } or array / { results: [...] }
+      const recipes = response.data?.recipes ?? response.data?.results ?? (Array.isArray(response.data) ? response.data : []);
+      console.log(`✅ Loaded ${recipes?.length || 0} recipes from database`);
+      return Array.isArray(recipes) ? recipes : [];
     } catch (error) {
       console.error('❌ Failed to fetch recipes:', error);
       return [];
@@ -518,11 +527,11 @@ class BackendService {
   /**
    * Get recipe by ID
    */
-  async getRecipe(id: number): Promise<Recipe | null> {
+  async getRecipe(id: string): Promise<Recipe | null> {
     try {
       console.log(`📖 Fetching recipe ${id} from API...`);
       
-      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.DETAIL(id), {
+      const response = await apiService.apiRequest(API_ENDPOINTS.RECIPES.DETAIL(id), {
         method: 'GET',
       });
 
@@ -546,7 +555,7 @@ class BackendService {
     try {
       console.log(`🔨 Updating recipe ${id} via API`);
       
-      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.UPDATE(id), {
+      const response = await apiService.apiRequest(API_ENDPOINTS.RECIPES.UPDATE(id), {
         method: 'PUT',
         body: data,
       });
@@ -566,11 +575,11 @@ class BackendService {
   /**
    * Delete recipe
    */
-  async deleteRecipe(id: number): Promise<void> {
+  async deleteRecipe(id: string): Promise<void> {
     try {
       console.log(`🗑️ Deleting recipe ${id} via API`);
       
-      const response = await apiService.djangoRequest(API_ENDPOINTS.DJANGO.RECIPES.DELETE(id), {
+      const response = await apiService.apiRequest(API_ENDPOINTS.RECIPES.DELETE(id), {
         method: 'DELETE',
       });
 
@@ -867,7 +876,7 @@ class BackendService {
         ...(params.siteId && { site_id: params.siteId }),
       });
 
-      const baseUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/reports/cost-summary');
+      const baseUrl = buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.REPORTS.SUMMARY);
       const url = `${baseUrl}?${queryParams.toString()}`;
 
       const response = await apiService.request(url, {
@@ -896,7 +905,7 @@ class BackendService {
         ...(params.supplierId && { supplier_id: params.supplierId }),
       });
 
-      const baseUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/reports/supplier-performance');
+      const baseUrl = buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.REPORTS.SUMMARY);
       const url = `${baseUrl}?${queryParams.toString()}`;
 
       const response = await apiService.request(url, {
@@ -967,7 +976,7 @@ class BackendService {
         ...(params.supplierId && { supplier_id: params.supplierId }),
       });
 
-      const baseUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/reports/expense-analytics');
+      const baseUrl = buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.REPORTS.SUMMARY);
       const url = `${baseUrl}?${queryParams.toString()}`;
 
       const response = await apiService.request(url, {

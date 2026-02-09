@@ -53,17 +53,16 @@ export default function EditSupplierScreen() {
         return;
       }
 
-      // Launch image picker
+      // Launch image picker (no crop screen - avoids broken preview/select on some devices)
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        aspect: [1, 1],
+        allowsEditing: false,
         quality: 0.8,
       });
 
-      if (!result.canceled && result.assets[0]) {
+      if (!result.canceled && result.assets?.[0]) {
         setLogoUri(result.assets[0].uri);
-        console.log('✅ Logo selected:', result.assets[0].uri);
+        console.log('Logo selected:', result.assets[0].uri);
       }
     } catch (error) {
       console.error('Error picking logo:', error);

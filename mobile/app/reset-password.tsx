@@ -21,7 +21,7 @@ export default function ResetPasswordScreen() {
 
       const { default: apiService } = await import('../src/services/api');
       const response = await apiService.request(
-        buildUrl(API_CONFIG.DJANGO_BASE_URL, '/api/auth/request-password-reset'),
+        buildUrl(API_CONFIG.BASE_URL, '/api/v1/auth/request-password-reset'),
         {
           method: 'POST',
           body: { email: email.trim().toLowerCase() },

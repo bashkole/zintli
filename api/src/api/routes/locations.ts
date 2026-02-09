@@ -11,7 +11,7 @@ const router = Router();
 
 /**
  * @swagger
- * /api/v1/locations:
+ * /api/locations:
  *   get:
  *     summary: Get user's accessible locations
  *     tags: [Locations]
@@ -25,7 +25,7 @@ router.get('/', authenticateToken, locationController.getUserLocations);
 
 /**
  * @swagger
- * /api/v1/locations:
+ * /api/locations:
  *   post:
  *     summary: Create new location
  *     tags: [Locations]
@@ -58,7 +58,7 @@ router.post('/', authenticateToken, locationController.createLocation);
 
 /**
  * @swagger
- * /api/v1/locations/{id}:
+ * /api/locations/{id}:
  *   get:
  *     summary: Get location by ID
  *     tags: [Locations]
@@ -80,7 +80,7 @@ router.get('/:id', authenticateToken, locationController.getLocationById);
 
 /**
  * @swagger
- * /api/v1/locations/{id}:
+ * /api/locations/{id}:
  *   put:
  *     summary: Update location
  *     tags: [Locations]
@@ -117,7 +117,7 @@ router.put('/:id', authenticateToken, validateRequest(updateLocationSchema), loc
 
 /**
  * @swagger
- * /api/v1/locations/{id}/users:
+ * /api/locations/{id}/users:
  *   get:
  *     summary: Get location users
  *     tags: [Locations]
@@ -137,7 +137,7 @@ router.get('/:id/users', authenticateToken, locationController.getLocationUsers)
 
 /**
  * @swagger
- * /api/v1/locations/{id}/users:
+ * /api/locations/{id}/users:
  *   post:
  *     summary: Assign user to location
  *     tags: [Locations]
@@ -170,7 +170,7 @@ router.post('/:id/users', authenticateToken, validateRequest(assignUserToLocatio
 
 /**
  * @swagger
- * /api/v1/locations/{id}/users/{userId}:
+ * /api/locations/{id}/users/{userId}:
  *   delete:
  *     summary: Remove user from location
  *     tags: [Locations]
@@ -197,7 +197,7 @@ router.delete('/:id/users/:userId', authenticateToken, locationController.remove
 
 /**
  * @swagger
- * /api/v1/locations/{id}/switch:
+ * /api/locations/{id}/switch:
  *   post:
  *     summary: Switch to location context
  *     tags: [Locations]

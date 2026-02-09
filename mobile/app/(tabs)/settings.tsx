@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'expo-router';
 import { useColorScheme } from 'react-native';
 import COLORS from '../../src/constants/colors';
+import { API_ENDPOINTS } from '../../src/config/api';
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -236,7 +237,7 @@ export default function SettingsScreen() {
                     try {
                       const apiService = await import('../../src/services/api');
                       console.log('📞 Calling logout API...');
-                      const response = await apiService.default.djangoRequest('/api/auth/logout/', {
+                      const response = await apiService.default.apiRequest(API_ENDPOINTS.AUTH.LOGOUT, {
                         method: 'POST',
                       });
                       console.log('✅ Logout API called:', response);
@@ -300,6 +301,7 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     padding: 24,
+    paddingBottom: 80,
     gap: 24,
   },
   section: {

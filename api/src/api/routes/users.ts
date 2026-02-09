@@ -12,7 +12,7 @@ const router = Router();
 
 /**
  * @swagger
- * /api/v1/users:
+ * /api/users:
  *   get:
  *     summary: List organization users
  *     tags: [Users]
@@ -53,7 +53,7 @@ router.get('/', authenticateToken, userController.listUsers);
 
 /**
  * @swagger
- * /api/v1/users:
+ * /api/users:
  *   post:
  *     summary: Create user in organization
  *     tags: [Users]
@@ -75,7 +75,7 @@ router.post('/create_user/', authenticateToken, userController.createUser);
 
 /**
  * @swagger
- * /api/v1/users/profile:
+ * /api/users/profile:
  *   get:
  *     summary: Get user profile
  *     tags: [Users]
@@ -91,7 +91,7 @@ router.get('/profile', authenticateToken, userController.getProfile);
 
 /**
  * @swagger
- * /api/v1/users/profile:
+ * /api/users/profile:
  *   put:
  *     summary: Update user profile
  *     tags: [Users]
@@ -126,7 +126,7 @@ router.put('/profile', authenticateToken, validateRequest(updateProfileSchema), 
 
 /**
  * @swagger
- * /api/v1/users/sessions:
+ * /api/users/sessions:
  *   get:
  *     summary: Get user active sessions
  *     tags: [Users]
@@ -142,7 +142,7 @@ router.get('/sessions', authenticateToken, userController.getSessions);
 
 /**
  * @swagger
- * /api/v1/users/sessions/{sessionId}:
+ * /api/users/sessions/{sessionId}:
  *   delete:
  *     summary: Terminate specific session
  *     tags: [Users]
@@ -166,7 +166,7 @@ router.delete('/sessions/:sessionId', authenticateToken, userController.terminat
 
 /**
  * @swagger
- * /api/v1/users/sessions:
+ * /api/users/sessions:
  *   delete:
  *     summary: Terminate all user sessions
  *     tags: [Users]
@@ -182,7 +182,7 @@ router.delete('/sessions', authenticateToken, userController.terminateAllSession
 
 /**
  * @swagger
- * /api/v1/users/audit-logs:
+ * /api/users/audit-logs:
  *   get:
  *     summary: Get user audit logs
  *     tags: [Users]
@@ -209,7 +209,7 @@ router.get('/audit-logs', authenticateToken, userController.getAuditLogs);
 
 /**
  * @swagger
- * /api/v1/users/location-assignments:
+ * /api/users/location-assignments:
  *   get:
  *     summary: Get user location assignments
  *     tags: [Users]
@@ -225,7 +225,7 @@ router.get('/location-assignments', authenticateToken, userController.getLocatio
 
 /**
  * @swagger
- * /api/v1/users/location-assignments:
+ * /api/users/location-assignments:
  *   post:
  *     summary: Assign user to location
  *     tags: [Users]
@@ -259,7 +259,7 @@ router.post('/location-assignments', authenticateToken, validateRequest(assignTo
 
 /**
  * @swagger
- * /api/v1/users/location-assignments:
+ * /api/users/location-assignments:
  *   delete:
  *     summary: Unassign user from location
  *     tags: [Users]

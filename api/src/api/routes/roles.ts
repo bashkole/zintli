@@ -13,7 +13,7 @@ const router = Router();
 
 /**
  * @swagger
- * /api/v1/roles:
+ * /api/roles:
  *   get:
  *     summary: Get all roles
  *     tags: [Roles]
@@ -34,7 +34,7 @@ router.get('/', authenticateToken, requirePermission('roles', 'read'), roleContr
 
 /**
  * @swagger
- * /api/v1/roles/{roleId}:
+ * /api/roles/{roleId}:
  *   get:
  *     summary: Get role by ID
  *     tags: [Roles]
@@ -58,7 +58,7 @@ router.get('/:roleId', authenticateToken, requirePermission('roles', 'read'), ro
 
 /**
  * @swagger
- * /api/v1/roles:
+ * /api/roles:
  *   post:
  *     summary: Create new role
  *     tags: [Roles]
@@ -95,7 +95,7 @@ router.post('/', authenticateToken, requirePermission('roles', 'create'), valida
 
 /**
  * @swagger
- * /api/v1/roles/{roleId}:
+ * /api/roles/{roleId}:
  *   put:
  *     summary: Update role
  *     tags: [Roles]
@@ -138,7 +138,7 @@ router.put('/:roleId', authenticateToken, requirePermission('roles', 'update'), 
 
 /**
  * @swagger
- * /api/v1/roles/{roleId}:
+ * /api/roles/{roleId}:
  *   delete:
  *     summary: Delete role
  *     tags: [Roles]
@@ -166,7 +166,7 @@ router.delete('/:roleId', authenticateToken, requirePermission('roles', 'delete'
 
 /**
  * @swagger
- * /api/v1/roles/assign:
+ * /api/roles/assign:
  *   post:
  *     summary: Assign role to user
  *     tags: [Roles]
@@ -200,7 +200,7 @@ router.post('/assign', authenticateToken, requirePermission('users', 'update'), 
 
 /**
  * @swagger
- * /api/v1/roles/permissions/{roleName}:
+ * /api/roles/permissions/{roleName}:
  *   get:
  *     summary: Get role permissions
  *     tags: [Roles]

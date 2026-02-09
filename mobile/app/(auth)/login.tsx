@@ -1,13 +1,14 @@
 import { View, Text, TextInput, Pressable, StyleSheet, Image, Alert } from 'react-native';
 import { useState } from 'react';
-import { API_CONFIG, buildUrl } from '../../src/config/api';
+import { API_CONFIG, API_ENDPOINTS, buildUrl } from '../../src/config/api';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import COLORS from '../../src/constants/colors';
+import { useSafeRouter } from '../../src/hooks/useSafeRouter';
 
 export default function LoginScreen() {
-  const router = useRouter();
+  const router = useSafeRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -24,41 +25,61 @@ export default function LoginScreen() {
       // Import API service
       const { default: apiService } = await import('../../src/services/api');
       
-      // Call unified API auth endpoint
-      const loginUrl = buildUrl(API_CONFIG.FASTAPI_BASE_URL, '/ai/v1/auth/login');
+      const base = API_CONFIG.BASE_URL;
+      const path = API_ENDPOINTS.AUTH.LOGIN;
+      const loginUrl = buildUrl(base, path);
+      const trimmedEmail = email.trim();
       const response = await apiService.request(
         loginUrl,
         {
           method: 'POST',
           body: {
-            email: email.trim(),
+            // Send as 'email' field (API accepts either email or username in this field)
+            email: trimmedEmail,
             password: password,
           }
         }
       );
       
-      if (response.success && response.data?.success) {
-        const { user, tokens } = response.data.data;
+      if (response.success && response.data) {
+        // API service wraps the response: response.data contains the full API response
+        // API returns: { success: true, message: "...", data: { user: {...}, tokens: {...} } }
+        // So we need to access response.data.data for the actual user and tokens
+        const apiResponse = response.data;
+        const loginData = apiResponse.data || apiResponse; // Handle both wrapped and unwrapped
+        const { user, tokens } = loginData;
+        
+        if (!tokens?.accessToken || !user) {
+          console.error('Invalid login response structure:', {
+            hasResponseData: !!response.data,
+            hasNestedData: !!response.data?.data,
+            hasUser: !!response.data?.data?.user || !!response.data?.user,
+            hasTokens: !!response.data?.data?.tokens || !!response.data?.tokens,
+            responseStructure: JSON.stringify(response.data).substring(0, 300),
+          });
+          throw new Error('Invalid login response - missing token or user');
+        }
+        
+        const accessToken = tokens.accessToken;
+        const refreshToken = tokens.refreshToken;
+        
         console.log('✅ Login successful:', user);
         
         // Store token in memory
-        if (tokens?.accessToken) {
-          apiService.setToken(tokens.accessToken);
-        }
+        apiService.setToken(accessToken);
         
         // Store tokens in AsyncStorage for persistence
         try {
           const AsyncStorage = await import('@react-native-async-storage/async-storage');
           
-          // Store new token data
-          if (tokens?.accessToken) {
-            await AsyncStorage.default.setItem('token', tokens.accessToken);
-            console.log('🔑 Access token saved to AsyncStorage');
-          }
+          // Store access token
+          await AsyncStorage.default.setItem('token', accessToken);
+          console.log('🔑 Access token saved to AsyncStorage');
           
-          if (tokens?.refreshToken) {
-            await AsyncStorage.default.setItem('refreshToken', tokens.refreshToken);
-            console.log('🔄 Refresh token saved to AsyncStorage');
+          // Store refresh token if available
+          if (refreshToken) {
+            await AsyncStorage.default.setItem('refreshToken', refreshToken);
+            console.log('🔑 Refresh token saved to AsyncStorage');
           }
           
           await AsyncStorage.default.setItem('user', JSON.stringify(user));
@@ -70,6 +91,9 @@ export default function LoginScreen() {
             address: user.organization?.address || '',
           };
           await AsyncStorage.default.setItem('currentSite', JSON.stringify(site));
+          
+          // Set auth version to prevent clearing on next app start
+          await AsyncStorage.default.setItem('auth_version', 'v2_token_auth');
           
           console.log('✅ Tokens saved to AsyncStorage');
         } catch (storageError) {
@@ -155,7 +179,13 @@ export default function LoginScreen() {
 
         <Pressable 
           style={styles.linkButton}
-          onPress={() => router.back()}
+          onPress={() => {
+            if (router.canGoBack()) {
+              router.back();
+            } else {
+              router.replace('/(tabs)');
+            }
+          }}
         >
           <Text style={styles.linkText}>← Back to Home</Text>
         </Pressable>

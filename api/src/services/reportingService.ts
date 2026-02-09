@@ -4,6 +4,8 @@ import * as ExcelJS from 'exceljs';
 import * as PDFDocument from 'pdfkit';
 import * as fs from 'fs';
 import * as path from 'path';
+import { locationRepository } from '@/repositories';
+import { prisma } from '@/config/database';
 
 export interface ReportGenerationOptions {
   format: 'PDF' | 'EXCEL' | 'CSV';
@@ -31,7 +33,7 @@ export interface CostReportData {
 }
 
 export class ReportingService {
-  constructor(private prisma: PrismaClient) {}
+  constructor(private prisma: PrismaClient = prisma) {}
 
   private decimalToNumber(value: Decimal | number | null | undefined): number {
     if (value === null || value === undefined) {
@@ -89,16 +91,8 @@ export class ReportingService {
         },
       }),
       locationId
-        ? this.prisma.location.findFirst({
-            where: {
-              id: locationId,
-              organizationId,
-            },
-            select: {
-              name: true,
-            },
-          })
-        : null,
+        ? locationRepository.findById(locationId).then(loc => loc ? { name: loc.name } : null)
+        : Promise.resolve(null),
     ]);
 
     const averageOrderValue = ordersCount > 0

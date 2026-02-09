@@ -6,6 +6,17 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
 import backendService from '../src/services/backend-api';
 import BarcodeDisplay from '../src/components/BarcodeDisplay';
+import BarcodeOverlay from '../src/components/BarcodeOverlay';
+
+const WEEKDAY_ORDER = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+
+function sortHoursByWeekday(entries: [string, any][]): [string, any][] {
+  const order = (day: string) => {
+    const i = WEEKDAY_ORDER.indexOf(day.toLowerCase());
+    return i === -1 ? 999 : i;
+  };
+  return [...entries].sort(([a], [b]) => order(a) - order(b));
+}
 
 export default function SupplierDetailScreen() {
   const router = useRouter();
@@ -16,6 +27,12 @@ export default function SupplierDetailScreen() {
   const [accounts, setAccounts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingHours, setEditingHours] = useState(false);
+  const [barcodeOverlay, setBarcodeOverlay] = useState<{ visible: boolean; barcode: string; supplierName: string; supplierId?: string }>({
+    visible: false,
+    barcode: '',
+    supplierName: '',
+    supplierId: undefined,
+  });
   const [hours, setHours] = useState<any>({
     monday: { open: '08:00', close: '17:00' },
     tuesday: { open: '08:00', close: '17:00' },
@@ -28,32 +45,40 @@ export default function SupplierDetailScreen() {
 
   useEffect(() => {
     loadSupplierDetails();
-    loadAccounts();
   }, []);
+
+  const normalizeAccount = (a: any) => ({
+    ...a,
+    account_number: a.account_number ?? a.accountNumber,
+    account_barcode: a.account_barcode ?? a.accountNumber ?? a.account_number,
+    site_name: a.site_name ?? a.locationName ?? a.locationId ?? 'Site',
+    is_active: a.is_active ?? a.isActive ?? true,
+  });
 
   const loadSupplierDetails = async () => {
     try {
       const normalizedSupplierId = String(supplierId);
-      const allSuppliers = await backendService.getSuppliers();
-      const found = allSuppliers.find(s => String(s.id) === normalizedSupplierId);
-      
-      if (found) {
-        // Parse description field
-        const parsed = parseSupplierDescription(found.description || '');
-        setSupplier({
-          ...found,
-          email: parsed.email || 'No email provided',
-          phone: parsed.phone || 'No phone provided',
-          address: parsed.address || 'No address provided',
-          country: parsed.country || '',
-          region: parsed.region || '',
-          order_cut_time: parsed.orderCutTime || '14:00',
-          notes: parsed.notes || '',
-        });
-      } else {
+      const detail = await backendService.getSupplierDetail(normalizedSupplierId);
+      if (!detail) {
         Alert.alert('Error', 'Supplier not found');
         router.back();
+        return;
       }
+      const parsed = parseSupplierDescription(detail.description || '');
+      const openingHours = detail.openingHours ?? detail.opening_hours;
+      setSupplier({
+        ...detail,
+        opening_hours: openingHours,
+        email: parsed.email || 'No email provided',
+        phone: parsed.phone || 'No phone provided',
+        address: parsed.address || 'No address provided',
+        country: parsed.country || '',
+        region: parsed.region || '',
+        order_cut_time: parsed.orderCutTime || '14:00',
+        notes: parsed.notes || '',
+      });
+      const accountsList = Array.isArray(detail.accounts) ? detail.accounts : [];
+      setAccounts(accountsList.map(normalizeAccount));
     } catch (error) {
       console.error('Failed to load supplier:', error);
       Alert.alert('Error', 'Failed to load supplier details');
@@ -64,13 +89,9 @@ export default function SupplierDetailScreen() {
 
   const loadAccounts = async () => {
     try {
-      const normalizedSupplierId = String(supplierId);
-      console.log(`📖 Loading accounts for supplier ${normalizedSupplierId}...`);
-      const allAccounts = await backendService.getSupplierAccounts(normalizedSupplierId);
-      const accountsArray = Array.isArray(allAccounts) ? allAccounts : [];
-      console.log(`📋 Loaded ${accountsArray.length} accounts for supplier ${normalizedSupplierId}`);
-      console.log('Account data:', accountsArray);
-      setAccounts(accountsArray);
+      const detail = await backendService.getSupplierDetail(String(supplierId));
+      const accountsList = Array.isArray(detail?.accounts) ? detail.accounts : [];
+      setAccounts(accountsList.map(normalizeAccount));
     } catch (error) {
       console.error('Failed to load accounts:', error);
       setAccounts([]);
@@ -157,7 +178,7 @@ export default function SupplierDetailScreen() {
           style: 'destructive',
           onPress: async () => {
             try {
-              await backendService.deleteSupplierAccount(account.id);
+              await backendService.deleteSupplierAccount(supplierId, account.id);
               Alert.alert('Success', 'Account deleted successfully');
               await loadAccounts();
             } catch (error: any) {
@@ -201,6 +222,8 @@ export default function SupplierDetailScreen() {
       </View>
     );
   }
+
+  const openingHours = supplier.openingHours ?? supplier.opening_hours;
 
   const generateAccountBarcode = (accountNumber: string, supplierId: number): string => {
     const supplierCode = String(supplierId).padStart(3, '0');
@@ -306,36 +329,51 @@ export default function SupplierDetailScreen() {
           </View>
 
           {accounts.length > 0 ? (
-            accounts.map((account) => (
-              <View key={account.id} style={styles.accountCard}>
-                <View style={styles.accountHeader}>
-                  <Ionicons name="card" size={20} color={COLORS.primary} />
-                  <View style={styles.accountInfo}>
-                    <Text style={styles.accountNumber}>{account.account_number}</Text>
-                    <Text style={styles.accountUser}>{account.user_name || 'Unknown User'}</Text>
-                    <Text style={styles.accountSite}>{account.site_name || 'No site'}</Text>
-                    {account.account_barcode && (
-                      <View style={styles.barcodeRow}>
-                        <BarcodeDisplay 
-                          barcode={account.account_barcode} 
-                          width={120} 
-                          height={30}
-                          showText={true}
-                        />
-                      </View>
-                    )}
-                  </View>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <View style={[styles.statusBadge, account.is_active && styles.statusActive]}>
-                      <Text style={styles.statusText}>{account.is_active ? 'Active' : 'Inactive'}</Text>
+            accounts.map((account) => {
+              const accountBarcode = account.account_barcode ?? account.accountNumber ?? account.account_number ?? '';
+              return (
+                <View key={account.id} style={styles.accountCard}>
+                  <View style={styles.accountHeader}>
+                    <Ionicons name="card" size={20} color={COLORS.primary} />
+                    <View style={styles.accountInfo}>
+                      <Text style={styles.accountNumber}>{account.account_number || account.accountNumber || '—'}</Text>
+                      <Text style={styles.accountSite}>{account.site_name || 'No site'}</Text>
+                      {accountBarcode ? (
+                        <Pressable
+                          style={styles.barcodeRow}
+                          onPress={() => setBarcodeOverlay({
+                            visible: true,
+                            barcode: accountBarcode,
+                            supplierName: supplier?.name ?? '',
+                            supplierId: supplierId,
+                          })}
+                        >
+                          {accountBarcode.length === 13 ? (
+                            <BarcodeDisplay
+                              barcode={accountBarcode}
+                              width={120}
+                              height={30}
+                              showText={true}
+                            />
+                          ) : (
+                            <Text style={styles.barcodeText}>{accountBarcode}</Text>
+                          )}
+                          <Text style={styles.showBarcodeHint}>Tap to show at store</Text>
+                        </Pressable>
+                      ) : null}
                     </View>
-                    <Pressable onPress={() => handleDeleteAccount(account)} style={styles.accountDeleteButton}>
-                      <Ionicons name="trash-outline" size={18} color={COLORS.error} />
-                    </Pressable>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <View style={[styles.statusBadge, account.is_active && styles.statusActive]}>
+                        <Text style={styles.statusText}>{account.is_active ? 'Active' : 'Inactive'}</Text>
+                      </View>
+                      <Pressable onPress={() => handleDeleteAccount(account)} style={styles.accountDeleteButton}>
+                        <Ionicons name="trash-outline" size={18} color={COLORS.error} />
+                      </Pressable>
+                    </View>
                   </View>
                 </View>
-              </View>
-            ))
+              );
+            })
           ) : (
             <View style={styles.emptyAccountsCard}>
               <Ionicons name="card-outline" size={32} color={COLORS.textMuted} />
@@ -351,19 +389,19 @@ export default function SupplierDetailScreen() {
             <Text style={styles.sectionTitle}>Opening Hours</Text>
             {!editingHours && (
               <Pressable onPress={() => {
-                if (supplier.opening_hours) {
-                  setHours(supplier.opening_hours);
+                if (openingHours) {
+                  setHours(openingHours);
                 }
                 setEditingHours(true);
               }}>
-                <Ionicons name={supplier.opening_hours ? "create-outline" : "add-circle"} size={24} color={COLORS.primary} />
+                <Ionicons name={openingHours ? "create-outline" : "add-circle"} size={24} color={COLORS.primary} />
               </Pressable>
             )}
           </View>
 
           {editingHours ? (
             <View style={styles.hoursEditCard}>
-              {Object.entries(hours).map(([day, dayHours]: [string, any]) => (
+              {sortHoursByWeekday(Object.entries(hours)).map(([day, dayHours]: [string, any]) => (
                 <View key={day} style={styles.hourEditRow}>
                   <Text style={styles.dayEditText}>{day.charAt(0).toUpperCase() + day.slice(1)}</Text>
                   <View style={styles.timeInputs}>
@@ -407,10 +445,10 @@ export default function SupplierDetailScreen() {
                 </Pressable>
               </View>
             </View>
-          ) : supplier.opening_hours ? (
+          ) : openingHours ? (
             <View style={styles.hoursCard}>
-              {Object.entries(supplier.opening_hours).map(([day, dayHours]: [string, any]) => (
-                <View key={day} style={styles.hourRow}>
+              {sortHoursByWeekday(Object.entries(openingHours)).map(([day, dayHours]: [string, any]) => (
+                  <View key={day} style={styles.hourRow}>
                   <Text style={styles.dayText}>{day.charAt(0).toUpperCase() + day.slice(1)}</Text>
                   <Text style={styles.hoursText}>
                     {dayHours.open === 'Closed' ? 'Closed' : `${dayHours.open} - ${dayHours.close}`}
@@ -435,6 +473,14 @@ export default function SupplierDetailScreen() {
           </Pressable>
         </View>
       </ScrollView>
+
+      <BarcodeOverlay
+        visible={barcodeOverlay.visible}
+        barcode={barcodeOverlay.barcode}
+        supplierName={barcodeOverlay.supplierName}
+        supplierId={barcodeOverlay.supplierId}
+        onClose={() => setBarcodeOverlay({ visible: false, barcode: '', supplierName: '', supplierId: undefined })}
+      />
     </View>
   );
 }
@@ -551,6 +597,7 @@ const styles = StyleSheet.create({
   },
   barcodeRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 6,
     marginTop: 4,
@@ -560,6 +607,11 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     color: COLORS.accent,
     fontWeight: '600',
+  },
+  showBarcodeHint: {
+    fontSize: 11,
+    color: COLORS.textMuted,
+    marginLeft: 4,
   },
   accountNumber: {
     fontSize: 16,

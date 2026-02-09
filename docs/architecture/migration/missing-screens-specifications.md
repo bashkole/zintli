@@ -1,7 +1,7 @@
 # Missing Professional Screens - Detailed Specifications
 
 ## Overview
-These are the critical professional screens that must be created for Zintli's React Native implementation. They represent core F&B operations workflows that are missing from the current Tandoor consumer-focused implementation.
+These are the critical professional screens that must be created for Zintli's React Native implementation. They represent core F&B operations workflows that are missing from the current Zintli consumer-focused implementation.
 
 ---
 

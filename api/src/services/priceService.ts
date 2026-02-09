@@ -1,5 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
+import { productRepository, supplierRepository } from '@/repositories';
+import { prisma } from '@/config/database';
 
 export interface PriceChangeData {
   supplierId: string;
@@ -48,7 +50,7 @@ export interface PriceTrend {
 }
 
 export class PriceService {
-  constructor(private prisma: PrismaClient) {}
+  constructor(private prisma: PrismaClient = prisma) {}
 
   /**
    * Update supplier price and track the change
@@ -147,14 +149,10 @@ export class PriceService {
     organizationId: string,
     locationId?: string
   ): Promise<PriceComparison | null> {
-    const product = await this.prisma.product.findFirst({
-      where: {
-        id: productId,
-        organizationId
-      }
-    });
-
-    if (!product) {
+    // Use repository to find product
+    const product = await productRepository.findById(productId);
+    
+    if (!product || product.organizationId !== organizationId) {
       return null;
     }
 
@@ -229,21 +227,12 @@ export class PriceService {
     organizationId: string,
     days: number = 90
   ): Promise<PriceTrend | null> {
-    const product = await this.prisma.product.findFirst({
-      where: {
-        id: productId,
-        organizationId
-      }
-    });
+    // Use repositories to find product and supplier
+    const product = await productRepository.findById(productId);
+    const supplier = await supplierRepository.findById(supplierId);
 
-    const supplier = await this.prisma.supplier.findFirst({
-      where: {
-        id: supplierId,
-        organizationId
-      }
-    });
-
-    if (!product || !supplier) {
+    if (!product || product.organizationId !== organizationId || 
+        !supplier || supplier.organizationId !== organizationId) {
       return null;
     }
 
@@ -373,14 +362,10 @@ export class PriceService {
     }[];
     priceStabilityScore: Decimal;
   }> {
-    const supplier = await this.prisma.supplier.findFirst({
-      where: {
-        id: supplierId,
-        organizationId
-      }
-    });
-
-    if (!supplier) {
+    // Use repository to find supplier
+    const supplier = await supplierRepository.findById(supplierId);
+    
+    if (!supplier || supplier.organizationId !== organizationId) {
       throw new Error('Supplier not found');
     }
 
