@@ -20,17 +20,23 @@ from app.schemas.settings import OrganizationOut, OrganizationUpdate, ProfileOut
 router = APIRouter(prefix="/settings", tags=["settings"])
 
 
-@router.get("/organization", response_model=dict)
-def get_organization(db: DbSession, current_user: CurrentUser):
-    org = db.query(Organization).filter(Organization.id == current_user.organization_id).first()
-    if not org:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
+def _org_to_dict(org):
+    settings = org.settings if isinstance(org.settings, dict) else {}
     return {
         "id": str(org.id),
         "name": org.name,
         "domain": org.domain,
         "isActive": org.is_active,
+        "logoUrl": settings.get("logo_url") or settings.get("logoUrl"),
     }
+
+
+@router.get("/organization", response_model=dict)
+def get_organization(db: DbSession, current_user: CurrentUser):
+    org = db.query(Organization).filter(Organization.id == current_user.organization_id).first()
+    if not org:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
+    return _org_to_dict(org)
 
 
 @router.put("/organization")
@@ -42,14 +48,17 @@ def update_organization(body: OrganizationUpdate, db: DbSession, current_user: C
         org.name = body.name
     if body.domain is not None:
         org.domain = body.domain
+    if body.logo_url is not None:
+        settings = dict(org.settings) if isinstance(org.settings, dict) else {}
+        if body.logo_url:
+            settings["logo_url"] = body.logo_url
+        else:
+            settings.pop("logo_url", None)
+            settings.pop("logoUrl", None)
+        org.settings = settings if settings else None
     db.commit()
     db.refresh(org)
-    return {
-        "id": str(org.id),
-        "name": org.name,
-        "domain": org.domain,
-        "isActive": org.is_active,
-    }
+    return _org_to_dict(org)
 
 
 @router.delete("/organization")

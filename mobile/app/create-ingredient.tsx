@@ -196,7 +196,7 @@ export default function CreateIngredientScreen() {
   const [variantPrice, setVariantPrice] = useState('');
   const [hasBarcode, setHasBarcode] = useState(true);
 
-  const categories = ['Vegetables', 'Meat', 'Dairy', 'Grains', 'Spices', 'Other'];
+  const categories = require('../src/constants/ingredientCategories').INGREDIENT_CATEGORIES;
   const commonUnits = ['unit', 'g', 'kg', 'ml', 'l', 'oz', 'lb', 'cup', 'tbsp', 'tsp'];
   const taxOptions = [
     { value: 'high', label: 'VAT High (21%)', rate: 21 },

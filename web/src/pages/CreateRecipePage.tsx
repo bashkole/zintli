@@ -1,19 +1,22 @@
 import { useState, useEffect } from "react"
 import { useNavigate, Link } from "react-router-dom"
 import { recipesApi, ingredientsApi, usersApi } from "@/api/client"
+import { useAuth } from "@/contexts/AuthContext"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Plus, Trash2 } from "lucide-react"
 
 type IngredientRow = { productId: string; quantity: string; unit: string; notes: string }
 
 export default function CreateRecipePage() {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const [products, setProducts] = useState<Array<{ id: string; name: string; unit: string }>>([])
   const [locations, setLocations] = useState<Array<{ id: string; name: string }>>([])
   const [loading, setLoading] = useState(true)
+  const [loadingIngredients, setLoadingIngredients] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [name, setName] = useState("")
@@ -27,21 +30,33 @@ export default function CreateRecipePage() {
   const [difficulty, setDifficulty] = useState("")
 
   useEffect(() => {
-    Promise.all([ingredientsApi.list({ limit: 500 }), usersApi.locations()])
-      .then(([ingData, locData]) => {
-        setProducts(ingData.products.map((p) => ({ id: p.id, name: p.name, unit: p.unit })))
+    usersApi.locations()
+      .then((locData) => {
         setLocations(locData.map((l) => ({ id: l.id, name: l.name })))
-        if (ingData.products.length > 0 && !ingredients[0].unit) {
-          setIngredients((prev) => {
-            const next = [...prev]
-            next[0] = { ...next[0], productId: ingData.products[0].id, unit: ingData.products[0].unit }
-            return next
-          })
-        }
       })
-      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load"))
+      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load locations"))
       .finally(() => setLoading(false))
   }, [])
+
+  useEffect(() => {
+    const orgId = user?.organization?.id
+    if (!locationId || !orgId) {
+      setProducts([])
+      return
+    }
+    setLoadingIngredients(true)
+    setError(null)
+    ingredientsApi
+      .list({ organizationId: orgId, limit: 500 })
+      .then((ingData) => {
+        setProducts(ingData.products.map((p) => ({ id: p.id, name: p.name, unit: p.unit })))
+        if (ingData.products.length > 0 && ingredients.length === 1 && !ingredients[0].productId) {
+          setIngredients([{ productId: ingData.products[0].id, quantity: "1", unit: ingData.products[0].unit, notes: "" }])
+        }
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load ingredients"))
+      .finally(() => setLoadingIngredients(false))
+  }, [locationId, user?.organization?.id])
 
 
   const addIngredient = () => {
@@ -97,6 +112,7 @@ export default function CreateRecipePage() {
     setError(null)
     recipesApi
       .create({
+        organizationId: user?.organization?.id ?? null,
         name: trimmedName,
         description: description.trim() || null,
         locationId: locationId || null,
@@ -130,8 +146,33 @@ export default function CreateRecipePage() {
         <Card>
           <CardHeader>
             <CardTitle>Basic info</CardTitle>
+            <CardDescription>Recipes are saved under your organization and can be linked to a site (location).</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <div>
+              <Label>Organization</Label>
+              <Input
+                value={user?.organization?.name ?? "—"}
+                readOnly
+                disabled
+                className="mt-1 bg-muted"
+              />
+              <p className="text-xs text-muted-foreground mt-1">Recipe will be created under this organization.</p>
+            </div>
+            <div>
+              <Label>Site (location)</Label>
+              <select
+                value={locationId}
+                onChange={(e) => setLocationId(e.target.value)}
+                className="mt-1 h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm"
+              >
+                <option value="">None</option>
+                {locations.map((l) => (
+                  <option key={l.id} value={l.id}>{l.name}</option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground mt-1">Select the site/location this recipe belongs to.</p>
+            </div>
             <div>
               <Label>Name</Label>
               <Input value={name} onChange={(e) => setName(e.target.value)} required className="mt-1" />
@@ -144,19 +185,6 @@ export default function CreateRecipePage() {
                 rows={2}
                 className="mt-1 flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm"
               />
-            </div>
-            <div>
-              <Label>Location</Label>
-              <select
-                value={locationId}
-                onChange={(e) => setLocationId(e.target.value)}
-                className="mt-1 h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm"
-              >
-                <option value="">None</option>
-                {locations.map((l) => (
-                  <option key={l.id} value={l.id}>{l.name}</option>
-                ))}
-              </select>
             </div>
             <div className="flex gap-4">
               <div>
@@ -191,12 +219,18 @@ export default function CreateRecipePage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>Ingredients</CardTitle>
-            <Button type="button" variant="outline" size="sm" onClick={addIngredient}>
-              <Plus className="h-4 w-4" /> Add
-            </Button>
+            {locationId && (
+              <Button type="button" variant="outline" size="sm" onClick={addIngredient}>
+                <Plus className="h-4 w-4" /> Add
+              </Button>
+            )}
           </CardHeader>
           <CardContent className="space-y-2">
-            {ingredients.map((ing, idx) => (
+            {!locationId && (
+              <p className="text-sm text-muted-foreground">Select organization and site above; ingredients will load for your organization.</p>
+            )}
+            {locationId && loadingIngredients && <p className="text-sm text-muted-foreground">Loading ingredients...</p>}
+            {locationId && !loadingIngredients && ingredients.map((ing, idx) => (
               <div key={idx} className="flex flex-wrap items-center gap-2">
                 <select
                   value={ing.productId}

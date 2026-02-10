@@ -98,6 +98,8 @@ export default function CreateSiteScreen() {
       address: `${address}${city ? ', ' + city : ''}${postalCode ? ', ' + postalCode : ''}`,
       country: countryCode,
       region: regionCode || '',
+      city,
+      postalCode,
       is_active: true,
     };
     

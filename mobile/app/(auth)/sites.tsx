@@ -60,6 +60,16 @@ export default function SitesScreen() {
     return '';
   };
 
+  const addressParts = (addr: unknown): { country?: string; city?: string; region?: string } => {
+    if (addr == null || typeof addr !== 'object') return {};
+    const a = addr as Record<string, unknown>;
+    return {
+      country: typeof a.country === 'string' ? a.country : undefined,
+      city: typeof a.city === 'string' ? a.city : undefined,
+      region: typeof a.region === 'string' ? a.region : undefined,
+    };
+  };
+
   return (
     <View style={styles.container}>
       <StatusBar style="light" />
@@ -105,36 +115,45 @@ export default function SitesScreen() {
             ))}
           </View>
         ) : sites.length > 0 ? (
-          sites.map((site) => (
+          sites.map((site) => {
+            const parts = addressParts(site.address);
+            const siteActive = site.isActive ?? site.active;
+            const siteLocationDisplay = [parts.city ?? site.city, parts.country ?? site.country].filter(Boolean).join(', ') || addressDisplay(site.address) || '—';
+            return (
             <Pressable
               key={site.id}
               style={styles.siteCard}
-              onPress={() => router.push({
-                pathname: '/edit-site',
-                params: { 
-                  id: site.id,
-                  name: site.name,
-                  address: addressDisplay(site.address),
-                  city: site.city ?? '',
-                  country: site.country ?? '',
-                  tax_region: site.tax_region ?? '',
-                  vat_rate: site.vat_rate ?? '',
-                  active: site.active
-                }
-              })}
+              onPress={() => {
+                const isActive = site.isActive ?? site.active ?? true;
+                return router.push({
+                  pathname: '/edit-site',
+                  params: {
+                    id: site.id,
+                    name: site.name,
+                    address: addressDisplay(site.address),
+                    city: parts.city ?? site.city ?? '',
+                    country_code: parts.country ?? site.country ?? '',
+                    region_code: parts.region ?? site.region ?? '',
+                    postal_code: (site.address as Record<string, unknown>)?.postalCode as string ?? '',
+                    tax_region: site.tax_region ?? '',
+                    vat_rate: site.vat_rate ?? '',
+                    active: String(isActive),
+                  },
+                });
+              }}
             >
               <View style={styles.siteHeader}>
                 <View style={styles.siteIcon}>
                   <Ionicons 
                     name="location" 
                     size={24} 
-                    color={site.active ? COLORS.primary : COLORS.textMuted} 
+                    color={siteActive ? COLORS.primary : COLORS.textMuted} 
                   />
                 </View>
                 <View style={styles.siteInfo}>
                   <View style={styles.siteNameRow}>
                     <Text style={styles.siteName}>{site.name}</Text>
-                    {site.active && (
+                    {siteActive && (
                       <View style={styles.activeBadge}>
                         <Text style={styles.activeBadgeText}>Active</Text>
                       </View>
@@ -146,7 +165,7 @@ export default function SitesScreen() {
                   </View>
                   <View style={styles.siteDetailRow}>
                     <Ionicons name="location-outline" size={14} color={COLORS.textMuted} />
-                    <Text style={styles.siteLocation}>{site.city}, {site.country}</Text>
+                    <Text style={styles.siteLocation}>{siteLocationDisplay}</Text>
                   </View>
                 </View>
                 <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} />
@@ -156,12 +175,13 @@ export default function SitesScreen() {
                 <View style={styles.taxInfo}>
                   <Ionicons name="receipt-outline" size={14} color={COLORS.accent} />
                   <Text style={styles.taxLabel}>
-                    {getVATLabel(site.vat_rate)} ({site.tax_region})
+                    {getVATLabel(site.vat_rate ?? '')} ({site.tax_region ?? '—'})
                   </Text>
                 </View>
               </View>
             </Pressable>
-          ))
+            );
+          })
         ) : (
           <View style={styles.emptyState}>
             <Ionicons name="location-outline" size={64} color={COLORS.textMuted} />

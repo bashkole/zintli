@@ -37,7 +37,7 @@ export default function EditIngredientScreen() {
   
   // Preferred supplier - load from API
   const [suppliers, setSuppliers] = useState<any[]>([]);
-  const [preferredSupplierId, setPreferredSupplierId] = useState<number | null>(null);
+  const [preferredSupplierId, setPreferredSupplierId] = useState<string | null>(null);
 
   useEffect(() => {
     loadSuppliers();
@@ -96,7 +96,7 @@ export default function EditIngredientScreen() {
   // Loading state
   const [isLoading, setIsLoading] = useState(true);
 
-  const categories = ['Vegetables', 'Meat', 'Dairy', 'Grains', 'Spices', 'Other'];
+  const categories = require('../src/constants/ingredientCategories').INGREDIENT_CATEGORIES;
   const commonUnits = ['unit', 'g', 'kg', 'ml', 'l', 'oz', 'lb', 'cup', 'tbsp', 'tsp'];
   const taxOptions = [
     { value: 'high', label: 'VAT High (21%)', rate: 21 },
@@ -148,7 +148,7 @@ export default function EditIngredientScreen() {
         
         // Supplier info
         if (ingredient.supplier) {
-          setPreferredSupplierId(ingredient.supplier.id || null);
+          setPreferredSupplierId(ingredient.supplier.id ? String(ingredient.supplier.id) : null);
           setPackSize(ingredient.supplier.pack_size.toString());
           setPackCost(ingredient.supplier.cost_per_pack.toString());
           console.log('📖 Set supplier data:', ingredient.supplier);
@@ -242,14 +242,16 @@ export default function EditIngredientScreen() {
         };
       }
 
-      if (packSize || packCost) {
+      if (preferredSupplierId || packSize || packCost) {
+        const packSizeNum = parseFloat(packSize) || 0;
+        const packCostNum = parseFloat(packCost) || 0;
         updateData.supplier = {
           id: preferredSupplierId || undefined,
-          name: suppliers.find(s => s.id === preferredSupplierId)?.name || '',
-          pack_size: parseFloat(packSize) || 0,
+          name: suppliers.find((s) => String(s.id) === String(preferredSupplierId))?.name || '',
+          pack_size: packSizeNum,
           pack_unit: (preferredUnit || '').toLowerCase(),
-          cost_per_pack: parseFloat(packCost) || 0,
-          unit_cost: (packSize && packCost) ? parseFloat(packCost) / parseFloat(packSize) : 0,
+          cost_per_pack: packCostNum,
+          unit_cost: packSizeNum ? packCostNum / packSizeNum : 0,
         };
       }
 
@@ -465,18 +467,18 @@ export default function EditIngredientScreen() {
                 key={supplier.id}
                 style={[
                   styles.supplierOption,
-                  preferredSupplierId === supplier.id && styles.supplierOptionActive
+                  String(preferredSupplierId) === String(supplier.id) && styles.supplierOptionActive
                 ]}
-                onPress={() => setPreferredSupplierId(supplier.id!)}
+                onPress={() => setPreferredSupplierId(supplier.id ? String(supplier.id) : null)}
               >
                 <Ionicons
-                  name={preferredSupplierId === supplier.id ? "radio-button-on" : "radio-button-off"}
+                  name={String(preferredSupplierId) === String(supplier.id) ? "radio-button-on" : "radio-button-off"}
                   size={20}
-                  color={preferredSupplierId === supplier.id ? COLORS.primary : COLORS.textMuted}
+                  color={String(preferredSupplierId) === String(supplier.id) ? COLORS.primary : COLORS.textMuted}
                 />
                 <Text style={[
                   styles.supplierOptionText,
-                  preferredSupplierId === supplier.id && styles.supplierOptionTextActive
+                  String(preferredSupplierId) === String(supplier.id) && styles.supplierOptionTextActive
                 ]}>
                   {supplier.name}
                 </Text>

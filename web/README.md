@@ -1,6 +1,6 @@
 # Zintli Admin Web
 
-React (Vite + TypeScript) admin UI with Tailwind and shadcn-style components. Uses the FastAPI backend at `/api/v1`.
+React (Vite + TypeScript) admin UI with Tailwind and shadcn-style components. Uses the FastAPI backend at `/api/v1`. There is no Django; the backend is FastAPI only.
 
 ## Setup
 
@@ -11,14 +11,16 @@ npm install
 
 ## Run (development)
 
-With the FastAPI backend running on port 8000:
+With the FastAPI backend running (e.g. on port 8018):
 
 ```bash
 npm run dev
 ```
 
-- App: http://localhost:3001 (or next available port if in use)
-- API requests to `/api/*` are proxied to http://localhost:8018 (see `vite.config.ts`).
+- App: http://localhost:5173 (Vite default; file watcher / HMR enabled).
+- API requests to `/api/*` are proxied to the backend (see `vite.config.ts`).
+
+**Note:** There is no Docker container for the web app. Only the backend runs in a container (with `--reload`). For production, the web app is built once and nginx serves `web/dist`. After any frontend change you must run `npm run build` and deploy the new `dist/` for changes to appear in production.
 
 ## Build
 

@@ -1,104 +1,93 @@
-import { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
-import { shoppingListsApi, type ShoppingListListItem } from "../api/client";
+import { useState, useEffect } from "react"
+import { Link } from "react-router-dom"
+import { shoppingListsApi, type ShoppingListListItem } from "@/api/client"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
 export default function ShoppingListListPage() {
-  const [lists, setLists] = useState<ShoppingListListItem[]>([]);
-  const [pagination, setPagination] = useState({ page: 1, limit: 25, total: 0, pages: 0 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [lists, setLists] = useState<ShoppingListListItem[]>([])
+  const [pagination, setPagination] = useState({ page: 1, limit: 25, total: 0, pages: 0 })
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
+    let cancelled = false
+    setLoading(true)
+    setError(null)
     shoppingListsApi
       .list({ page: pagination.page, limit: pagination.limit })
       .then((data) => {
         if (!cancelled) {
-          setLists(data.shoppingLists);
-          setPagination((p) => ({ ...p, ...data.pagination }));
+          setLists(data.shoppingLists)
+          setPagination((p) => ({ ...p, ...data.pagination }))
         }
       })
       .catch((e) => !cancelled && setError(e instanceof Error ? e.message : "Failed to load"))
-      .finally(() => !cancelled && setLoading(false));
+      .finally(() => !cancelled && setLoading(false))
     return () => {
-      cancelled = true;
-    };
-  }, [pagination.page, pagination.limit]);
+      cancelled = true
+    }
+  }, [pagination.page, pagination.limit])
 
   return (
-    <div>
-      <h1 style={{ margin: "0 0 16px", fontSize: 24 }}>Shopping lists</h1>
-      <div style={{ marginBottom: 16 }}>
-        <Link
-          to="/shopping/new"
-          style={{
-            padding: "8px 16px",
-            background: "#1a1a2e",
-            color: "#fff",
-            textDecoration: "none",
-            borderRadius: 4,
-            fontSize: 14,
-          }}
-        >
-          New list
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold tracking-tight">Shopping lists</h1>
+        <Link to="/shopping/new">
+          <Button>New list</Button>
         </Link>
       </div>
       {error && (
-        <div style={{ padding: 12, marginBottom: 16, background: "#fee", color: "#c00", borderRadius: 4 }}>
+        <div className="rounded-md bg-destructive/10 border border-destructive/50 text-destructive px-4 py-3 text-sm">
           {error}
         </div>
       )}
-      {loading ? (
-        <p>Loading...</p>
-      ) : (
-        <>
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead>
-              <tr style={{ borderBottom: "2px solid #eee", textAlign: "left" }}>
-                <th style={{ padding: 10 }}>Name</th>
-                <th style={{ padding: 10 }}>Created</th>
-                <th style={{ padding: 10 }}></th>
-              </tr>
-            </thead>
-            <tbody>
-              {lists.map((sl) => (
-                <tr key={sl.id} style={{ borderBottom: "1px solid #eee" }}>
-                  <td style={{ padding: 10 }}>{sl.name}</td>
-                  <td style={{ padding: 10 }}>{sl.createdAt ? new Date(sl.createdAt).toLocaleDateString() : "—"}</td>
-                  <td style={{ padding: 10 }}>
-                    <Link to={`/shopping/${sl.id}`} style={{ color: "#1a1a2e" }}>
-                      Open
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {pagination.pages > 1 && (
-            <div style={{ marginTop: 16, display: "flex", gap: 8, alignItems: "center" }}>
-              <button
-                type="button"
-                disabled={pagination.page <= 1}
-                onClick={() => setPagination((p) => ({ ...p, page: p.page - 1 }))}
-              >
-                Previous
-              </button>
-              <span>
-                Page {pagination.page} of {pagination.pages} ({pagination.total} total)
-              </span>
-              <button
-                type="button"
-                disabled={pagination.page >= pagination.pages}
-                onClick={() => setPagination((p) => ({ ...p, page: p.page + 1 }))}
-              >
-                Next
-              </button>
-            </div>
+      <Card>
+        <CardContent className="pt-6">
+          {loading ? (
+            <p className="text-muted-foreground">Loading...</p>
+          ) : (
+            <>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Name</TableHead>
+                    <TableHead>Created</TableHead>
+                    <TableHead className="w-[80px]"></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {lists.map((sl) => (
+                    <TableRow key={sl.id}>
+                      <TableCell className="font-medium">{sl.name}</TableCell>
+                      <TableCell className="text-muted-foreground">{sl.createdAt ? new Date(sl.createdAt).toLocaleDateString() : "—"}</TableCell>
+                      <TableCell>
+                        <Link to={`/shopping/${sl.id}`}>
+                          <Button variant="ghost" size="sm">Open</Button>
+                        </Link>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              {pagination.pages > 1 && (
+                <div className="flex items-center gap-4 mt-4">
+                  <Button variant="outline" size="sm" disabled={pagination.page <= 1} onClick={() => setPagination((p) => ({ ...p, page: p.page - 1 }))}>
+                    Previous
+                  </Button>
+                  <span className="text-sm text-muted-foreground">
+                    Page {pagination.page} of {pagination.pages} ({pagination.total} total)
+                  </span>
+                  <Button variant="outline" size="sm" disabled={pagination.page >= pagination.pages} onClick={() => setPagination((p) => ({ ...p, page: p.page + 1 }))}>
+                    Next
+                  </Button>
+                </div>
+              )}
+            </>
           )}
-        </>
-      )}
+        </CardContent>
+      </Card>
     </div>
-  );
+  )
 }

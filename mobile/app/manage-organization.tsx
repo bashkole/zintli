@@ -39,7 +39,7 @@ export default function ManageOrganizationScreen() {
     loadData();
   }, []);
 
-  const normalizedOrgId = String(orgId || '').trim();
+  const normalizedOrgId = String(orgId || '').trim().toLowerCase();
 
   const getOrgIdentifier = (entry: any): string | null => {
     if (entry === null || entry === undefined) {
@@ -164,22 +164,22 @@ export default function ManageOrganizationScreen() {
       if (usersResult.status === 'rejected') {
         console.error('❌ Failed to load users for organization:', usersResult.reason);
       }
+      const norm = (s: string | number | undefined | null) =>
+        (s !== undefined && s !== null ? String(s).trim().toLowerCase() : '');
       const orgUsers = Array.isArray(allUsers)
         ? allUsers.filter((user) => {
             if (!normalizedOrgId) {
               return true;
             }
-            if (user?.organization_id && String(user.organization_id).trim() === normalizedOrgId) {
-              return true;
-            }
-            if (user?.organizationId && String(user.organizationId).trim() === normalizedOrgId) {
-              return true;
-            }
+            if (norm(user?.organization_id) === normalizedOrgId) return true;
+            if (norm(user?.organizationId) === normalizedOrgId) return true;
+            if (user?.raw?.organizationId && norm(user.raw.organizationId) === normalizedOrgId) return true;
+            if (user?.raw?.organization_id && norm(user.raw.organization_id) === normalizedOrgId) return true;
             const inferredOrg = getOrgIdentifier({
               organization: user?.organization,
               profile: user?.profile,
             });
-            return inferredOrg ? inferredOrg === normalizedOrgId : false;
+            return inferredOrg ? norm(inferredOrg) === normalizedOrgId : false;
           })
         : [];
       setUsers(orgUsers);

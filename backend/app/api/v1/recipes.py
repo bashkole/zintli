@@ -1,9 +1,9 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile, status
 from app.core.deps import CurrentUser, DbSession
 from app.services import recipe_service
-from app.schemas.recipe import RecipeCreate, RecipeUpdate
+from app.schemas.recipe import RecipeCreate, RecipeUpdate, RecipeCopyBody
 
 router = APIRouter(prefix="/recipes", tags=["recipes"])
 
@@ -36,19 +36,42 @@ def get_recipe(
     return recipe_service.get_recipe(db, recipe_id, current_user.organization_id)
 
 
+@router.post("/{recipe_id}/copy")
+def copy_recipe(
+    recipe_id: UUID,
+    db: DbSession,
+    current_user: CurrentUser,
+    body: RecipeCopyBody | None = Body(None),
+):
+    return recipe_service.copy_recipe(
+        db,
+        recipe_id=recipe_id,
+        organization_id=current_user.organization_id,
+        created_by=current_user.id,
+        location_id=body.location_id if body else None,
+    )
+
+
 @router.post("")
 def create_recipe(
     body: RecipeCreate,
     db: DbSession,
     current_user: CurrentUser,
 ):
+    org_id = current_user.organization_id
+    if body.organization_id is not None and body.organization_id != org_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Can only create recipes for your organization",
+        )
+    organization_id = body.organization_id if body.organization_id is not None else org_id
     ingredients = [
         {"product_id": i.product_id, "quantity": i.quantity, "unit": i.unit, "notes": i.notes}
         for i in body.ingredients
     ]
     return recipe_service.create_recipe(
         db,
-        organization_id=current_user.organization_id,
+        organization_id=organization_id,
         created_by=current_user.id,
         name=body.name,
         description=body.description,
@@ -61,6 +84,26 @@ def create_recipe(
         difficulty=body.difficulty,
         tags=body.tags,
         is_shared=body.is_shared,
+    )
+
+
+@router.post("/import")
+async def import_recipes(
+    db: DbSession,
+    current_user: CurrentUser,
+    file: UploadFile = File(...),
+):
+    """Import recipes from CSV. Columns: name, description, servings, prep_time, cook_time, difficulty, instructions (pipe-separated)."""
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        return {"created": 0, "errors": [], "message": "Please upload a CSV file"}
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        return {"created": 0, "errors": [], "message": "File too large (max 5MB)"}
+    return recipe_service.import_recipes_from_csv(
+        db,
+        organization_id=current_user.organization_id,
+        created_by=current_user.id,
+        content=content,
     )
 
 

@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Query, UploadFile, HTTPException, status
 from fastapi.responses import Response
 from app.core.deps import CurrentUser, DbSession
 from app.services import product_service
@@ -16,12 +16,21 @@ def list_ingredients(
     search: str | None = Query(None),
     category: str | None = Query(None),
     includeInactive: bool = Query(False),
+    organizationId: UUID | None = Query(None, description="Scope ingredients to this organization (must be user's org)"),
     page: int = Query(1, ge=1),
     limit: int = Query(25, ge=1, le=100),
 ):
+    org_id = current_user.organization_id
+    if organizationId is not None:
+        if organizationId != org_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Can only list ingredients for your organization",
+            )
+        org_id = organizationId
     return product_service.list_products(
         db,
-        organization_id=current_user.organization_id,
+        organization_id=org_id,
         search=search,
         category=category,
         include_inactive=includeInactive,
@@ -134,6 +143,7 @@ def _update_ingredient_impl(
         cost_per_pack=body.cost_per_pack,
         pack_unit=body.pack_unit,
         preferred_unit=body.preferred_unit,
+        preferred_supplier_id=body.preferred_supplier_id,
     )
 
 

@@ -55,26 +55,29 @@ export default function EditSiteScreen() {
       Alert.alert('Validation Error', 'Country is required to assign tax rates');
       return;
     }
-    
-    const siteData = {
-      id: params.id,
-      name: siteName,
-      address,
-      city,
-      postal_code: postalCode,
-      country_code: countryCode,
-      region_code: regionCode,
-      phone,
-      email,
-      active,
+
+    const rawAddress = [address, city, postalCode].filter(Boolean).join(', ');
+    const addressPayload = {
+      raw: rawAddress,
+      country: countryCode,
+      region: regionCode ?? '',
+      city: city ?? '',
+      postalCode: postalCode ?? '',
     };
-    
-    console.log('Updating site:', siteData);
-    console.log('Tax rates automatically assigned from region:', { countryCode, regionCode });
-    
-    Alert.alert('Success', 'Site updated successfully', [
-      { text: 'OK', onPress: () => router.back() }
-    ]);
+
+    try {
+      await backendService.updateSite(String(params.id), {
+        name: siteName.trim(),
+        address: addressPayload,
+        isActive: active,
+      });
+      Alert.alert('Success', 'Site updated successfully', [
+        { text: 'OK', onPress: () => router.back() }
+      ]);
+    } catch (error: any) {
+      console.error('Update site error:', error);
+      Alert.alert('Error', error?.message ?? 'Failed to update site');
+    }
   };
 
   const handleDelete = () => {

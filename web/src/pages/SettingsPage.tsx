@@ -35,9 +35,10 @@ export default function SettingsPage() {
     const form = e.currentTarget
     const name = (form.elements.namedItem('orgName') as HTMLInputElement)?.value
     const domain = (form.elements.namedItem('orgDomain') as HTMLInputElement)?.value ?? ''
+    const logoUrl = (form.elements.namedItem('orgLogoUrl') as HTMLInputElement)?.value?.trim() ?? ''
     setSaving(true)
     settingsApi
-      .updateOrganization({ name: name || undefined, domain: domain || null })
+      .updateOrganization({ name: name || undefined, domain: domain || null, logoUrl: logoUrl || null })
       .then(setOrg)
       .catch((e) => setError(e instanceof Error ? e.message : 'Failed to save'))
       .finally(() => setSaving(false))
@@ -59,7 +60,15 @@ export default function SettingsPage() {
   }
 
   if (loading) return <div className="text-muted-foreground">Loading settings...</div>
-  if (error && !org && !profile) return <div className="text-destructive">{error}</div>
+  if (error && !org && !profile) {
+    return (
+      <div>
+        <h1 className="text-2xl font-semibold mb-6">Settings</h1>
+        <div className="text-destructive rounded-lg border border-destructive/50 bg-destructive/10 p-4">{error}</div>
+        <Button variant="outline" className="mt-4" onClick={() => { setError(null); load(); }}>Retry</Button>
+      </div>
+    )
+  }
 
   return (
     <div>
@@ -85,9 +94,21 @@ export default function SettingsPage() {
         <Card className="max-w-md">
           <CardHeader>
             <CardTitle>Organization</CardTitle>
-            <CardDescription>Update your organization details.</CardDescription>
+            <CardDescription>Update your organization details and logo.</CardDescription>
           </CardHeader>
           <CardContent>
+            {(org.logoUrl ?? org.name) && (
+              <div className="flex items-center gap-3 mb-4 p-3 rounded-lg bg-muted/50">
+                {org.logoUrl ? (
+                  <img src={org.logoUrl} alt="" className="h-12 w-12 rounded-full object-cover border border-border" />
+                ) : (
+                  <div className="h-12 w-12 rounded-full bg-muted flex items-center justify-center text-lg font-semibold text-muted-foreground">
+                    {(org.name || 'O').charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <span className="font-medium">{org.name || 'Organization'}</span>
+              </div>
+            )}
             <form onSubmit={handleSaveOrg} className="space-y-4">
               <div>
                 <Label htmlFor="orgName">Name</Label>
@@ -96,6 +117,11 @@ export default function SettingsPage() {
               <div>
                 <Label htmlFor="orgDomain">Domain</Label>
                 <Input id="orgDomain" name="orgDomain" defaultValue={org.domain ?? ''} className="mt-1" placeholder="Optional" />
+              </div>
+              <div>
+                <Label htmlFor="orgLogoUrl">Logo / avatar URL</Label>
+                <Input id="orgLogoUrl" name="orgLogoUrl" defaultValue={org.logoUrl ?? ''} className="mt-1" placeholder="https://..." />
+                <p className="text-xs text-muted-foreground mt-1">Image URL for organization logo or avatar. Leave empty to use initial.</p>
               </div>
               <Button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save'}</Button>
             </form>

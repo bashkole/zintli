@@ -1,16 +1,20 @@
-import { useState } from 'react'
-import { useNavigate, Navigate } from 'react-router-dom'
-import { useAuth } from '../contexts/AuthContext'
+import { useState } from "react"
+import { useNavigate, Navigate } from "react-router-dom"
+import { useAuth } from "@/contexts/AuthContext"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 
 export default function LoginPage() {
   const { user, loading, login, error } = useAuth()
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const navigate = useNavigate()
 
-  if (loading) return <div style={{ padding: 24, textAlign: 'center' }}>Loading...</div>
+  if (loading) return <div className="min-h-screen flex items-center justify-center p-6 text-muted-foreground">Loading...</div>
   if (user) return <Navigate to="/" replace />
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -19,105 +23,41 @@ export default function LoginPage() {
     setSubmitting(true)
     try {
       await login(email, password)
-      navigate('/')
+      navigate("/")
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Login failed')
+      setLocalError(err instanceof Error ? err.message : "Login failed")
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: '#f5f5f5',
-      }}
-    >
-      <form
-        onSubmit={handleSubmit}
-        style={{
-          width: 360,
-          padding: 32,
-          background: '#fff',
-          borderRadius: 8,
-          boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
-        }}
-      >
-        <h1 style={{ margin: '0 0 24px', fontSize: 24 }}>Zintli Admin</h1>
-        {(error || localError) && (
-          <div
-            style={{
-              padding: 12,
-              marginBottom: 16,
-              background: '#fee',
-              color: '#c00',
-              borderRadius: 4,
-              fontSize: 14,
-            }}
-          >
-            {localError || error}
-          </div>
-        )}
-        <div style={{ marginBottom: 16 }}>
-          <label style={{ display: 'block', marginBottom: 6, fontSize: 14, fontWeight: 500 }}>
-            Email
-          </label>
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            autoComplete="email"
-            style={{
-              width: '100%',
-              padding: '10px 12px',
-              border: '1px solid #ccc',
-              borderRadius: 4,
-              fontSize: 14,
-            }}
-          />
-        </div>
-        <div style={{ marginBottom: 24 }}>
-          <label style={{ display: 'block', marginBottom: 6, fontSize: 14, fontWeight: 500 }}>
-            Password
-          </label>
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            autoComplete="current-password"
-            style={{
-              width: '100%',
-              padding: '10px 12px',
-              border: '1px solid #ccc',
-              borderRadius: 4,
-              fontSize: 14,
-            }}
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={submitting}
-          style={{
-            width: '100%',
-            padding: 12,
-            background: '#1a1a2e',
-            color: '#fff',
-            border: 'none',
-            borderRadius: 4,
-            fontSize: 14,
-            fontWeight: 500,
-            cursor: submitting ? 'not-allowed' : 'pointer',
-          }}
-        >
-          {submitting ? 'Signing in...' : 'Sign in'}
-        </button>
-      </form>
+    <div className="min-h-screen flex items-center justify-center bg-muted/30 p-4">
+      <Card className="w-full max-w-md">
+        <CardHeader>
+          <CardTitle className="text-2xl">Zintli Admin</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {(error || localError) && (
+              <div className="rounded-md bg-destructive/10 border border-destructive/50 text-destructive px-4 py-3 text-sm">
+                {localError || error}
+              </div>
+            )}
+            <div>
+              <Label htmlFor="email">Email</Label>
+              <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" className="mt-1" />
+            </div>
+            <div>
+              <Label htmlFor="password">Password</Label>
+              <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" className="mt-1" />
+            </div>
+            <Button type="submit" disabled={submitting} className="w-full">
+              {submitting ? "Signing in..." : "Sign in"}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
     </div>
   )
 }

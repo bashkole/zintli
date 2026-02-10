@@ -62,7 +62,10 @@ export default function OrdersListPage() {
                       <TableCell>{o.status}</TableCell>
                       <TableCell>{o.totalAmount.toFixed(2)}</TableCell>
                       <TableCell>{o.createdAt ? new Date(o.createdAt).toLocaleDateString() : "—"}</TableCell>
-                      <TableCell><Link to={`/orders/${o.id}`}><Button variant="ghost" size="sm">View</Button></Link></TableCell>
+                      <TableCell className="flex gap-2">
+                        <Link to={`/orders/${o.id}`}><Button variant="ghost" size="sm">View</Button></Link>
+                        <Link to={`/orders/${o.id}/edit`}><Button variant="ghost" size="sm">Edit</Button></Link>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

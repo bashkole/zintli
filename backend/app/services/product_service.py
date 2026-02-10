@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 import logging
 from uuid import UUID, uuid4
 
@@ -38,6 +39,10 @@ def _product_list_item(p: Product, db: Session | None = None) -> dict:
         out["pack_unit"] = extra.get("pack_unit")
         out["preferred_unit"] = extra.get("preferred_unit")
         pref_supplier_id = extra.get("preferred_supplier_id")
+        pack_size = extra.get("pack_size") or 0
+        cost_per_pack = extra.get("cost_per_pack") or 0
+        has_pack_data = pack_size or cost_per_pack
+        unit_cost = (float(cost_per_pack) / float(pack_size)) if pack_size else 0
         if pref_supplier_id and db:
             try:
                 supp = db.query(Supplier).filter(
@@ -45,17 +50,19 @@ def _product_list_item(p: Product, db: Session | None = None) -> dict:
                     Supplier.organization_id == p.organization_id,
                 ).first()
                 if supp:
-                    pack_size = extra.get("pack_size") or 0
-                    cost_per_pack = extra.get("cost_per_pack") or 0
-                    unit_cost = (float(cost_per_pack) / float(pack_size)) if pack_size else 0
                     out["preferred_supplier"] = {
                         "id": str(supp.id),
                         "name": supp.name,
                         "color": supp.color,
                         "unit_cost": unit_cost,
                     }
+                elif has_pack_data:
+                    out["preferred_supplier"] = {"id": None, "name": "", "color": None, "unit_cost": unit_cost}
             except (ValueError, TypeError):
-                pass
+                if has_pack_data:
+                    out["preferred_supplier"] = {"id": None, "name": "", "color": None, "unit_cost": unit_cost}
+        elif has_pack_data:
+            out["preferred_supplier"] = {"id": None, "name": "", "color": None, "unit_cost": unit_cost}
     return out
 
 
@@ -86,6 +93,10 @@ def _product_detail(p: Product, db: Session | None = None) -> dict:
         out["preferred_unit"] = extra.get("preferred_unit")
         out["preferred_supplier_id"] = extra.get("preferred_supplier_id")
         pref_supplier_id = extra.get("preferred_supplier_id")
+        pack_size = extra.get("pack_size") or 0
+        cost_per_pack = extra.get("cost_per_pack") or 0
+        has_pack_data = pack_size or cost_per_pack
+        unit_cost = (float(cost_per_pack) / float(pack_size)) if pack_size else 0
         if pref_supplier_id and db:
             try:
                 supp = db.query(Supplier).filter(
@@ -93,17 +104,19 @@ def _product_detail(p: Product, db: Session | None = None) -> dict:
                     Supplier.organization_id == p.organization_id,
                 ).first()
                 if supp:
-                    pack_size = extra.get("pack_size") or 0
-                    cost_per_pack = extra.get("cost_per_pack") or 0
-                    unit_cost = (float(cost_per_pack) / float(pack_size)) if pack_size else 0
                     out["preferred_supplier"] = {
                         "id": str(supp.id),
                         "name": supp.name,
                         "color": supp.color,
                         "unit_cost": unit_cost,
                     }
+                elif has_pack_data:
+                    out["preferred_supplier"] = {"id": None, "name": "", "color": None, "unit_cost": unit_cost}
             except (ValueError, TypeError):
-                pass
+                if has_pack_data:
+                    out["preferred_supplier"] = {"id": None, "name": "", "color": None, "unit_cost": unit_cost}
+        elif has_pack_data:
+            out["preferred_supplier"] = {"id": None, "name": "", "color": None, "unit_cost": unit_cost}
     return out
 
 
@@ -364,7 +377,49 @@ def list_units() -> list[dict]:
 
 # Catalogue export/import (CSV), org-scoped
 
-CATALOGUE_CSV_COLUMNS = ["name", "description", "category", "sku", "unit", "is_active"]
+CATALOGUE_CSV_COLUMNS = [
+    "name", "description", "category", "sku", "unit", "is_active",
+    "organization_id",
+    "barcode", "tax_type",
+    "base_quantity", "base_unit", "equivalent_quantity", "equivalent_unit",
+    "calories", "protein", "carbs", "fat", "fiber", "sodium",
+    "pack_size", "pack_unit", "cost_per_pack", "preferred_supplier_id",
+    "package_variants",
+]
+
+
+def _extra_to_csv_row(extra: dict) -> dict:
+    row = {}
+    row["barcode"] = extra.get("barcode") or ""
+    row["tax_type"] = extra.get("tax_type") or ""
+    ue = extra.get("unit_equivalency") or {}
+    if isinstance(ue, dict):
+        row["base_quantity"] = ue.get("base_quantity") if ue.get("base_quantity") is not None else ""
+        row["base_unit"] = ue.get("base_unit") or ""
+        row["equivalent_quantity"] = ue.get("equivalent_quantity") if ue.get("equivalent_quantity") is not None else ""
+        row["equivalent_unit"] = ue.get("equivalent_unit") or ""
+    else:
+        row["base_quantity"] = row["base_unit"] = row["equivalent_quantity"] = row["equivalent_unit"] = ""
+    ni = extra.get("nutritional_info") or {}
+    if isinstance(ni, dict):
+        row["calories"] = ni.get("calories") if ni.get("calories") is not None else ""
+        row["protein"] = ni.get("protein") if ni.get("protein") is not None else ""
+        row["carbs"] = ni.get("carbs") if ni.get("carbs") is not None else ""
+        row["fat"] = ni.get("fat") if ni.get("fat") is not None else ""
+        row["fiber"] = ni.get("fiber") if ni.get("fiber") is not None else ""
+        row["sodium"] = ni.get("sodium") if ni.get("sodium") is not None else ""
+    else:
+        row["calories"] = row["protein"] = row["carbs"] = row["fat"] = row["fiber"] = row["sodium"] = ""
+    row["pack_size"] = extra.get("pack_size") if extra.get("pack_size") is not None else ""
+    row["pack_unit"] = extra.get("pack_unit") or ""
+    row["cost_per_pack"] = extra.get("cost_per_pack") if extra.get("cost_per_pack") is not None else ""
+    row["preferred_supplier_id"] = extra.get("preferred_supplier_id") or ""
+    pv = extra.get("package_variants")
+    if pv and isinstance(pv, list):
+        row["package_variants"] = json.dumps(pv)
+    else:
+        row["package_variants"] = ""
+    return row
 
 
 def export_ingredients_catalogue(db: Session, organization_id: UUID, include_inactive: bool = False) -> bytes:
@@ -376,14 +431,18 @@ def export_ingredients_catalogue(db: Session, organization_id: UUID, include_ina
     writer = csv.DictWriter(buf, fieldnames=CATALOGUE_CSV_COLUMNS, extrasaction="ignore")
     writer.writeheader()
     for p in products:
-        writer.writerow({
+        extra = p.extra_data if isinstance(p.extra_data, dict) else {}
+        row = {
             "name": p.name or "",
             "description": p.description or "",
             "category": p.category or "",
             "sku": p.sku or "",
             "unit": p.unit or "",
             "is_active": "true" if p.is_active else "false",
-        })
+            "organization_id": str(p.organization_id),
+        }
+        row.update(_extra_to_csv_row(extra))
+        writer.writerow(row)
     return buf.getvalue().encode("utf-8-sig")
 
 
@@ -414,6 +473,77 @@ def import_ingredients_catalogue(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="CSV must have a 'name' column",
         )
+    def _parse_extra(raw: dict) -> dict | None:
+        extra = {}
+        barcode = (raw.get("barcode") or "").strip() or None
+        if barcode is not None:
+            extra["barcode"] = barcode
+        tax_type = (raw.get("tax_type") or "").strip() or None
+        if tax_type:
+            extra["tax_type"] = tax_type
+        base_q = raw.get("base_quantity")
+        eq_q = raw.get("equivalent_quantity")
+        base_u = (raw.get("base_unit") or "").strip()
+        eq_u = (raw.get("equivalent_unit") or "").strip()
+        if base_u or eq_u or (base_q is not None and base_q != "") or (eq_q is not None and eq_q != ""):
+            try:
+                extra["unit_equivalency"] = {
+                    "base_quantity": float(base_q) if base_q not in (None, "") else 1,
+                    "base_unit": (base_u or unit or "unit").lower(),
+                    "equivalent_quantity": float(eq_q) if eq_q not in (None, "") else 0,
+                    "equivalent_unit": eq_u.lower(),
+                }
+            except (TypeError, ValueError):
+                pass
+        cal = raw.get("calories")
+        pro = raw.get("protein")
+        car = raw.get("carbs")
+        fat = raw.get("fat")
+        fib = raw.get("fiber")
+        sod = raw.get("sodium")
+        if any(x not in (None, "") for x in (cal, pro, car, fat, fib, sod)):
+            ni = {}
+            try:
+                if cal not in (None, ""): ni["calories"] = float(cal)
+                if pro not in (None, ""): ni["protein"] = float(pro)
+                if car not in (None, ""): ni["carbs"] = float(car)
+                if fat not in (None, ""): ni["fat"] = float(fat)
+                if fib not in (None, ""): ni["fiber"] = float(fib)
+                if sod not in (None, ""): ni["sodium"] = float(sod)
+                if ni:
+                    extra["nutritional_info"] = ni
+            except (TypeError, ValueError):
+                pass
+        pack_s = raw.get("pack_size")
+        cost_p = raw.get("cost_per_pack")
+        pack_u = (raw.get("pack_unit") or "").strip() or None
+        if pack_s not in (None, "") or cost_p not in (None, "") or pack_u:
+            try:
+                if pack_s not in (None, ""):
+                    extra["pack_size"] = float(pack_s)
+                if cost_p not in (None, ""):
+                    extra["cost_per_pack"] = float(cost_p)
+                if pack_u:
+                    extra["pack_unit"] = pack_u.lower()
+            except (TypeError, ValueError):
+                pass
+        pref_sup = (raw.get("preferred_supplier_id") or "").strip() or None
+        if pref_sup:
+            try:
+                UUID(pref_sup)
+                extra["preferred_supplier_id"] = pref_sup
+            except (ValueError, TypeError):
+                pass
+        pv_str = (raw.get("package_variants") or "").strip()
+        if pv_str:
+            try:
+                pv = json.loads(pv_str)
+                if isinstance(pv, list):
+                    extra["package_variants"] = pv
+            except (json.JSONDecodeError, TypeError):
+                pass
+        return extra if extra else None
+
     created = 0
     updated = 0
     errors: list[dict] = []
@@ -428,6 +558,7 @@ def import_ingredients_catalogue(
         unit = ((raw.get("unit") or "").strip().lower() or "pcs")
         is_active_raw = (raw.get("is_active") or "true").strip().lower()
         is_active = is_active_raw not in ("false", "0", "no", "n")
+        extra_data = _parse_extra(raw)
         try:
             existing = None
             if sku:
@@ -445,6 +576,10 @@ def import_ingredients_catalogue(
                 existing.category = category
                 existing.unit = unit
                 existing.is_active = is_active
+                if extra_data:
+                    existing_extra = dict(existing.extra_data) if isinstance(existing.extra_data, dict) else {}
+                    existing_extra.update(extra_data)
+                    existing.extra_data = existing_extra
                 if sku is not None:
                     other = db.query(Product).filter(
                         Product.sku == sku,
@@ -471,6 +606,7 @@ def import_ingredients_catalogue(
                     unit=unit,
                     organization_id=organization_id,
                     is_active=is_active,
+                    extra_data=extra_data,
                 )
                 db.add(p)
                 created += 1

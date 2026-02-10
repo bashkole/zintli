@@ -1,13 +1,18 @@
 import { useState, useEffect } from "react"
-import { useParams, Link } from "react-router-dom"
-import { recipesApi, ingredientsApi, type RecipeDetail } from "@/api/client"
+import { useParams, Link, useNavigate } from "react-router-dom"
+import { recipesApi, ingredientsApi, usersApi, type RecipeDetail } from "@/api/client"
+import { useAuth } from "@/contexts/AuthContext"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 
 export default function RecipeDetailPage() {
   const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+  const { user } = useAuth()
   const [recipe, setRecipe] = useState<RecipeDetail | null>(null)
+  const [copying, setCopying] = useState(false)
   const [productNames, setProductNames] = useState<Record<string, string>>({})
+  const [locationName, setLocationName] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -20,6 +25,12 @@ export default function RecipeDetailPage() {
       .then((r) => {
         if (cancelled) return
         setRecipe(r)
+        if (r.locationId) {
+          usersApi.locations().then((locs) => {
+            const loc = locs.find((l) => l.id === r.locationId)
+            if (!cancelled && loc) setLocationName(loc.name)
+          }).catch(() => {})
+        }
         const ids = [...new Set(r.ingredients.map((i) => i.productId))]
         if (ids.length === 0) return
         ingredientsApi.list({ limit: 500 }).then((data) => {
@@ -36,6 +47,17 @@ export default function RecipeDetailPage() {
       cancelled = true
     }
   }, [id])
+
+  const handleCopy = async () => {
+    if (!id) return
+    setCopying(true)
+    setError(null)
+    recipesApi
+      .copy(id)
+      .then((copy) => navigate(`/recipes/${copy.id}/edit`))
+      .catch((e) => setError(e instanceof Error ? e.message : "Failed to copy recipe"))
+      .finally(() => setCopying(false))
+  }
 
   const handleDelete = async () => {
     if (!id || !confirm("Delete this recipe? This cannot be undone.")) return
@@ -61,10 +83,17 @@ export default function RecipeDetailPage() {
           <Link to={`/recipes/${recipe.id}/edit`}>
             <Button variant="outline" size="sm">Edit</Button>
           </Link>
+          <Button variant="outline" size="sm" onClick={handleCopy} disabled={copying}>
+            {copying ? "Copying..." : "Copy recipe"}
+          </Button>
           <Button variant="destructive" size="sm" onClick={handleDelete}>Delete</Button>
         </div>
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
+      <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
+        <span>Organization: {user?.organization?.name ?? recipe.organizationId ?? "—"}</span>
+        <span>Site: {locationName ?? recipe.locationId ?? "—"}</span>
+      </div>
       {recipe.description && (
         <p className="text-muted-foreground">{recipe.description}</p>
       )}

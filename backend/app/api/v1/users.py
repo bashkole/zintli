@@ -1,3 +1,4 @@
+import logging
 import secrets
 from uuid import UUID
 
@@ -11,6 +12,7 @@ from app.schemas.user import UserCreate, UserUpdate
 from app.models.role import Role
 
 router = APIRouter(prefix="/users", tags=["users"])
+logger = logging.getLogger(__name__)
 
 
 @router.get("")
@@ -41,7 +43,13 @@ def list_roles(db: DbSession, current_user: CurrentUser):
 
 @router.get("/locations")
 def list_locations(db: DbSession, current_user: CurrentUser):
-    return user_service.list_locations(db, current_user.organization_id)
+    try:
+        return user_service.list_locations(db, current_user.organization_id)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("list_locations failed: %s", e)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to load locations")
 
 
 @router.get("/{user_id}")
@@ -50,7 +58,13 @@ def get_user(
     db: DbSession,
     current_user: CurrentUser,
 ):
-    return user_service.get_user(db, user_id, current_user.organization_id)
+    try:
+        return user_service.get_user(db, user_id, current_user.organization_id)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("get_user failed for %s: %s", user_id, e)
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to load user")
 
 
 @router.post("")
@@ -115,3 +129,13 @@ def update_user(
         role_id=body.role_id,
         location_ids=body.location_ids,
     )
+
+
+@router.delete("/{user_id}")
+def delete_user(
+    user_id: UUID,
+    db: DbSession,
+    current_user: CurrentUser,
+):
+    user_service.delete_user(db, user_id=user_id, organization_id=current_user.organization_id)
+    return {"ok": True}

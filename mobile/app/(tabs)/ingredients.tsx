@@ -2,7 +2,9 @@ import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert, Refres
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { SUPPLIER_COLORS } from '../../src/constants/supplierColors';
+import { INGREDIENT_CATEGORIES } from '../../src/constants/ingredientCategories';
 import { useRouter, useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import COLORS from '../../src/constants/colors';
 import React, { useState, useEffect } from 'react';
 import { SkeletonCard } from '../../src/components/SkeletonCard';
@@ -12,6 +14,7 @@ import { navigationEmitter } from '../../src/utils/navigation';
 
 export default function IngredientsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [selectedFilter, setSelectedFilter] = useState('all');
   const [refreshing, setRefreshing] = useState(false);
   const [ingredients, setIngredients] = useState<any[]>([]);
@@ -137,19 +140,19 @@ export default function IngredientsScreen() {
   ).sort();
 
   // Calculate category counts (with safety check)
-  const categoryCounts = {
-    all: (ingredients || []).length,
-    vegetables: (ingredients || []).filter(i => i?.category?.toLowerCase() === 'vegetables').length,
-    meat: (ingredients || []).filter(i => i?.category?.toLowerCase() === 'meat').length,
-    dairy: (ingredients || []).filter(i => i?.category?.toLowerCase() === 'dairy').length,
-    grains: (ingredients || []).filter(i => i?.category?.toLowerCase() === 'grains').length,
-  };
+  const allCount = (ingredients || []).length;
+  const categoryCounts: Record<string, number> = { all: allCount };
+  INGREDIENT_CATEGORIES.forEach((cat) => {
+    categoryCounts[cat.toLowerCase().replace(/\s+/g, '_')] = (ingredients || []).filter(
+      (i) => i?.category?.toLowerCase() === cat.toLowerCase()
+    ).length;
+  });
 
   return (
     <View style={styles.container}>
       <StatusBar style="light" />
       
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(60, insets.top + 16) }]}>
         <Text style={styles.headerTitle}>Ingredients</Text>
         <Pressable 
           style={styles.addButton}
@@ -163,7 +166,7 @@ export default function IngredientsScreen() {
 
       <ScrollView 
         style={styles.content} 
-        contentContainerStyle={styles.contentContainer}
+        contentContainerStyle={[styles.contentContainer, { paddingBottom: 80 + insets.bottom }]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -209,38 +212,21 @@ export default function IngredientsScreen() {
                 All ({categoryCounts.all})
               </Text>
             </Pressable>
-            <Pressable 
-              style={[styles.filterButton, selectedFilter !== 'vegetables' && styles.filterButtonInactive]}
-              onPress={() => setSelectedFilter('vegetables')}
-            >
-              <Text style={[styles.filterText, selectedFilter !== 'vegetables' && styles.filterTextInactive]}>
-                Vegetables ({categoryCounts.vegetables})
-              </Text>
-            </Pressable>
-            <Pressable 
-              style={[styles.filterButton, selectedFilter !== 'meat' && styles.filterButtonInactive]}
-              onPress={() => setSelectedFilter('meat')}
-            >
-              <Text style={[styles.filterText, selectedFilter !== 'meat' && styles.filterTextInactive]}>
-                Meat ({categoryCounts.meat})
-              </Text>
-            </Pressable>
-            <Pressable 
-              style={[styles.filterButton, selectedFilter !== 'dairy' && styles.filterButtonInactive]}
-              onPress={() => setSelectedFilter('dairy')}
-            >
-              <Text style={[styles.filterText, selectedFilter !== 'dairy' && styles.filterTextInactive]}>
-                Dairy ({categoryCounts.dairy})
-              </Text>
-            </Pressable>
-            <Pressable 
-              style={[styles.filterButton, selectedFilter !== 'grains' && styles.filterButtonInactive]}
-              onPress={() => setSelectedFilter('grains')}
-            >
-              <Text style={[styles.filterText, selectedFilter !== 'grains' && styles.filterTextInactive]}>
-                Grains ({categoryCounts.grains})
-              </Text>
-            </Pressable>
+            {INGREDIENT_CATEGORIES.map((cat) => {
+              const filterKey = cat.toLowerCase();
+              const count = categoryCounts[filterKey.replace(/\s+/g, '_')] ?? 0;
+              return (
+                <Pressable
+                  key={cat}
+                  style={[styles.filterButton, selectedFilter !== filterKey && styles.filterButtonInactive]}
+                  onPress={() => setSelectedFilter(filterKey)}
+                >
+                  <Text style={[styles.filterText, selectedFilter !== filterKey && styles.filterTextInactive]}>
+                    {cat} ({count})
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
         </ScrollView>
 
@@ -298,9 +284,9 @@ export default function IngredientsScreen() {
                 <View style={styles.ingredientHeader}>
                   <View style={styles.ingredientIconBadge}>
                     <Ionicons 
-                      name={ingredient.nutritional_values ? "nutrition" : "nutrition-outline"} 
+                      name="nutrition-outline" 
                       size={22} 
-                      color={ingredient.nutritional_values ? COLORS.primary : COLORS.textMuted} 
+                      color={ingredient.supplier ? COLORS.primary : COLORS.textMuted} 
                     />
                   </View>
                   <View style={styles.ingredientMainInfo}>
@@ -329,14 +315,19 @@ export default function IngredientsScreen() {
                     )}
                   </View>
                   <View style={styles.chevronColumn}>
-                    {ingredient.supplier && (
+                    {ingredient.supplier ? (
                       <View
                         style={[
                           styles.supplierColorBadge,
-                          { backgroundColor: ingredient.supplier.color || SUPPLIER_COLORS[0] },
+                          {
+                            backgroundColor:
+                              (ingredient.supplier.color && ingredient.supplier.color.trim())
+                                ? ingredient.supplier.color
+                                : SUPPLIER_COLORS[0],
+                          },
                         ]}
                       />
-                    )}
+                    ) : null}
                     <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} />
                   </View>
                 </View>

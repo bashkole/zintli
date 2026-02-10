@@ -25,7 +25,7 @@ REPORT_TYPES = [
 
 
 @router.get("/types")
-def list_report_types():
+def list_report_types(current_user: CurrentUser):
     return {"reportTypes": REPORT_TYPES}
 
 

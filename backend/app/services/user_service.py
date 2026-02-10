@@ -13,47 +13,52 @@ from app.models.user_location_assignment import UserLocationAssignment
 
 
 def _user_list_item(user: User) -> dict:
+    role = getattr(user, "role", None)
+    org = getattr(user, "organization", None)
     return {
         "id": str(user.id),
-        "email": user.email,
-        "firstName": user.first_name,
-        "lastName": user.last_name,
-        "isActive": user.is_active,
-        "emailVerified": user.email_verified,
-        "organizationId": str(user.organization_id),
-        "roleId": str(user.role_id),
-        "createdAt": user.created_at.isoformat() if user.created_at else None,
-        "role": {"id": str(user.role.id), "name": user.role.name, "description": user.role.description} if user.role else None,
-        "organization": {"id": str(user.organization.id), "name": user.organization.name, "isActive": user.organization.is_active} if user.organization else None,
+        "email": getattr(user, "email", "") or "",
+        "firstName": getattr(user, "first_name", "") or "",
+        "lastName": getattr(user, "last_name", "") or "",
+        "isActive": getattr(user, "is_active", True),
+        "emailVerified": getattr(user, "email_verified", False),
+        "organizationId": str(getattr(user, "organization_id", "")),
+        "roleId": str(getattr(user, "role_id", "")),
+        "createdAt": user.created_at.isoformat() if getattr(user, "created_at", None) else None,
+        "role": {"id": str(role.id), "name": getattr(role, "name", ""), "description": getattr(role, "description", None)} if role and getattr(role, "id", None) else None,
+        "organization": {"id": str(org.id), "name": getattr(org, "name", ""), "isActive": getattr(org, "is_active", True)} if org and getattr(org, "id", None) else None,
     }
 
 
 def _user_detail(user: User) -> dict:
     assignments = []
-    for a in user.location_assignments:
-        if not a.is_active:
+    for a in getattr(user, "location_assignments", []) or []:
+        if not getattr(a, "is_active", True):
             continue
+        loc = getattr(a, "location", None)
         assignments.append({
-            "id": str(a.id),
-            "locationId": str(a.location_id),
-            "assignedAt": a.assigned_at.isoformat() if a.assigned_at else None,
-            "locationName": a.location.name if a.location else None,
+            "id": str(getattr(a, "id", "")),
+            "locationId": str(getattr(a, "location_id", "")),
+            "assignedAt": a.assigned_at.isoformat() if getattr(a, "assigned_at", None) else None,
+            "locationName": getattr(loc, "name", None) if loc else None,
         })
+    role = getattr(user, "role", None)
+    org = getattr(user, "organization", None)
     return {
         "id": str(user.id),
-        "email": user.email,
-        "firstName": user.first_name,
-        "lastName": user.last_name,
-        "phone": user.phone,
-        "isActive": user.is_active,
-        "emailVerified": user.email_verified,
-        "organizationId": str(user.organization_id),
-        "roleId": str(user.role_id),
-        "createdAt": user.created_at.isoformat() if user.created_at else None,
-        "updatedAt": user.updated_at.isoformat() if user.updated_at else None,
-        "lastLoginAt": user.last_login_at.isoformat() if user.last_login_at else None,
-        "role": {"id": str(user.role.id), "name": user.role.name, "description": user.role.description} if user.role else None,
-        "organization": {"id": str(user.organization.id), "name": user.organization.name, "isActive": user.organization.is_active} if user.organization else None,
+        "email": getattr(user, "email", "") or "",
+        "firstName": getattr(user, "first_name", "") or "",
+        "lastName": getattr(user, "last_name", "") or "",
+        "phone": getattr(user, "phone", None),
+        "isActive": getattr(user, "is_active", True),
+        "emailVerified": getattr(user, "email_verified", False),
+        "organizationId": str(getattr(user, "organization_id", "")),
+        "roleId": str(getattr(user, "role_id", "")),
+        "createdAt": user.created_at.isoformat() if getattr(user, "created_at", None) else None,
+        "updatedAt": user.updated_at.isoformat() if getattr(user, "updated_at", None) else None,
+        "lastLoginAt": user.last_login_at.isoformat() if getattr(user, "last_login_at", None) else None,
+        "role": {"id": str(role.id), "name": getattr(role, "name", ""), "description": getattr(role, "description", None)} if role and getattr(role, "id", None) else None,
+        "organization": {"id": str(org.id), "name": getattr(org, "name", ""), "isActive": getattr(org, "is_active", True)} if org and getattr(org, "id", None) else None,
         "locationAssignments": assignments,
     }
 
@@ -184,6 +189,7 @@ def update_user(
     db: Session,
     user_id: UUID,
     organization_id: UUID,
+    assigned_by: UUID,
     first_name: str | None = None,
     last_name: str | None = None,
     phone: str | None = None,
@@ -215,7 +221,7 @@ def update_user(
         user.role_id = role_id
 
     if location_ids is not None:
-        for a in user.location_assignments:
+        for a in getattr(user, "location_assignments", []) or []:
             a.is_active = False
         for loc_id in location_ids:
             loc = db.query(Location).filter(Location.id == loc_id, Location.organization_id == organization_id).first()
@@ -238,6 +244,18 @@ def update_user(
 
     db.commit()
     db.refresh(user)
+    user = (
+        db.query(User)
+        .options(
+            joinedload(User.organization),
+            joinedload(User.role),
+            joinedload(User.location_assignments).joinedload(UserLocationAssignment.location),
+        )
+        .filter(User.id == user_id, User.organization_id == organization_id)
+        .first()
+    )
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     return _user_detail(user)
 
 
@@ -255,9 +273,31 @@ def list_roles(db: Session, organization_id: UUID) -> list[dict]:
     return [{"id": str(r.id), "name": r.name, "description": r.description} for r in roles]
 
 
+def delete_user(db: Session, user_id: UUID, organization_id: UUID) -> None:
+    """Soft-delete user (set is_active=False). Only for users in the same organization."""
+    user = (
+        db.query(User)
+        .filter(User.id == user_id, User.organization_id == organization_id)
+        .first()
+    )
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    user.is_active = False
+    db.commit()
+
+
 def list_locations(db: Session, organization_id: UUID) -> list[dict]:
     locs = db.query(Location).filter(Location.organization_id == organization_id, Location.is_active == True).all()
-    return [
-        {"id": str(l.id), "name": l.name, "address": l.address, "isActive": l.is_active, "organizationId": str(l.organization_id)}
-        for l in locs
-    ]
+    out = []
+    for l in locs:
+        addr = getattr(l, "address", None)
+        if not isinstance(addr, dict):
+            addr = {} if addr is None else {"value": str(addr)}
+        out.append({
+            "id": str(l.id),
+            "name": l.name,
+            "address": addr,
+            "isActive": l.is_active,
+            "organizationId": str(l.organization_id),
+        })
+    return out

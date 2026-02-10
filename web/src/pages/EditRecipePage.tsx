@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react"
 import { useParams, useNavigate, Link } from "react-router-dom"
 import { recipesApi, ingredientsApi, usersApi } from "@/api/client"
+import { useAuth } from "@/contexts/AuthContext"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Plus, Trash2 } from "lucide-react"
 import type { RecipeDetail } from "@/api/client"
 
@@ -13,10 +14,12 @@ type IngredientRow = { productId: string; quantity: string; unit: string; notes:
 export default function EditRecipePage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const { user } = useAuth()
   const [recipe, setRecipe] = useState<RecipeDetail | null>(null)
   const [products, setProducts] = useState<Array<{ id: string; name: string; unit: string }>>([])
   const [locations, setLocations] = useState<Array<{ id: string; name: string }>>([])
   const [loading, setLoading] = useState(true)
+  const [loadingIngredients, setLoadingIngredients] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [name, setName] = useState("")
@@ -31,12 +34,8 @@ export default function EditRecipePage() {
 
   useEffect(() => {
     if (!id) return
-    Promise.all([
-      recipesApi.get(id),
-      ingredientsApi.list({ limit: 500 }),
-      usersApi.locations(),
-    ])
-      .then(([r, ingData, locData]) => {
+    Promise.all([recipesApi.get(id), usersApi.locations()])
+      .then(([r, locData]) => {
         setRecipe(r)
         setName(r.name)
         setDescription(r.description ?? "")
@@ -56,12 +55,27 @@ export default function EditRecipePage() {
         setPrepTime(r.prepTime != null ? String(r.prepTime) : "")
         setCookTime(r.cookTime != null ? String(r.cookTime) : "")
         setDifficulty(r.difficulty ?? "")
-        setProducts(ingData.products.map((p) => ({ id: p.id, name: p.name, unit: p.unit })))
         setLocations(locData.map((l) => ({ id: l.id, name: l.name })))
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to load"))
       .finally(() => setLoading(false))
   }, [id])
+
+  useEffect(() => {
+    const orgId = recipe?.organizationId
+    if (!orgId) {
+      setProducts([])
+      return
+    }
+    setLoadingIngredients(true)
+    ingredientsApi
+      .list({ organizationId: orgId, limit: 500 })
+      .then((ingData) => {
+        setProducts(ingData.products.map((p) => ({ id: p.id, name: p.name, unit: p.unit })))
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load ingredients"))
+      .finally(() => setLoadingIngredients(false))
+  }, [recipe?.organizationId])
 
   const addIngredient = () => {
     setIngredients((prev) => [...prev, { productId: products[0]?.id ?? "", quantity: "1", unit: products[0]?.unit ?? "", notes: "" }])
@@ -157,8 +171,31 @@ export default function EditRecipePage() {
         <Card>
           <CardHeader>
             <CardTitle>Basic info</CardTitle>
+            <CardDescription>Organization and site (location) for this recipe.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <div>
+              <Label>Organization</Label>
+              <Input
+                value={user?.organization?.name ?? "—"}
+                readOnly
+                disabled
+                className="mt-1 bg-muted"
+              />
+            </div>
+            <div>
+              <Label>Site (location)</Label>
+              <select
+                value={locationId}
+                onChange={(e) => setLocationId(e.target.value)}
+                className="mt-1 h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm"
+              >
+                <option value="">None</option>
+                {locations.map((l) => (
+                  <option key={l.id} value={l.id}>{l.name}</option>
+                ))}
+              </select>
+            </div>
             <div>
               <Label>Name</Label>
               <Input value={name} onChange={(e) => setName(e.target.value)} required className="mt-1" />
@@ -171,19 +208,6 @@ export default function EditRecipePage() {
                 rows={2}
                 className="mt-1 flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm"
               />
-            </div>
-            <div>
-              <Label>Location</Label>
-              <select
-                value={locationId}
-                onChange={(e) => setLocationId(e.target.value)}
-                className="mt-1 h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm"
-              >
-                <option value="">None</option>
-                {locations.map((l) => (
-                  <option key={l.id} value={l.id}>{l.name}</option>
-                ))}
-              </select>
             </div>
             <div className="flex gap-4">
               <div>
@@ -217,12 +241,18 @@ export default function EditRecipePage() {
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle>Ingredients</CardTitle>
+            <div>
+              <CardTitle>Ingredients</CardTitle>
+              <CardDescription>
+                Replace any ingredient with an equivalent from the list when using this recipe at a different site or with different suppliers.
+              </CardDescription>
+            </div>
             <Button type="button" variant="outline" size="sm" onClick={addIngredient}>
               <Plus className="h-4 w-4" /> Add
             </Button>
           </CardHeader>
           <CardContent className="space-y-2">
+            {loadingIngredients && <p className="text-sm text-muted-foreground">Loading ingredients for this recipe&apos;s organization...</p>}
             {ingredients.map((ing, idx) => (
               <div key={idx} className="flex flex-wrap items-center gap-2">
                 <select

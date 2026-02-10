@@ -11,7 +11,8 @@ export default function EditUserScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const rawUserId = params.id as string;
-  const userId = Number.isNaN(Number(rawUserId)) ? String(rawUserId) : Number(rawUserId);
+  const userId = (rawUserId?.trim?.() ?? String(rawUserId)) as string | number;
+  const userIdStr = String(userId);
   
   const [userName, setUserName] = useState('');
   const [userEmail, setUserEmail] = useState('');
@@ -30,7 +31,7 @@ export default function EditUserScreen() {
     try {
       setLoading(true);
     const allUsers = await backendService.getUsers();
-      const user = allUsers.find((u) => String(u.id) === String(userId));
+      const user = allUsers.find((u) => String(u.id) === userIdStr);
     
     if (user) {
         const firstName =
@@ -50,7 +51,7 @@ export default function EditUserScreen() {
       setUserRole(user.role?.name || user.role || 'User');
         setSelectedOrgId(user.organization_id || user.raw?.organization_id || user.raw?.organizationId || null);
       } else {
-        console.warn('⚠️ User not found for editing:', userId);
+        console.warn('⚠️ User not found for editing:', userIdStr);
     }
     
     const orgs = await backendService.getOrganizations();
@@ -70,12 +71,12 @@ export default function EditUserScreen() {
     }
 
     try {
-      if (typeof userId !== 'number') {
+      if (userIdStr === undefined || userIdStr === null || userIdStr.trim?.() === '') {
         Alert.alert('Error', 'Invalid user ID');
         return;
       }
 
-      await backendService.updateUser(userId, {
+      await backendService.updateUser(userIdStr, {
         name: userName,
         email: userEmail,
         role: userRole,
@@ -97,7 +98,7 @@ export default function EditUserScreen() {
       itemName: userName,
       consequences: 'All data associated with this user will be removed.',
       onConfirm: async () => {
-        await backendService.deleteUser(userId as number);
+        await backendService.deleteUser(userIdStr);
         console.log('✅ User deleted');
         Alert.alert('Success', 'User deleted', [
           { text: 'OK', onPress: () => router.back() }

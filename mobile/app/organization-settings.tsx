@@ -10,7 +10,8 @@ export default function OrganizationSettingsScreen() {
   const router = useRouter();
   const [organizations, setOrganizations] = useState<any[]>([]);
   const [selectedOrg, setSelectedOrg] = useState<any | null>(null);
-  
+  const [usersCount, setUsersCount] = useState<number>(0);
+
   // Form fields
   const [orgName, setOrgName] = useState('');
   const [orgType, setOrgType] = useState('Restaurant');
@@ -21,12 +22,20 @@ export default function OrganizationSettingsScreen() {
     loadOrganizations();
   }, []);
 
+  useEffect(() => {
+    if (selectedOrg) {
+      backendService.getUsers().then((users) => setUsersCount(Array.isArray(users) ? users.length : 0));
+    }
+  }, [selectedOrg?.id]);
+
   const loadOrganizations = async () => {
     const orgs = await backendService.getOrganizations();
     setOrganizations(orgs);
     if (orgs.length > 0) {
       selectOrganization(orgs[0]);
     }
+    const users = await backendService.getUsers();
+    setUsersCount(Array.isArray(users) ? users.length : 0);
   };
 
   const selectOrganization = (org: any) => {
@@ -191,7 +200,7 @@ export default function OrganizationSettingsScreen() {
                 <Text style={styles.statLabel}>Total Sites</Text>
               </View>
               <View style={styles.statItem}>
-                <Text style={styles.statValue}>{selectedOrg?.users_count || 0}</Text>
+                <Text style={styles.statValue}>{usersCount}</Text>
                 <Text style={styles.statLabel}>Total Users</Text>
               </View>
               <View style={styles.statItem}>
@@ -206,6 +215,15 @@ export default function OrganizationSettingsScreen() {
             >
               <Ionicons name="location-outline" size={20} color={COLORS.primary} />
               <Text style={styles.manageSitesText}>Manage Sites</Text>
+              <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} />
+            </Pressable>
+
+            <Pressable 
+              style={styles.manageSitesButton}
+              onPress={() => router.push('/(auth)/users')}
+            >
+              <Ionicons name="people-outline" size={20} color={COLORS.primary} />
+              <Text style={styles.manageSitesText}>Manage Users</Text>
               <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} />
             </Pressable>
           </View>

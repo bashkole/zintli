@@ -13,7 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { Download, Upload } from "lucide-react"
+import { Download, Upload, FileDown } from "lucide-react"
 
 export default function IngredientsListPage() {
   const [items, setItems] = useState<IngredientListItem[]>([])
@@ -72,6 +72,29 @@ export default function IngredientsListPage() {
     }
   }
 
+  const INGREDIENT_CSV_HEADERS = [
+    "name", "description", "category", "sku", "unit", "is_active",
+    "organization_id",
+    "barcode", "tax_type",
+    "base_quantity", "base_unit", "equivalent_quantity", "equivalent_unit",
+    "calories", "protein", "carbs", "fat", "fiber", "sodium",
+    "pack_size", "pack_unit", "cost_per_pack", "preferred_supplier_id",
+    "package_variants",
+  ].join(",")
+  const INGREDIENT_CSV_EXAMPLE =
+    'Flour,"All-purpose flour",Dry stock,SKU-FLOUR,kg,true,,,high,1,kg,1000,g,364,10,76,1,2.7,2,12.5,kg,8.50,,"[{""barcode"":""1234567890123"",""size"":""1kg"",""price"":8.5}]"'
+
+  const handleDownloadTemplate = () => {
+    const csv = [INGREDIENT_CSV_HEADERS, INGREDIENT_CSV_EXAMPLE].join("\n")
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url
+    a.download = "ingredients-template.csv"
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
@@ -111,14 +134,18 @@ export default function IngredientsListPage() {
         <CardHeader>
           <CardTitle>Ingredient catalogue</CardTitle>
           <CardDescription>
-            Export or import ingredients as CSV for your organization. Export is scoped to your organisation; import creates or updates rows by name/SKU.
+            Export or import ingredients as CSV. Columns: name, description, category, sku, unit, is_active, organization_id, barcode, tax_type, base_quantity, base_unit, equivalent_quantity, equivalent_unit, calories, protein, carbs, fat, fiber, sodium, pack_size, pack_unit, cost_per_pack, preferred_supplier_id, package_variants (JSON). Use the template for correct shape.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-end gap-4">
           <div className="flex items-center gap-2">
+            <Button onClick={handleDownloadTemplate} variant="outline" size="sm">
+              <FileDown className="h-4 w-4" />
+              Download template
+            </Button>
             <Button onClick={handleExport} disabled={exporting} variant="outline" size="sm">
               <Download className="h-4 w-4" />
-              {exporting ? "Exporting..." : "Download CSV"}
+              {exporting ? "Exporting..." : "Export CSV"}
             </Button>
             <Label className="text-muted-foreground text-xs">
               <input

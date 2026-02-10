@@ -1,3 +1,5 @@
+import csv
+import io
 import logging
 from uuid import UUID, uuid4
 
@@ -9,6 +11,8 @@ from app.models.recipe import Recipe
 from app.models.product import Product
 
 logger = logging.getLogger(__name__)
+
+RECIPE_CSV_COLUMNS = ["name", "description", "servings", "prep_time", "cook_time", "difficulty", "instructions"]
 
 
 def _ingredient_to_json(item: dict) -> dict:
@@ -261,3 +265,134 @@ def delete_recipe(db: Session, recipe_id: UUID, organization_id: UUID) -> None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recipe not found")
     db.delete(r)
     db.commit()
+
+
+def copy_recipe(
+    db: Session,
+    recipe_id: UUID,
+    organization_id: UUID,
+    created_by: UUID,
+    location_id: UUID | None = None,
+) -> dict:
+    """Create a copy of a recipe. Ingredients are kept as-is (temporarily defined);
+    when editing, user can replace them with active ingredients available for the site."""
+    r = (
+        db.query(Recipe)
+        .filter(Recipe.id == recipe_id, Recipe.organization_id == organization_id)
+        .first()
+    )
+    if not r:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recipe not found")
+    ingredients = r.ingredients if isinstance(r.ingredients, list) else []
+    instructions = r.instructions if isinstance(r.instructions, list) else []
+    copy_name = (r.name or "").strip()
+    if not copy_name.lower().startswith("copy of "):
+        copy_name = f"Copy of {copy_name}"
+    new_location_id = location_id if location_id is not None else r.location_id
+    new_r = Recipe(
+        id=uuid4(),
+        organization_id=organization_id,
+        location_id=new_location_id,
+        name=copy_name,
+        description=r.description,
+        ingredients=[dict(ing) for ing in ingredients],
+        instructions=list(instructions),
+        servings=r.servings if r.servings is not None else 1,
+        prep_time=r.prep_time,
+        cook_time=r.cook_time,
+        difficulty=r.difficulty,
+        tags=list(r.tags) if r.tags else [],
+        is_shared=False,
+        version=1,
+        created_by=created_by,
+    )
+    db.add(new_r)
+    db.commit()
+    db.refresh(new_r)
+    return _recipe_detail(new_r)
+
+
+def import_recipes_from_csv(
+    db: Session,
+    organization_id: UUID,
+    created_by: UUID,
+    content: bytes,
+) -> dict:
+    """Import recipes from CSV. Columns: name, description, servings, prep_time, cook_time, difficulty, instructions (pipe-separated steps)."""
+    try:
+        text = content.decode("utf-8-sig").strip()
+    except UnicodeDecodeError:
+        try:
+            text = content.decode("utf-8").strip()
+        except UnicodeDecodeError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="File must be UTF-8 encoded",
+            )
+    if not text:
+        return {"created": 0, "errors": [], "message": "File is empty"}
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        return {"created": 0, "errors": [], "message": "No header row"}
+    fieldnames = [f.strip().lower().replace(" ", "_") for f in (reader.fieldnames or [])]
+    if "name" not in fieldnames:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="CSV must have a 'name' column",
+        )
+    created = 0
+    errors: list[dict] = []
+    for row_num, row in enumerate(reader, start=2):
+        raw = {k.strip().lower().replace(" ", "_"): v for k, v in row.items() if k}
+        name = (raw.get("name") or "").strip()
+        if not name:
+            continue
+        description = (raw.get("description") or "").strip() or None
+        servings_raw = (raw.get("servings") or "1").strip()
+        try:
+            servings = int(servings_raw) if servings_raw else 1
+        except ValueError:
+            servings = 1
+        prep_time = None
+        if raw.get("prep_time"):
+            try:
+                prep_time = int((raw.get("prep_time") or "").strip())
+            except (ValueError, TypeError):
+                pass
+        cook_time = None
+        if raw.get("cook_time"):
+            try:
+                cook_time = int((raw.get("cook_time") or "").strip())
+            except (ValueError, TypeError):
+                pass
+        difficulty = (raw.get("difficulty") or "").strip() or None
+        instructions_str = (raw.get("instructions") or "").strip()
+        instructions = [s.strip() for s in instructions_str.split("|") if s.strip()] if instructions_str else []
+        try:
+            r = Recipe(
+                id=uuid4(),
+                organization_id=organization_id,
+                location_id=None,
+                name=name,
+                description=description,
+                ingredients=[],
+                instructions=instructions,
+                servings=max(1, servings),
+                prep_time=prep_time,
+                cook_time=cook_time,
+                difficulty=difficulty,
+                tags=[],
+                is_shared=False,
+                version=1,
+                created_by=created_by,
+            )
+            db.add(r)
+            created += 1
+        except Exception as e:
+            errors.append({"row": row_num, "name": name, "error": str(e)})
+    db.commit()
+    return {
+        "created": created,
+        "errors": errors,
+        "message": f"Created {created} recipe(s)" + (f"; {len(errors)} row(s) had errors" if errors else ""),
+    }

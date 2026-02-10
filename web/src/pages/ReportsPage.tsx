@@ -13,7 +13,7 @@ export default function ReportsPage() {
   useEffect(() => {
     reportsApi
       .types()
-      .then((r) => setTypes(r.reportTypes))
+      .then((r) => setTypes(Array.isArray(r.reportTypes) ? r.reportTypes : []))
       .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load'))
       .finally(() => setLoading(false))
   }, [])

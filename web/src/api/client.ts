@@ -232,6 +232,17 @@ export interface IngredientListItem {
 
 export interface IngredientDetail extends IngredientListItem {
   updatedAt: string | null
+  barcode?: string | null
+  tax_type?: string | null
+  upc?: string | null
+  package_variants?: Array<{ barcode?: string; size?: string; price?: number }> | null
+  unit_equivalency?: { base_quantity?: number; base_unit?: string; equivalent_quantity?: number; equivalent_unit?: string } | null
+  nutritional_info?: { calories?: number; protein?: number; carbs?: number; fat?: number; fiber?: number; sodium?: number } | null
+  pack_size?: number | null
+  cost_per_pack?: number | null
+  pack_unit?: string | null
+  preferred_unit?: string | null
+  preferred_supplier_id?: string | null
 }
 
 export interface UnitOption {
@@ -240,11 +251,12 @@ export interface UnitOption {
 }
 
 export const ingredientsApi = {
-  list: async (params?: { search?: string; category?: string; includeInactive?: boolean; page?: number; limit?: number }) => {
+  list: async (params?: { search?: string; category?: string; includeInactive?: boolean; organizationId?: string; page?: number; limit?: number }) => {
     const sp = new URLSearchParams()
     if (params?.search) sp.set('search', params.search)
     if (params?.category) sp.set('category', params.category)
     if (params?.includeInactive) sp.set('includeInactive', 'true')
+    if (params?.organizationId) sp.set('organizationId', params.organizationId)
     if (params?.page) sp.set('page', String(params.page))
     if (params?.limit) sp.set('limit', String(params.limit))
     const res = await authFetch(`${API_BASE}/ingredients?${sp}`)
@@ -261,7 +273,24 @@ export const ingredientsApi = {
     if (!res.ok) throw new Error('Failed to fetch units')
     return res.json() as Promise<UnitOption[]>
   },
-  create: async (data: { name: string; description?: string; category: string; sku?: string; unit: string }) => {
+  create: async (data: {
+    name: string
+    description?: string | null
+    category: string
+    sku?: string | null
+    unit: string
+    barcode?: string | null
+    tax_type?: string | null
+    upc?: string | null
+    package_variants?: Array<{ barcode?: string; size?: string; price?: number }> | null
+    unit_equivalency?: { base_quantity?: number; base_unit?: string; equivalent_quantity?: number; equivalent_unit?: string } | null
+    nutritional_info?: { calories?: number; protein?: number; carbs?: number; fat?: number; fiber?: number; sodium?: number } | null
+    pack_size?: number | null
+    cost_per_pack?: number | null
+    pack_unit?: string | null
+    preferred_unit?: string | null
+    preferred_supplier_id?: string | null
+  }) => {
     const res = await authFetch(`${API_BASE}/ingredients`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -271,6 +300,17 @@ export const ingredientsApi = {
         category: data.category,
         sku: data.sku ?? null,
         unit: data.unit,
+        barcode: data.barcode ?? null,
+        tax_type: data.tax_type ?? null,
+        upc: data.upc ?? null,
+        package_variants: data.package_variants ?? null,
+        unit_equivalency: data.unit_equivalency ?? null,
+        nutritional_info: data.nutritional_info ?? null,
+        pack_size: data.pack_size ?? null,
+        cost_per_pack: data.cost_per_pack ?? null,
+        pack_unit: data.pack_unit ?? null,
+        preferred_unit: data.preferred_unit ?? null,
+        preferred_supplier_id: data.preferred_supplier_id ?? null,
       }),
     })
     if (!res.ok) {
@@ -279,7 +319,25 @@ export const ingredientsApi = {
     }
     return res.json() as Promise<IngredientDetail>
   },
-  update: async (id: string, data: { name?: string; description?: string; category?: string; sku?: string; unit?: string; isActive?: boolean }) => {
+  update: async (id: string, data: {
+    name?: string
+    description?: string | null
+    category?: string
+    sku?: string | null
+    unit?: string
+    isActive?: boolean
+    barcode?: string | null
+    tax_type?: string | null
+    upc?: string | null
+    package_variants?: Array<{ barcode?: string; size?: string; price?: number }> | null
+    unit_equivalency?: { base_quantity?: number; base_unit?: string; equivalent_quantity?: number; equivalent_unit?: string } | null
+    nutritional_info?: { calories?: number; protein?: number; carbs?: number; fat?: number; fiber?: number; sodium?: number } | null
+    pack_size?: number | null
+    cost_per_pack?: number | null
+    pack_unit?: string | null
+    preferred_unit?: string | null
+    preferred_supplier_id?: string | null
+  }) => {
     const res = await authFetch(`${API_BASE}/ingredients/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -290,6 +348,17 @@ export const ingredientsApi = {
         sku: data.sku,
         unit: data.unit,
         is_active: data.isActive,
+        barcode: data.barcode,
+        tax_type: data.tax_type,
+        upc: data.upc,
+        package_variants: data.package_variants,
+        unit_equivalency: data.unit_equivalency,
+        nutritional_info: data.nutritional_info,
+        pack_size: data.pack_size,
+        cost_per_pack: data.cost_per_pack,
+        pack_unit: data.pack_unit,
+        preferred_unit: data.preferred_unit,
+        preferred_supplier_id: data.preferred_supplier_id,
       }),
     })
     if (!res.ok) {
@@ -366,7 +435,20 @@ export const recipesApi = {
     if (!res.ok) throw new Error('Failed to fetch recipe')
     return res.json() as Promise<RecipeDetail>
   },
+  copy: async (id: string, options?: { locationId?: string | null }) => {
+    const res = await authFetch(`${API_BASE}/recipes/${id}/copy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ location_id: options?.locationId ?? null }),
+    })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.detail || 'Failed to copy recipe')
+    }
+    return res.json() as Promise<RecipeDetail>
+  },
   create: async (data: {
+    organizationId?: string | null
     name: string
     description?: string | null
     locationId?: string | null
@@ -383,6 +465,7 @@ export const recipesApi = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        organization_id: data.organizationId ?? null,
         name: data.name,
         description: data.description ?? null,
         location_id: data.locationId ?? null,
@@ -449,6 +532,17 @@ export const recipesApi = {
   delete: async (id: string) => {
     const res = await authFetch(`${API_BASE}/recipes/${id}`, { method: 'DELETE' })
     if (!res.ok) throw new Error('Failed to delete recipe')
+  },
+  importCsv: async (file: File): Promise<{ created: number; errors: Array<{ row: number; name: string; error: string }>; message: string }> => {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await authFetch(`${API_BASE}/recipes/import`, {
+      method: 'POST',
+      body: form,
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.detail || data.message || 'Import failed')
+    return data
   },
 }
 
@@ -658,11 +752,21 @@ export const ordersApi = {
   },
 }
 
+export interface DashboardCounts {
+  users: number
+  ingredients: number
+  recipes: number
+  suppliers: number
+  orders: number
+  locations: number
+  sites: Array<{ id: string; name: string }>
+}
+
 export const dashboardApi = {
   counts: async () => {
     const res = await authFetch(`${API_BASE}/dashboard/counts`)
     if (!res.ok) throw new Error('Failed to fetch dashboard counts')
-    return res.json() as Promise<{ users: number; ingredients: number; recipes: number; suppliers: number; orders: number }>
+    return res.json() as Promise<DashboardCounts>
   },
 }
 
@@ -695,6 +799,7 @@ export interface OrganizationSettings {
   name: string
   domain: string | null
   isActive: boolean
+  logoUrl?: string | null
 }
 
 export interface ProfileSettings {
@@ -712,7 +817,7 @@ export const settingsApi = {
     if (!res.ok) throw new Error('Failed to fetch organization')
     return res.json() as Promise<OrganizationSettings>
   },
-  updateOrganization: async (data: { name?: string; domain?: string | null }) => {
+  updateOrganization: async (data: { name?: string; domain?: string | null; logoUrl?: string | null }) => {
     const res = await authFetch(`${API_BASE}/settings/organization`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },

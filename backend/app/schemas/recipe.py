@@ -55,6 +55,7 @@ class RecipeDetailOut(BaseModel):
 
 
 class RecipeCreate(BaseModel):
+    organization_id: UUID | None = Field(None, description="Organization for the recipe; must be the current user's organization")
     name: str = Field(..., min_length=1)
     description: str | None = None
     location_id: UUID | None = None
@@ -66,6 +67,11 @@ class RecipeCreate(BaseModel):
     difficulty: str | None = Field(None, pattern="^(EASY|MEDIUM|HARD)$")
     tags: list[str] = Field(default_factory=list)
     is_shared: bool = False
+
+
+class RecipeCopyBody(BaseModel):
+    """Optional target site for the copy. Omit to keep the same site as the source."""
+    location_id: UUID | None = None
 
 
 class RecipeUpdate(BaseModel):

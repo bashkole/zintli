@@ -14,6 +14,9 @@ class OrganizationOut(BaseModel):
 class OrganizationUpdate(BaseModel):
     name: str | None = Field(None, min_length=1)
     domain: str | None = None
+    logo_url: str | None = Field(None, alias="logoUrl")
+
+    model_config = {"populate_by_name": True}
 
 
 class ProfileOut(BaseModel):

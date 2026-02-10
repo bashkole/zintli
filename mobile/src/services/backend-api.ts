@@ -1649,9 +1649,10 @@ class BackendAPIService {
     }
   }
 
-  async updateUser(id: number, data: any): Promise<User> {
+  async updateUser(id: string | number, data: any): Promise<User> {
     try {
       await this.ensureToken();
+      const idStr = String(id);
       // Transform frontend fields to API shape
       const body: any = {};
       if (data.name) {
@@ -1665,8 +1666,8 @@ class BackendAPIService {
       if (data.lastName !== undefined) body.last_name = data.lastName;
       if (data.email !== undefined) body.email = data.email;
       
-      const response = await apiService.apiRequest(API_ENDPOINTS.USERS.UPDATE(String(id)), {
-        method: 'PATCH',
+      const response = await apiService.apiRequest(API_ENDPOINTS.USERS.UPDATE(idStr), {
+        method: 'PUT',
         body,
       });
 
@@ -1676,20 +1677,20 @@ class BackendAPIService {
 
       // CRITICAL: Clear cache so next GET returns fresh data
       apiService.clearCache();
-      console.log(`✅ User ${id} updated in database, cache cleared`);
+      console.log(`✅ User ${idStr} updated in database, cache cleared`);
       return response.data;
     } catch (error: any) {
-      console.error(`❌ Failed to update user ${id}:`, error);
+      console.error(`❌ Failed to update user ${idStr}:`, error);
       throw error;
     }
   }
 
-  async deleteUser(id: number): Promise<void> {
+  async deleteUser(id: string | number): Promise<void> {
     try {
       await this.ensureToken();
-      console.log(`🗑️ Deleting user ${id} from database`);
-      
-      const response = await apiService.request(buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.USERS.UPDATE(String(id))), {
+      const idStr = String(id);
+      console.log(`🗑️ Deleting user ${idStr} from database`);
+      const response = await apiService.request(buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.USERS.DELETE(idStr)), {
         method: 'DELETE',
       });
 
@@ -1699,9 +1700,9 @@ class BackendAPIService {
 
       // CRITICAL: Clear cache so next GET returns fresh data
       apiService.clearCache();
-      console.log(`✅ User ${id} deleted from database, cache cleared`);
+      console.log(`✅ User ${idStr} deleted from database, cache cleared`);
     } catch (error: any) {
-      console.error(`❌ Failed to delete user ${id}:`, error);
+      console.error(`❌ Failed to delete user ${idStr}:`, error);
       throw error;
     }
   }
@@ -2146,7 +2147,14 @@ class BackendAPIService {
 
   async createSite(siteData: any): Promise<any> {
     await this.ensureToken();
-    const address = typeof siteData.address === 'object' ? siteData.address : { raw: siteData.address || '' };
+    const rawAddress = typeof siteData.address === 'string' ? siteData.address : (siteData.address?.raw ?? '');
+    const address = {
+      raw: rawAddress,
+      country: siteData.country ?? '',
+      region: siteData.region ?? '',
+      city: siteData.city ?? '',
+      postalCode: siteData.postalCode ?? siteData.postal_code ?? '',
+    };
     const response = await apiService.apiRequest(API_ENDPOINTS.LOCATIONS.CREATE, {
       method: 'POST',
       body: { name: siteData.name, address },
@@ -2158,6 +2166,25 @@ class BackendAPIService {
     }
 
     console.log(`✅ Site created successfully with ID: ${response.data?.id}`);
+    return response.data;
+  }
+
+  async updateSite(siteId: string, siteData: { name?: string; address?: Record<string, unknown>; isActive?: boolean }): Promise<any> {
+    await this.ensureToken();
+    const body: { name?: string; address?: Record<string, unknown>; isActive?: boolean } = {};
+    if (siteData.name !== undefined) body.name = siteData.name;
+    if (siteData.address !== undefined) body.address = siteData.address;
+    if (siteData.isActive !== undefined) body.isActive = siteData.isActive;
+    const response = await apiService.apiRequest(API_ENDPOINTS.LOCATIONS.UPDATE(siteId), {
+      method: 'PUT',
+      body,
+    });
+
+    if (!response.success) {
+      console.error('Failed to update site:', response.error);
+      throw new Error(response.error || 'Failed to update site');
+    }
+
     return response.data;
   }
 
