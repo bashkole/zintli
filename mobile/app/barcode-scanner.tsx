@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import COLORS from '../src/constants/colors';
+import backendService from '../src/services/backend-api';
 
 export default function BarcodeScannerScreen() {
   const router = useRouter();
@@ -38,40 +39,106 @@ export default function BarcodeScannerScreen() {
     );
   }
 
-  const handleBarcodeScanned = ({ type, data }: { type: string; data: string }) => {
+  const findProductByBarcode = async (barcode: string): Promise<{ id: string; name: string; unit: string } | null> => {
+    const ingredients = await backendService.getIngredients();
+    const list = Array.isArray(ingredients) ? ingredients : [];
+    for (const ing of list) {
+      if (ing.barcode === barcode) {
+        return {
+          id: String(ing.id),
+          name: ing.name || 'Unknown',
+          unit: ing.preferred_unit || (ing as any).unit || 'units',
+        };
+      }
+      const variants = (ing as any).variants || [];
+      for (const v of variants) {
+        if (v.barcode === barcode) {
+          return {
+            id: String(ing.id),
+            name: ing.name || 'Unknown',
+            unit: v.unit || ing.preferred_unit || (ing as any).unit || 'units',
+          };
+        }
+      }
+    }
+    return null;
+  };
+
+  const handleBarcodeScanned = async ({ type, data }: { type: string; data: string }) => {
     if (scanned) return;
-    
+
     setScanned(true);
     console.log(`📷 Barcode scanned: ${data} (${type})`);
 
     if (mode === 'add') {
-      // Add to shopping list
-      Alert.alert(
-        'Product Found',
-        `Barcode: ${data}\n\nWould you like to add this to your shopping list?`,
-        [
-          { text: 'Cancel', onPress: () => setScanned(false) },
-          {
-            text: 'Add to List',
-            onPress: () => {
-              console.log('✅ Adding product to shopping list:', data);
-              Alert.alert('Success', 'Product added to shopping list', [
-                { text: 'Scan Another', onPress: () => setScanned(false) },
-                { text: 'Done', onPress: () => router.back() }
-              ]);
-            }
-          },
-          {
-            text: 'Product Not Found',
-            onPress: () => {
-              router.push({
-                pathname: '/create-ingredient',
-                params: { scannedBarcode: data }
+      let product: { id: string; name: string; unit: string } | null = null;
+      try {
+        product = await findProductByBarcode(data);
+      } catch (e) {
+        console.error('Lookup failed:', e);
+      }
+
+      if (product) {
+        const listId = params.list_id as string | undefined;
+        const shoppingListCurrent = params.shopping_list === 'current';
+
+        const doAddToList = () => {
+          if (listId) {
+            backendService
+              .addShoppingListItem(listId, {
+                productId: product!.id,
+                quantity: 1,
+                unit: product!.unit,
+                notes: null,
+              })
+              .then(() => {
+                Alert.alert('Success', 'Product added to shopping list', [
+                  { text: 'Scan Another', onPress: () => setScanned(false) },
+                  { text: 'Done', onPress: () => router.back() },
+                ]);
+              })
+              .catch((err: any) => {
+                Alert.alert('Error', err?.message ?? 'Failed to add to list');
+                setScanned(false);
               });
-            }
+          } else {
+            router.replace({
+              pathname: '/shopping-list-new',
+              params: {
+                addScannedProductId: product!.id,
+                addScannedName: product!.name,
+                addScannedUnit: product!.unit,
+              },
+            });
           }
-        ]
-      );
+        };
+
+        Alert.alert(
+          'Product Found',
+          `${product.name}\n\nAdd to list?`,
+          [
+            { text: 'Cancel', onPress: () => setScanned(false) },
+            { text: 'Add to List', onPress: doAddToList },
+          ]
+        );
+      } else {
+        Alert.alert(
+          'Product Not Found',
+          `Barcode: ${data}\n\nCreate a new ingredient with this barcode?`,
+          [
+            { text: 'Cancel', onPress: () => setScanned(false) },
+            {
+              text: 'Create Item',
+              onPress: () => {
+                router.push({
+                  pathname: '/create-ingredient',
+                  params: { scannedBarcode: data },
+                });
+              },
+            },
+          ]
+        );
+      }
     } else if (mode === 'remove') {
       // Remove from shopping list
       Alert.alert(

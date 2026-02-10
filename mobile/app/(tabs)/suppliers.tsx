@@ -313,66 +313,47 @@ export default function SuppliersScreen() {
                     resizeMode="cover"
                   />
                 ) : (
-                  <Ionicons name="business" size={28} color={COLORS.primary} />
+                  <Ionicons name="business" size={22} color={COLORS.primary} />
                 )}
               </View>
               <View style={styles.supplierInfo}>
-                <Text style={styles.supplierName}>{supplier.name}</Text>
-                {supplier.country && (
-                  <View style={styles.contactRow}>
-                    <Ionicons name="location" size={14} color={COLORS.textMuted} />
-                    <Text style={styles.contactText}>{supplier.country}</Text>
-                  </View>
-                )}
+                <Text style={styles.supplierName} numberOfLines={1}>{supplier.name}</Text>
+                {supplier.country ? (
+                  <Text style={styles.contactText}>{supplier.country}</Text>
+                ) : null}
               </View>
               <View style={styles.actionIcons}>
-                {/* Only Edit button - card is clickable to view details */}
                 <Pressable 
                   onPress={(e) => {
-                    e.stopPropagation(); // Prevent card navigation
+                    e.stopPropagation();
                     handleEdit(supplier);
                   }} 
                   style={styles.iconButton}
                 >
-                  <Ionicons name="create-outline" size={20} color={COLORS.primary} />
+                  <Ionicons name="create-outline" size={18} color={COLORS.primary} />
                 </Pressable>
               </View>
             </View>
 
-            {/* Stats section removed - only show barcode */}
-
-            {/* Barcode Display */}
-            <View style={styles.barcodeSection}>
-              {supplier.account_barcode ? (
-                <Pressable 
-                  onPress={() => handleBarcodePress(supplier)}
-                  style={styles.barcodePressable}
-                >
-                  {supplier.account_barcode.length === 13 ? (
-                    <BarcodeDisplay 
-                      barcode={supplier.account_barcode} 
-                      width={180} 
-                      height={40}
-                      showText={true}
-                    />
-                  ) : (
-                    <View style={styles.barcodeContainer}>
-                      <Ionicons name="barcode" size={24} color={COLORS.primary} />
-                      <Text style={styles.barcodeText}>{supplier.account_barcode}</Text>
-                    </View>
-                  )}
-                  <Text style={styles.barcodeLabel}>Tap to scan at store</Text>
-                </Pressable>
-              ) : (
-                <>
-                  <View style={styles.barcodeContainer}>
-                    <Ionicons name="barcode" size={16} color={COLORS.textMuted} />
-                    <Text style={[styles.barcodeText, { color: COLORS.textMuted }]}>No barcode</Text>
-                  </View>
-                  <Text style={styles.barcodeLabel}>Add account to generate</Text>
-                </>
-              )}
-            </View>
+            {supplier.account_barcode ? (
+              <Pressable 
+                onPress={() => handleBarcodePress(supplier)}
+                style={styles.barcodePressable}
+              >
+                <BarcodeDisplay 
+                  barcode={String(supplier.account_barcode)} 
+                  width={140} 
+                  height={32}
+                  showText={true}
+                />
+                <Text style={styles.barcodeLabel}>Tap to scan at store</Text>
+              </Pressable>
+            ) : (
+              <View style={styles.barcodeRow}>
+                <Ionicons name="barcode" size={14} color={COLORS.textMuted} />
+                <Text style={[styles.barcodeText, styles.barcodeTextMuted]}>No barcode</Text>
+              </View>
+            )}
 
           </Pressable>
           );
@@ -428,123 +409,82 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   contentContainer: {
-    padding: 16,
+    padding: 12,
     paddingBottom: 80,
   },
   supplierCard: {
     backgroundColor: COLORS.backgroundLight,
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 16,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 10,
     borderWidth: 1,
     borderColor: COLORS.border,
-    gap: 16,
+    gap: 8,
   },
   supplierHeader: {
     flexDirection: 'row',
-    gap: 12,
+    alignItems: 'center',
+    gap: 10,
   },
   supplierIcon: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: COLORS.primary + '20',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   supplierLogo: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
   },
   supplierInfo: {
     flex: 1,
-    gap: 4,
+    minWidth: 0,
+    gap: 2,
   },
   supplierName: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '700',
     color: COLORS.foreground,
   },
   actionIcons: {
     flexDirection: 'row',
-    gap: 8,
     alignItems: 'center',
   },
   iconButton: {
-    padding: 8,
-  },
-  manageButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: COLORS.primary + '15',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: COLORS.primary,
-  },
-  manageButtonText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.primary,
-  },
-  contactRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    padding: 6,
   },
   contactText: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-  },
-  addressRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 6,
-    marginTop: 4,
-  },
-  addressText: {
-    flex: 1,
-    fontSize: 13,
+    fontSize: 12,
     color: COLORS.textSecondary,
   },
   barcodeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginTop: 4,
   },
   barcodeText: {
     fontSize: 11,
     fontFamily: 'monospace',
     color: COLORS.accent,
     fontWeight: '600',
+    flex: 1,
   },
-  barcodeSection: {
-    marginTop: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    backgroundColor: COLORS.backgroundLight,
-    borderRadius: 8,
-    alignItems: 'center',
+  barcodeTextMuted: {
+    color: COLORS.textMuted,
   },
   barcodePressable: {
     alignItems: 'center',
-    width: '100%',
-  },
-  barcodeContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 4,
+    alignSelf: 'stretch',
   },
   barcodeLabel: {
     fontSize: 10,
     color: COLORS.textMuted,
     textAlign: 'center',
+    marginTop: 2,
   },
   supplierStats: {
     flexDirection: 'row',

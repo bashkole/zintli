@@ -73,10 +73,10 @@ export default function EditRecipePage() {
   const updateIngredient = (idx: number, field: keyof IngredientRow, value: string) => {
     setIngredients((prev) => {
       const next = [...prev]
-      next[idx] = { ...next[idx], [field]: value }
+      next[idx] = { ...next[idx], [field]: field === "unit" ? value.toLowerCase() : value }
       if (field === "productId") {
         const p = products.find((x) => x.id === value)
-        if (p) next[idx].unit = p.unit
+        if (p) next[idx].unit = (p.unit || "").toLowerCase()
       }
       return next
     })
@@ -123,12 +123,12 @@ export default function EditRecipePage() {
         locationId: locationId || null,
         ingredients: ingList.map((i) => ({
           productId: i.productId,
-          quantity: parseFloat(i.quantity) || 0,
-          unit: i.unit,
+          quantity: Number(parseFloat(i.quantity)) || 0,
+          unit: (i.unit || "").trim().toLowerCase(),
           notes: i.notes.trim() || null,
         })),
         instructions: instList,
-        servings,
+        servings: Number(servings) || 1,
         prepTime: prepTime ? parseInt(prepTime, 10) : null,
         cookTime: cookTime ? parseInt(cookTime, 10) : null,
         difficulty: difficulty || null,
@@ -247,7 +247,7 @@ export default function EditRecipePage() {
                 />
                 <Input
                   value={ing.unit}
-                  onChange={(e) => updateIngredient(idx, "unit", e.target.value)}
+                  onChange={(e) => updateIngredient(idx, "unit", e.target.value.toLowerCase())}
                   required
                   className="w-20"
                   placeholder="Unit"

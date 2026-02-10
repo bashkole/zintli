@@ -94,11 +94,21 @@ def create_ingredient(
         unit=body.unit,
         description=body.description,
         sku=body.sku,
+        barcode=body.barcode,
+        tax_type=body.tax_type,
+        upc=body.upc,
+        package_variants=body.package_variants,
+        unit_equivalency=body.unit_equivalency,
+        nutritional_info=body.nutritional_info,
+        pack_size=body.pack_size,
+        cost_per_pack=body.cost_per_pack,
+        pack_unit=body.pack_unit,
+        preferred_unit=body.preferred_unit,
+        preferred_supplier_id=body.preferred_supplier_id,
     )
 
 
-@router.put("/{product_id}")
-def update_ingredient(
+def _update_ingredient_impl(
     product_id: UUID,
     body: ProductUpdate,
     db: DbSession,
@@ -114,7 +124,37 @@ def update_ingredient(
         sku=body.sku,
         unit=body.unit,
         is_active=body.is_active,
+        barcode=body.barcode,
+        tax_type=body.tax_type,
+        upc=body.upc,
+        package_variants=body.package_variants,
+        unit_equivalency=body.unit_equivalency,
+        nutritional_info=body.nutritional_info,
+        pack_size=body.pack_size,
+        cost_per_pack=body.cost_per_pack,
+        pack_unit=body.pack_unit,
+        preferred_unit=body.preferred_unit,
     )
+
+
+@router.put("/{product_id}")
+def update_ingredient_put(
+    product_id: UUID,
+    body: ProductUpdate,
+    db: DbSession,
+    current_user: CurrentUser,
+):
+    return _update_ingredient_impl(product_id, body, db, current_user)
+
+
+@router.patch("/{product_id}")
+def update_ingredient(
+    product_id: UUID,
+    body: ProductUpdate,
+    db: DbSession,
+    current_user: CurrentUser,
+):
+    return _update_ingredient_impl(product_id, body, db, current_user)
 
 
 @router.delete("/{product_id}")

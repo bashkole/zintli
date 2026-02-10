@@ -35,6 +35,7 @@ export function generateEAN13(accountNumber: string, supplierId: number): string
 
 /**
  * Calculate EAN-13 check digit (expects 12 data digits).
+ * Must match JsBarcode: even index (0,2,4...) * 1, odd index (1,3,5...) * 3.
  */
 export function calculateEAN13CheckDigit(code: string): number {
   let sum = 0;

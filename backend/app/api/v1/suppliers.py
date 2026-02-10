@@ -63,6 +63,7 @@ def create_supplier(
         description=body.description,
         is_active=body.is_active,
         opening_hours=body.opening_hours,
+        color=body.color,
     )
 
 
@@ -86,6 +87,7 @@ def update_supplier(
         is_active=body.is_active,
         opening_hours=body.opening_hours,
         logo_uri=body.logo_uri,
+        color=body.color,
     )
 
 

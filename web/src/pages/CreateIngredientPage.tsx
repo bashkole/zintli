@@ -28,11 +28,11 @@ export default function CreateIngredientPage() {
     setError(null);
     ingredientsApi
       .create({
-        name: form.name,
-        description: form.description || undefined,
-        category: form.category,
-        sku: form.sku || undefined,
-        unit: form.unit,
+        name: form.name.trim(),
+        description: form.description?.trim() || undefined,
+        category: form.category.trim(),
+        sku: form.sku?.trim() || undefined,
+        unit: (form.unit || "").trim().toLowerCase(),
       })
       .then(() => navigate("/ingredients"))
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to create ingredient"))

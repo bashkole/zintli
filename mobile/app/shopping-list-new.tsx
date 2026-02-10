@@ -2,7 +2,7 @@ import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert } from 
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
 import backendService from '../src/services/backend-api';
 
@@ -19,6 +19,11 @@ interface ShoppingItem {
 
 export default function ShoppingListNewScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{
+    addScannedProductId?: string;
+    addScannedName?: string;
+    addScannedUnit?: string;
+  }>();
   const [listName, setListName] = useState('');
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [selectedSupplierId, setSelectedSupplierId] = useState<number | null>(null);
@@ -62,6 +67,28 @@ export default function ShoppingListNewScreen() {
     loadIngredients();
   }, []);
 
+  useEffect(() => {
+    const id = params.addScannedProductId;
+    const name = params.addScannedName;
+    const unit = (params.addScannedUnit || 'units').toLowerCase();
+    if (id && name) {
+      setItems((prev) => [
+        ...prev,
+        {
+          ingredient_name: name,
+          quantity: '1',
+          unit,
+          in_supplier_catalog: false,
+        },
+      ]);
+      router.setParams({
+        addScannedProductId: '',
+        addScannedName: '',
+        addScannedUnit: '',
+      });
+    }
+  }, [params.addScannedProductId, params.addScannedName, params.addScannedUnit]);
+
   const loadIngredients = async () => {
     try {
       console.log('📦 Loading ingredients...');
@@ -83,7 +110,7 @@ export default function ShoppingListNewScreen() {
     const newItem: ShoppingItem = {
       ingredient_name: selectedIngredient.name,
       quantity: itemQuantity,
-      unit: selectedPackage?.unit || selectedIngredient.unit || 'units',
+      unit: (selectedPackage?.unit || selectedIngredient.unit || 'units').toLowerCase(),
       price: selectedPackage?.price || itemPrice,
       variant_size: selectedPackage?.size_label || itemSize,
       in_supplier_catalog: selectedIngredient.in_catalog || false,

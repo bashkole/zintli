@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
+import { SUPPLIER_COLORS } from '../src/constants/supplierColors';
 import backendService from '../src/services/backend-api';
 import BarcodeDisplay from '../src/components/BarcodeDisplay';
 import BarcodeOverlay from '../src/components/BarcodeOverlay';
@@ -27,6 +28,7 @@ export default function SupplierDetailScreen() {
   const [accounts, setAccounts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingHours, setEditingHours] = useState(false);
+  const [supplierColor, setSupplierColor] = useState<string | null>(null);
   const [barcodeOverlay, setBarcodeOverlay] = useState<{ visible: boolean; barcode: string; supplierName: string; supplierId?: string }>({
     visible: false,
     barcode: '',
@@ -66,6 +68,7 @@ export default function SupplierDetailScreen() {
       }
       const parsed = parseSupplierDescription(detail.description || '');
       const openingHours = detail.openingHours ?? detail.opening_hours;
+      setSupplierColor(detail.color ?? null);
       setSupplier({
         ...detail,
         opening_hours: openingHours,
@@ -190,6 +193,21 @@ export default function SupplierDetailScreen() {
     );
   };
 
+  const handleSaveColor = async (color: string | null) => {
+    try {
+      await backendService.updateSupplier(supplierId, {
+        name: supplier.name,
+        opening_hours: supplier.openingHours ?? supplier.opening_hours,
+        color: color ?? undefined,
+      });
+      setSupplierColor(color);
+      setSupplier((s) => (s ? { ...s, color: color ?? undefined } : s));
+      Alert.alert('Success', 'Supplier color saved');
+    } catch (error: any) {
+      Alert.alert('Error', error.message || 'Failed to save color');
+    }
+  };
+
   const handleSaveHours = async () => {
     try {
       await backendService.updateSupplier(supplierId, {
@@ -260,6 +278,7 @@ export default function SupplierDetailScreen() {
             address: supplier.address,
             country: supplier.country,
             region: supplier.region,
+            color: supplier.color ?? undefined,
           }
         })}>
           <Ionicons name="create-outline" size={24} color={COLORS.primary} />
@@ -267,6 +286,29 @@ export default function SupplierDetailScreen() {
       </View>
 
       <ScrollView style={styles.content}>
+        {/* Supplier Color */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Supplier Color</Text>
+          <Text style={styles.colorHelpText}>Badge shown next to ingredients from this supplier</Text>
+          <View style={styles.colorGrid}>
+            {SUPPLIER_COLORS.map((hex) => (
+              <Pressable
+                key={hex}
+                onPress={() => handleSaveColor(supplierColor === hex ? null : hex)}
+                style={[
+                  styles.colorSwatch,
+                  { backgroundColor: hex },
+                  supplierColor === hex && styles.colorSwatchSelected,
+                ]}
+              >
+                {supplierColor === hex && (
+                  <Ionicons name="checkmark" size={16} color="#fff" style={styles.colorCheck} />
+                )}
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
         {/* Contact Info */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Contact Information</Text>
@@ -348,16 +390,12 @@ export default function SupplierDetailScreen() {
                             supplierId: supplierId,
                           })}
                         >
-                          {accountBarcode.length === 13 ? (
-                            <BarcodeDisplay
-                              barcode={accountBarcode}
-                              width={120}
-                              height={30}
-                              showText={true}
-                            />
-                          ) : (
-                            <Text style={styles.barcodeText}>{accountBarcode}</Text>
-                          )}
+                          <BarcodeDisplay
+                            barcode={accountBarcode}
+                            width={120}
+                            height={30}
+                            showText={true}
+                          />
                           <Text style={styles.showBarcodeHint}>Tap to show at store</Text>
                         </Pressable>
                       ) : null}
@@ -524,6 +562,33 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.foreground,
     marginBottom: 12,
+  },
+  colorHelpText: {
+    fontSize: 13,
+    color: COLORS.textMuted,
+    marginBottom: 12,
+  },
+  colorGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  colorSwatch: {
+    width: 26,
+    height: 26,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  colorSwatchSelected: {
+    borderColor: COLORS.foreground,
+  },
+  colorCheck: {
+    textShadowColor: 'rgba(0,0,0,0.5)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
   },
   contactItem: {
     flexDirection: 'row',

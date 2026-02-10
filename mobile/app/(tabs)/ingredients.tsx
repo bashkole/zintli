@@ -1,6 +1,7 @@
 import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert, RefreshControl } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import { SUPPLIER_COLORS } from '../../src/constants/supplierColors';
 import { useRouter, useFocusEffect } from 'expo-router';
 import COLORS from '../../src/constants/colors';
 import React, { useState, useEffect } from 'react';
@@ -298,12 +299,19 @@ export default function IngredientsScreen() {
                   <View style={styles.ingredientIconBadge}>
                     <Ionicons 
                       name={ingredient.nutritional_values ? "nutrition" : "nutrition-outline"} 
-                      size={24} 
+                      size={22} 
                       color={ingredient.nutritional_values ? COLORS.primary : COLORS.textMuted} 
                     />
                   </View>
                   <View style={styles.ingredientMainInfo}>
-                    <Text style={styles.ingredientName}>{ingredient.name}</Text>
+                    <View style={styles.ingredientNameRow}>
+                      <Text style={styles.ingredientName}>{ingredient.name}</Text>
+                      {!ingredient.supplier && (
+                        <View style={styles.strandedBadge} accessibilityLabel="Supplier stranded">
+                          <Ionicons name="help-circle" size={18} color={COLORS.textMuted} />
+                        </View>
+                      )}
+                    </View>
                     <Text style={styles.ingredientMeta}>
                       {ingredient.category} • {ingredient.preferred_unit}
                     </Text>
@@ -312,7 +320,7 @@ export default function IngredientsScreen() {
                     {ingredient.supplier ? (
                       <>
                         <Text style={styles.costValue}>
-                          ${ingredient.supplier.unit_cost.toFixed(2)}
+                          ${(ingredient.supplier.unit_cost ?? 0).toFixed(2)}
                         </Text>
                         <Text style={styles.costUnit}>/{ingredient.preferred_unit}</Text>
                       </>
@@ -320,7 +328,17 @@ export default function IngredientsScreen() {
                       <Text style={styles.noCost}>No cost</Text>
                     )}
                   </View>
-                  <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} />
+                  <View style={styles.chevronColumn}>
+                    {ingredient.supplier && (
+                      <View
+                        style={[
+                          styles.supplierColorBadge,
+                          { backgroundColor: ingredient.supplier.color || SUPPLIER_COLORS[0] },
+                        ]}
+                      />
+                    )}
+                    <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} />
+                  </View>
                 </View>
                 {ingredient.supplier && (
                   <View style={styles.ingredientFooter}>
@@ -484,6 +502,14 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 4,
   },
+  ingredientNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  strandedBadge: {
+    opacity: 0.9,
+  },
   ingredientName: {
     fontSize: 18,
     fontWeight: '700',
@@ -496,6 +522,16 @@ const styles = StyleSheet.create({
   ingredientCostBadge: {
     alignItems: 'flex-end',
     gap: 2,
+  },
+  chevronColumn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  supplierColorBadge: {
+    width: 15,
+    height: 15,
+    borderRadius: 8,
   },
   costValue: {
     fontSize: 18,

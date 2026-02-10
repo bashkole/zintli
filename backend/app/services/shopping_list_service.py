@@ -204,7 +204,7 @@ def add_item(
         shopping_list_id=list_id,
         product_id=product_id,
         quantity=quantity,
-        unit=unit.strip(),
+        unit=(unit or "").strip().lower(),
         notes=notes.strip() if notes else None,
         checked=False,
         sort_order=max_order,
@@ -242,7 +242,7 @@ def update_item(
     if quantity is not None:
         item.quantity = quantity
     if unit is not None:
-        item.unit = unit.strip()
+        item.unit = (unit or "").strip().lower()
     if notes is not None:
         item.notes = notes.strip() or None
     if checked is not None:

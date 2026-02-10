@@ -20,6 +20,7 @@ class Supplier(Base):
     description = Column(String(2000), nullable=True)
     logo_uri = Column(String(500), nullable=True)
     opening_hours = Column(JSON, nullable=True)
+    color = Column(String(7), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

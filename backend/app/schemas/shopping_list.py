@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ShoppingListItemOut(BaseModel):
@@ -27,6 +27,14 @@ class ShoppingListItemCreate(BaseModel):
 
     model_config = {"populate_by_name": True}
 
+    @field_validator("unit", mode="before")
+    @classmethod
+    def unit_lowercase(cls, v: str) -> str:
+        if v is None:
+            return v
+        s = (v or "").strip().lower()
+        return s if s else v
+
 
 class ShoppingListItemUpdate(BaseModel):
     quantity: Decimal | None = Field(None, gt=0)
@@ -36,6 +44,14 @@ class ShoppingListItemUpdate(BaseModel):
     sort_order: int | None = None
 
     model_config = {"populate_by_name": True}
+
+    @field_validator("unit", mode="before")
+    @classmethod
+    def unit_lowercase(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = (v or "").strip().lower()
+        return s if s else None
 
 
 class ShoppingListListOut(BaseModel):

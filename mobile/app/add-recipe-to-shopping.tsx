@@ -13,6 +13,7 @@ interface ResolvedItem {
   unit: string;
   notes?: string;
   status: 'ready' | 'create';
+  supplierStranded?: boolean;
 }
 
 const COMMON_UNITS = ['g', 'kg', 'ml', 'l', 'unit', 'oz', 'lb', 'cup', 'tbsp', 'tsp'];
@@ -91,6 +92,7 @@ export default function AddRecipeToShoppingScreen() {
             unit,
             notes,
             status: 'ready' as const,
+            supplierStranded: !prod.supplier,
           };
         }
         return {
@@ -155,6 +157,7 @@ export default function AddRecipeToShoppingScreen() {
         unit: createUnit,
         notes: next[idx].notes,
         status: 'ready',
+        supplierStranded: true,
       };
       setItems(next);
       setCreateModalIndex(null);
@@ -233,7 +236,14 @@ export default function AddRecipeToShoppingScreen() {
           {items.map((item, index) => (
             <View key={index} style={[styles.itemCard, item.status === 'create' && styles.itemCardNeedsCreate]}>
               <View style={styles.itemInfo}>
-                <Text style={styles.itemName}>{item.productName}</Text>
+                <View style={styles.itemNameRow}>
+                  <Text style={styles.itemName}>{item.productName}</Text>
+                  {item.supplierStranded && (
+                    <View style={styles.strandedBadge} accessibilityLabel="Supplier stranded">
+                      <Ionicons name="help-circle" size={18} color={COLORS.textMuted} />
+                    </View>
+                  )}
+                </View>
                 <Text style={styles.itemQty}>
                   {item.quantity} {item.unit}
                   {item.notes ? ` (${item.notes})` : ''}
@@ -419,7 +429,9 @@ const styles = StyleSheet.create({
   },
   itemCardNeedsCreate: { borderColor: COLORS.accent, borderStyle: 'dashed' },
   itemInfo: { flex: 1 },
+  itemNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   itemName: { fontSize: 16, fontWeight: '600', color: COLORS.foreground },
+  strandedBadge: { opacity: 0.9 },
   itemQty: { fontSize: 14, color: COLORS.textSecondary, marginTop: 4 },
   createBtn: {
     backgroundColor: COLORS.primary,

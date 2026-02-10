@@ -13,6 +13,7 @@ interface RecipeIngredient {
   quantity: number;
   unit: string;
   notes?: string;
+  supplierStranded?: boolean;
 }
 
 export default function EditRecipeScreen() {
@@ -36,6 +37,9 @@ export default function EditRecipeScreen() {
   const [newIngQty, setNewIngQty] = useState('');
   const [newIngUnit, setNewIngUnit] = useState('g');
   const [ingredientSearch, setIngredientSearch] = useState('');
+  const [needNewSupplier, setNeedNewSupplier] = useState(false);
+  const [newSupplierName, setNewSupplierName] = useState('');
+  const [suppliers, setSuppliers] = useState<any[]>([]);
 
   const commonUnits = ['g', 'kg', 'ml', 'l', 'unit', 'oz', 'lb', 'cup', 'tbsp', 'tsp'];
 
@@ -46,10 +50,15 @@ export default function EditRecipeScreen() {
   useEffect(() => {
     const load = async () => {
       try {
-        const list = await backendService.getIngredients();
-        setAvailableIngredients(Array.isArray(list) ? list : []);
+        const [ingList, supList] = await Promise.all([
+          backendService.getIngredients(),
+          backendService.getSuppliers(),
+        ]);
+        setAvailableIngredients(Array.isArray(ingList) ? ingList : []);
+        setSuppliers(Array.isArray(supList) ? supList : []);
       } catch {
         setAvailableIngredients([]);
+        setSuppliers([]);
       }
     };
     load();
@@ -88,6 +97,7 @@ export default function EditRecipeScreen() {
           quantity: i.quantity ?? 1,
           unit: i.unit ?? 'unit',
           notes: i.notes,
+          supplierStranded: p ? !p.supplier : false,
         };
       }));
       setInstructions(Array.isArray(recipe.instructions) ? recipe.instructions : []);
@@ -100,11 +110,13 @@ export default function EditRecipeScreen() {
     setNewIngQty('');
     setNewIngUnit('g');
     setIngredientSearch('');
+    setNeedNewSupplier(false);
+    setNewSupplierName('');
   };
 
-  const confirmAddIngredient = () => {
-    if (!selectedProduct || !newIngQty.trim()) {
-      Alert.alert('Validation', 'Select an ingredient and enter quantity');
+  const confirmAddIngredient = async () => {
+    if (!newIngQty.trim()) {
+      Alert.alert('Validation', 'Enter quantity');
       return;
     }
     const qty = parseFloat(newIngQty);
@@ -112,17 +124,54 @@ export default function EditRecipeScreen() {
       Alert.alert('Validation', 'Enter a valid quantity');
       return;
     }
-    const unit = newIngUnit || (selectedProduct.preferred_unit || selectedProduct.unit || 'g');
-    setIngredients([
-      ...ingredients,
-      {
-        productId: String(selectedProduct.id ?? selectedProduct.pk),
-        productName: selectedProduct.name || 'Unknown',
-        quantity: qty,
+    const unit = (newIngUnit || 'g').toLowerCase();
+
+    if (selectedProduct) {
+      setIngredients([
+        ...ingredients,
+        {
+          productId: String(selectedProduct.id ?? selectedProduct.pk),
+          productName: selectedProduct.name || 'Unknown',
+          quantity: qty,
+          unit: unit || (selectedProduct.preferred_unit || selectedProduct.unit || 'g').toLowerCase(),
+        },
+      ]);
+      setShowIngredientModal(false);
+      return;
+    }
+
+    const newName = ingredientSearch.trim();
+    if (!newName) {
+      Alert.alert('Validation', 'Select an ingredient from the list or type a name to create new');
+      return;
+    }
+
+    try {
+      if (needNewSupplier && newSupplierName.trim()) {
+        await backendService.createSupplierSimple({ name: newSupplierName.trim() });
+        const updated = await backendService.getSuppliers();
+        setSuppliers(Array.isArray(updated) ? updated : []);
+      }
+      const created = await backendService.createProductSimple({
+        name: newName,
+        category: 'Other',
         unit,
-      },
-    ]);
-    setShowIngredientModal(false);
+      });
+      setIngredients([
+        ...ingredients,
+        {
+          productId: created.id,
+          productName: newName,
+          quantity: qty,
+          unit,
+          supplierStranded: true,
+        },
+      ]);
+      setAvailableIngredients((prev) => [...prev, { id: created.id, name: newName, unit }]);
+      setShowIngredientModal(false);
+    } catch (e: any) {
+      Alert.alert('Error', e.message || 'Failed to create ingredient');
+    }
   };
 
   const removeIngredient = (index: number) => {
@@ -159,8 +208,8 @@ export default function EditRecipeScreen() {
         version,
         ingredients: ingredients.map(i => ({
           product_id: i.productId,
-          quantity: i.quantity,
-          unit: i.unit,
+          quantity: Number(i.quantity),
+          unit: (i.unit || '').toLowerCase(),
           notes: i.notes ?? null,
         })),
         instructions: instructions.filter(s => s.trim()).length > 0 ? instructions.filter(s => s.trim()) : ['Add instructions'],
@@ -289,7 +338,14 @@ export default function EditRecipeScreen() {
           {ingredients.map((ing, index) => (
             <View key={index} style={styles.ingredientRow}>
               <View style={styles.ingredientInfo}>
-                <Text style={styles.ingredientName}>{ing.productName}</Text>
+                <View style={styles.ingredientNameRow}>
+                  <Text style={styles.ingredientName}>{ing.productName}</Text>
+                  {ing.supplierStranded && (
+                    <View style={styles.strandedBadge} accessibilityLabel="Supplier stranded">
+                      <Ionicons name="help-circle" size={18} color={COLORS.textMuted} />
+                    </View>
+                  )}
+                </View>
                 <Text style={styles.ingredientQty}>{ing.quantity} {ing.unit}</Text>
               </View>
               <Pressable onPress={() => removeIngredient(index)}>
@@ -343,12 +399,20 @@ export default function EditRecipeScreen() {
                   <Pressable
                     key={p.id ?? p.pk}
                     style={[styles.ingredientOption, selectedProduct && String(selectedProduct.id ?? selectedProduct.pk) === String(p.id ?? p.pk) && styles.ingredientOptionActive]}
-                    onPress={() => setSelectedProduct(p)}
+                    onPress={() => { setSelectedProduct(p); setIngredientSearch(''); }}
                   >
                     <Text style={styles.ingredientOptionText}>{p.name}</Text>
                     <Text style={styles.ingredientOptionUnit}>{p.preferred_unit || p.unit || ''}</Text>
                   </Pressable>
                 ))}
+                {ingredientSearch.trim() && !filteredIngredients.some((p: any) => (p.name || '').toLowerCase() === ingredientSearch.trim().toLowerCase()) && (
+                  <View style={styles.createNewHint}>
+                    <Ionicons name="add-circle-outline" size={18} color={COLORS.primary} />
+                    <Text style={styles.createNewHintText}>
+                      Create "{ingredientSearch.trim()}" as new ingredient (supplier stranded)
+                    </Text>
+                  </View>
+                )}
               </ScrollView>
               <View style={styles.row}>
                 <View style={[styles.inputContainer, styles.flex1]}>
@@ -377,12 +441,31 @@ export default function EditRecipeScreen() {
                   </View>
                 </View>
               </View>
+              {!selectedProduct && ingredientSearch.trim() && (
+                <>
+                  <Pressable style={styles.checkRow} onPress={() => setNeedNewSupplier(!needNewSupplier)}>
+                    <Ionicons name={needNewSupplier ? 'checkbox' : 'square-outline'} size={24} color={COLORS.primary} />
+                    <Text style={styles.checkLabel}>Assign supplier (optional)</Text>
+                  </Pressable>
+                  {needNewSupplier && (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Supplier name"
+                      placeholderTextColor={COLORS.textMuted}
+                      value={newSupplierName}
+                      onChangeText={setNewSupplierName}
+                    />
+                  )}
+                </>
+              )}
               <View style={styles.modalFooter}>
                 <Pressable style={styles.modalBtnSecondary} onPress={() => setShowIngredientModal(false)}>
                   <Text style={styles.modalBtnTextSecondary}>Cancel</Text>
                 </Pressable>
                 <Pressable style={styles.modalBtnPrimary} onPress={confirmAddIngredient}>
-                  <Text style={styles.modalBtnTextPrimary}>Add</Text>
+                  <Text style={styles.modalBtnTextPrimary}>
+                    {selectedProduct ? 'Add' : ingredientSearch.trim() ? 'Create & Add' : 'Add'}
+                  </Text>
                 </Pressable>
               </View>
             </Pressable>
@@ -508,7 +591,9 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   ingredientInfo: { flex: 1 },
+  ingredientNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   ingredientName: { fontSize: 16, fontWeight: '600', color: COLORS.foreground },
+  strandedBadge: { opacity: 0.9 },
   ingredientQty: { fontSize: 14, color: COLORS.textSecondary, marginTop: 4 },
   addButton: {
     flexDirection: 'row',
@@ -556,6 +641,10 @@ const styles = StyleSheet.create({
   ingredientOptionActive: { borderColor: COLORS.primary, backgroundColor: COLORS.primary + '15' },
   ingredientOptionText: { fontSize: 16, color: COLORS.foreground },
   ingredientOptionUnit: { fontSize: 14, color: COLORS.textMuted },
+  createNewHint: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, backgroundColor: COLORS.primary + '12', borderRadius: 8, marginTop: 8 },
+  createNewHintText: { flex: 1, fontSize: 14, color: COLORS.primary },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
+  checkLabel: { fontSize: 15, color: COLORS.foreground },
   unitRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
   unitChip: {
     paddingVertical: 6,

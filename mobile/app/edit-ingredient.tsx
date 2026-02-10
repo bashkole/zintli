@@ -29,6 +29,8 @@ export default function EditIngredientScreen() {
   const [protein, setProtein] = useState('');
   const [carbs, setCarbs] = useState('');
   const [fat, setFat] = useState('');
+  const [fiber, setFiber] = useState('');
+  const [sodium, setSodium] = useState('');
   
   // Main ingredient barcode
   const [mainBarcode, setMainBarcode] = useState('');
@@ -158,15 +160,17 @@ export default function EditIngredientScreen() {
           setProtein(ingredient.nutritional_values.protein?.toString() || '');
           setCarbs(ingredient.nutritional_values.carbs?.toString() || '');
           setFat(ingredient.nutritional_values.fat?.toString() || '');
+          setFiber(ingredient.nutritional_values.fiber?.toString() || '');
+          setSodium(ingredient.nutritional_values.sodium?.toString() || '');
           console.log('📖 Set nutritional values:', ingredient.nutritional_values);
         }
         
         // Variants
         if (ingredient.variants && ingredient.variants.length > 0) {
           setVariants(ingredient.variants.map(v => ({
-            barcode: v.barcode,
-            size: v.size,
-            price: v.price.toString(),
+            barcode: v.barcode ?? '',
+            size: v.size ?? '',
+            price: typeof v.price === 'number' ? String(v.price) : (v.price ?? ''),
           })));
           setHasBarcode(true);
           console.log('📖 Set variants:', ingredient.variants);
@@ -224,7 +228,7 @@ export default function EditIngredientScreen() {
     try {
       const updateData: any = {
         name: ingredientName.trim(),
-        preferred_unit: preferredUnit,
+        preferred_unit: (preferredUnit || '').toLowerCase(),
         barcode: mainBarcode || undefined,
       };
 
@@ -232,9 +236,9 @@ export default function EditIngredientScreen() {
       if (equivalentQuantity && equivalentUnit) {
         updateData.conversion = {
           base_quantity: parseFloat(baseQuantity) || 1,
-          base_unit: preferredUnit,
+          base_unit: (preferredUnit || '').toLowerCase(),
           equivalent_quantity: parseFloat(equivalentQuantity),
-          equivalent_unit: equivalentUnit,
+          equivalent_unit: (equivalentUnit || '').toLowerCase(),
         };
       }
 
@@ -243,7 +247,7 @@ export default function EditIngredientScreen() {
           id: preferredSupplierId || undefined,
           name: suppliers.find(s => s.id === preferredSupplierId)?.name || '',
           pack_size: parseFloat(packSize) || 0,
-          pack_unit: preferredUnit, // Use preferred unit for pack unit
+          pack_unit: (preferredUnit || '').toLowerCase(),
           cost_per_pack: parseFloat(packCost) || 0,
           unit_cost: (packSize && packCost) ? parseFloat(packCost) / parseFloat(packSize) : 0,
         };
@@ -251,12 +255,14 @@ export default function EditIngredientScreen() {
 
       updateData.tax_type = taxType;
 
-      if (calories || protein || carbs || fat) {
+      if (calories || protein || carbs || fat || fiber || sodium) {
         updateData.nutritional_values = {
           calories: parseFloat(calories) || 0,
           protein: parseFloat(protein) || 0,
           carbs: parseFloat(carbs) || 0,
           fat: parseFloat(fat) || 0,
+          fiber: fiber ? parseFloat(fiber) : undefined,
+          sodium: sodium ? parseFloat(sodium) : undefined,
         };
       }
 
@@ -443,7 +449,8 @@ export default function EditIngredientScreen() {
               placeholder="g"
               placeholderTextColor={COLORS.textMuted}
               value={equivalentUnit}
-              onChangeText={setEquivalentUnit}
+              onChangeText={(v) => setEquivalentUnit(v.toLowerCase())}
+              autoCapitalize="none"
             />
           </View>
         </View>
@@ -692,6 +699,30 @@ export default function EditIngredientScreen() {
                 placeholderTextColor={COLORS.textMuted}
                 value={fat}
                 onChangeText={setFat}
+                keyboardType="decimal-pad"
+              />
+            </View>
+          </View>
+          <View style={styles.row}>
+            <View style={[styles.inputContainer, styles.flex1]}>
+              <Text style={styles.label}>Fiber (g)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="2.5"
+                placeholderTextColor={COLORS.textMuted}
+                value={fiber}
+                onChangeText={setFiber}
+                keyboardType="decimal-pad"
+              />
+            </View>
+            <View style={[styles.inputContainer, styles.flex1]}>
+              <Text style={styles.label}>Sodium (mg)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="400"
+                placeholderTextColor={COLORS.textMuted}
+                value={sodium}
+                onChangeText={setSodium}
                 keyboardType="decimal-pad"
               />
             </View>

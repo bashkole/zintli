@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import COLORS from '../src/constants/colors';
+import { SUPPLIER_COLORS } from '../src/constants/supplierColors';
 import backendService from '../src/services/backend-api';
 import { CountryRegionPicker } from '../src/components/CountryRegionPicker';
 
@@ -23,25 +24,86 @@ export default function EditSupplierScreen() {
   const [orderCutTime, setOrderCutTime] = useState('14:00');
   const [notes, setNotes] = useState('');
   const [logoUri, setLogoUri] = useState<string | null>(null);
+  const [supplierColor, setSupplierColor] = useState<string | null>(null);
+  const [formLoaded, setFormLoaded] = useState(false);
+
+  // Parse the combined description string from API into individual fields
+  const parseSupplierDescription = (description: string) => {
+    const parts: Record<string, string> = {};
+    const regex = /(\w+(?:\s+\w+)*):\s*([^,]*?)(?=,\s*\w+(?:\s+\w+)*:|$)/g;
+    let match;
+    while ((match = regex.exec(description)) !== null) {
+      const key = match[1].toLowerCase().replace(/\s+/g, '_');
+      parts[key] = match[2].trim();
+    }
+    return {
+      email: parts.email || '',
+      phone: parts.phone || '',
+      address: parts.address || '',
+      country: parts.country || '',
+      region: parts.region || '',
+      orderCutTime: parts.order_cut_time || '14:00',
+      notes: parts.notes || '',
+    };
+  };
+
+  const countryNameToCode: Record<string, string> = {
+    'United States': 'US', 'United Kingdom': 'GB', 'France': 'FR', 'Germany': 'DE',
+    'Spain': 'ES', 'Italy': 'IT', 'Netherlands': 'NL', 'Afghanistan': 'AF', 'Albania': 'AL',
+    'Algeria': 'DZ', 'Argentina': 'AR', 'Australia': 'AU', 'Austria': 'AT', 'Belgium': 'BE',
+    'Brazil': 'BR', 'Bulgaria': 'BG', 'Canada': 'CA', 'Chile': 'CL', 'China': 'CN',
+    'Colombia': 'CO', 'Croatia': 'HR', 'Cyprus': 'CY', 'Czech Republic': 'CZ',
+    'Denmark': 'DK', 'Egypt': 'EG', 'Estonia': 'EE', 'Finland': 'FI', 'Greece': 'GR',
+    'Hungary': 'HU', 'Iceland': 'IS', 'India': 'IN', 'Indonesia': 'ID', 'Ireland': 'IE',
+    'Israel': 'IL', 'Japan': 'JP', 'Kenya': 'KE', 'Latvia': 'LV', 'Lithuania': 'LT',
+    'Luxembourg': 'LU', 'Malaysia': 'MY', 'Malta': 'MT', 'Mexico': 'MX', 'New Zealand': 'NZ',
+    'Nigeria': 'NG', 'Norway': 'NO', 'Poland': 'PL', 'Portugal': 'PT', 'Romania': 'RO',
+    'Russia': 'RU', 'Saudi Arabia': 'SA', 'Singapore': 'SG', 'Slovakia': 'SK',
+    'Slovenia': 'SI', 'South Africa': 'ZA', 'South Korea': 'KR', 'Sweden': 'SE',
+    'Switzerland': 'CH', 'Taiwan': 'TW', 'Thailand': 'TH', 'Turkey': 'TR',
+    'Ukraine': 'UA', 'United Arab Emirates': 'AE', 'Vietnam': 'VN',
+  };
 
   useEffect(() => {
-    // Load supplier data from params or storage
-    if (params.email) setEmail(params.email as string);
-    if (params.phone) setPhone(params.phone as string);
-    if (params.address) setAddress(params.address as string);
-    if (params.country) {
-      // Convert country name to code if needed
-      const countryNameToCode: Record<string, string> = {
-        'United States': 'US', 'United Kingdom': 'GB', 'France': 'FR',
-        'Germany': 'DE', 'Spain': 'ES', 'Italy': 'IT', 'Netherlands': 'NL',
-      };
-      const country = params.country as string;
-      setCountryCode(countryNameToCode[country] || country);
-    }
-    if (params.region) setRegionCode(params.region as string);
-    if (params.logo) setLogoUri(params.logo as string);
-    console.log('📝 Editing supplier:', supplierId, supplierNameParam);
-  }, []);
+    let cancelled = false;
+    const loadSupplier = async () => {
+      if (!supplierId) return;
+      try {
+        const detail = await backendService.getSupplierDetail(supplierId);
+        if (cancelled || !detail) return;
+        setSupplierName(detail.name ?? supplierNameParam ?? '');
+        const logo = detail.logoUri ?? detail.logo_uri ?? null;
+        setLogoUri(logo && typeof logo === 'string' ? logo : null);
+        if (detail.color) setSupplierColor(detail.color);
+        const desc = detail.description ?? detail.notes ?? '';
+        const parsed = parseSupplierDescription(desc);
+        setEmail(parsed.email || detail.email || '');
+        setPhone(parsed.phone || detail.phone || '');
+        setAddress(parsed.address || detail.address || '');
+        setRegionCode(parsed.region || detail.region || undefined);
+        setOrderCutTime(parsed.orderCutTime || '14:00');
+        setNotes(parsed.notes);
+        const countryVal = parsed.country || detail.country || '';
+        const code = countryVal ? (countryNameToCode[countryVal] || countryVal) : '';
+        setCountryCode(code);
+      } catch (e) {
+        if (!cancelled) {
+          const p = params as Record<string, string | undefined>;
+          if (p.email) setEmail(p.email);
+          if (p.phone) setPhone(p.phone);
+          if (p.address) setAddress(p.address);
+          if (p.region) setRegionCode(p.region);
+          if (p.logo) setLogoUri(p.logo);
+          if (p.color) setSupplierColor(p.color);
+          if (p.country) setCountryCode(countryNameToCode[p.country] || p.country);
+        }
+      } finally {
+        if (!cancelled) setFormLoaded(true);
+      }
+    };
+    loadSupplier();
+    return () => { cancelled = true; };
+  }, [supplierId]);
 
   const handlePickLogo = async () => {
     try {
@@ -89,6 +151,7 @@ export default function EditSupplierScreen() {
         name: supplierName,
         notes: `Email: ${email}, Phone: ${phone}, Address: ${address}, Country: ${countryName}, Region: ${regionCode || ''}, Order Cut Time: ${orderCutTime}, Notes: ${notes}`,
         logo_uri: logoUri,
+        color: supplierColor || undefined,
       };
 
       await backendService.updateSupplier(supplierId, supplierData);
@@ -159,6 +222,11 @@ export default function EditSupplierScreen() {
       </View>
 
       <ScrollView style={styles.content}>
+        {!formLoaded ? (
+          <View style={styles.loadingContainer}>
+            <Text style={styles.loadingText}>Loading supplier...</Text>
+          </View>
+        ) : (
         <View style={styles.form}>
           <View style={styles.logoSection}>
             <Pressable style={styles.logoPlaceholder} onPress={handlePickLogo}>
@@ -177,6 +245,33 @@ export default function EditSupplierScreen() {
                 onPress={() => setLogoUri(null)}
               >
                 <Ionicons name="close-circle" size={24} color={COLORS.error} />
+              </Pressable>
+            )}
+          </View>
+
+          <View style={styles.inputContainer}>
+            <Text style={styles.label}>Supplier Color</Text>
+            <Text style={styles.helpText}>Color badge shown next to ingredients from this supplier</Text>
+            <View style={styles.colorGrid}>
+              {SUPPLIER_COLORS.map((hex) => (
+                <Pressable
+                  key={hex}
+                  onPress={() => setSupplierColor(supplierColor === hex ? null : hex)}
+                  style={[
+                    styles.colorSwatch,
+                    { backgroundColor: hex },
+                    supplierColor === hex && styles.colorSwatchSelected,
+                  ]}
+                >
+                  {supplierColor === hex && (
+                    <Ionicons name="checkmark" size={16} color="#fff" style={styles.colorCheck} />
+                  )}
+                </Pressable>
+              ))}
+            </View>
+            {supplierColor && (
+              <Pressable onPress={() => setSupplierColor(null)} style={styles.clearColorButton}>
+                <Text style={styles.clearColorText}>Clear color</Text>
               </Pressable>
             )}
           </View>
@@ -262,6 +357,7 @@ export default function EditSupplierScreen() {
             <Text style={styles.deleteButtonText}>Delete Supplier</Text>
           </Pressable>
         </View>
+        )}
       </ScrollView>
     </View>
   );
@@ -323,6 +419,38 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     fontStyle: 'italic',
     marginTop: 4,
+  },
+  colorGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 8,
+  },
+  colorSwatch: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  colorSwatchSelected: {
+    borderColor: COLORS.foreground,
+  },
+  colorCheck: {
+    textShadowColor: 'rgba(0,0,0,0.5)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
+  },
+  clearColorButton: {
+    marginTop: 8,
+    alignSelf: 'flex-start',
+  },
+  clearColorText: {
+    fontSize: 14,
+    color: COLORS.textMuted,
+    textDecorationLine: 'underline',
   },
   saveButton: {
     backgroundColor: COLORS.primary,
@@ -386,6 +514,15 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
     borderRadius: 15,
     padding: 2,
+  },
+  loadingContainer: {
+    padding: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingText: {
+    fontSize: 16,
+    color: COLORS.textMuted,
   },
 });
 

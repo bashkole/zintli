@@ -271,22 +271,22 @@ export default function CreateIngredientScreen() {
     
     try {
       const ingredientData = {
-        name: ingredientName,
+        name: ingredientName.trim(),
         category: category || 'Other',
-        preferred_unit: preferredUnit,
+        preferred_unit: (preferredUnit || '').toLowerCase(),
         barcode: mainBarcode || undefined, // Add main barcode
         conversion: equivalentQuantity && equivalentUnit ? {
           base_quantity: parseFloat(baseQuantity) || 1,
-          base_unit: preferredUnit,
+          base_unit: (preferredUnit || '').toLowerCase(),
           equivalent_quantity: parseFloat(equivalentQuantity),
-          equivalent_unit: equivalentUnit,
+          equivalent_unit: (equivalentUnit || '').toLowerCase(),
         } : undefined,
         preferred_supplier_id: preferredSupplierId,
         supplier: packSize && preferredSupplierId ? {
           id: preferredSupplierId,
           name: suppliers.find(s => s.id === preferredSupplierId)?.name || '',
           pack_size: parseFloat(packSize),
-          pack_unit: packUnit || preferredUnit,
+          pack_unit: (packUnit || preferredUnit || '').toLowerCase(),
           cost_per_pack: parseFloat(packCost || '0'),
           unit_cost: packCost ? parseFloat(packCost) / parseFloat(packSize) : 0,
         } : undefined,
@@ -303,7 +303,7 @@ export default function CreateIngredientScreen() {
         variants: hasBarcode && Array.isArray(variants) ? variants.map(v => ({
           barcode: v.barcode,
           size: v.size,
-          price: parseFloat(v.price),
+          price: Number(parseFloat(String(v.price))) || 0,
           preferred: v.preferred || false,
         })) : undefined,
       };
@@ -462,7 +462,8 @@ export default function CreateIngredientScreen() {
               placeholder="g"
               placeholderTextColor={COLORS.textMuted}
               value={equivalentUnit}
-              onChangeText={setEquivalentUnit}
+              onChangeText={(v) => setEquivalentUnit(v.toLowerCase())}
+              autoCapitalize="none"
             />
           </View>
         </View>
@@ -514,7 +515,7 @@ export default function CreateIngredientScreen() {
                   placeholderTextColor={COLORS.textMuted}
                   value={packSize}
                   onChangeText={setPackSize}
-                  keyboardType="numeric"
+                  keyboardType="decimal-pad"
                 />
               </View>
 
@@ -525,7 +526,8 @@ export default function CreateIngredientScreen() {
                   placeholder={preferredUnit || 'units'}
                   placeholderTextColor={COLORS.textMuted}
                   value={packUnit}
-                  onChangeText={setPackUnit}
+                  onChangeText={(v) => setPackUnit(v.toLowerCase())}
+                  autoCapitalize="none"
                 />
               </View>
 

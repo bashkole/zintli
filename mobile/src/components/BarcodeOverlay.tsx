@@ -2,7 +2,6 @@ import React from 'react';
 import { View, Text, StyleSheet, Pressable, Modal } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import { generateEAN13, accountNumberToEAN13 } from '../utils/barcodeGenerator';
 import BarcodeDisplay from './BarcodeDisplay';
 
 interface BarcodeOverlayProps {
@@ -13,14 +12,6 @@ interface BarcodeOverlayProps {
   onClose: () => void;
 }
 
-function uuidToCode(id: string | number | undefined): number {
-  const s = id != null ? String(id) : '';
-  if (!s) return 0;
-  const hex = s.replace(/-/g, '').slice(0, 8);
-  const n = parseInt(hex, 16);
-  return Number.isNaN(n) ? 0 : n % 1000;
-}
-
 export default function BarcodeOverlay({
   visible,
   barcode,
@@ -28,16 +19,8 @@ export default function BarcodeOverlay({
   supplierId,
   onClose,
 }: BarcodeOverlayProps) {
-  const rawBarcode = (barcode || '').trim();
-  const digitsOnly = rawBarcode.replace(/\D/g, '');
-  const isEan13 = digitsOnly.length === 13;
-  const accountNumeric = digitsOnly.length >= 1 && digitsOnly.length <= 12;
-  const fromAccountNumber = accountNumeric ? accountNumberToEAN13(digitsOnly) : null;
-  const displayBarcode = isEan13
-    ? digitsOnly
-    : fromAccountNumber ?? (rawBarcode ? generateEAN13(rawBarcode, uuidToCode(supplierId)) : '');
-  const displayNumber = isEan13 ? digitsOnly : (fromAccountNumber ? digitsOnly : displayBarcode);
-  const showBarcode = displayBarcode.length === 13;
+  const accountNumber = barcode ?? '';
+  const showBarcode = accountNumber.length > 0;
 
   if (!visible) {
     return null;
@@ -67,16 +50,17 @@ export default function BarcodeOverlay({
             {showBarcode ? (
               <View style={styles.barcodeSurface} collapsable={false}>
                 <BarcodeDisplay
-                  barcode={displayBarcode}
+                  key={accountNumber}
+                  barcode={accountNumber}
                   width={280}
                   height={100}
                   showText={false}
                 />
-                <Text style={styles.barcodeNumber}>{displayNumber}</Text>
+                <Text style={styles.barcodeNumber}>{accountNumber}</Text>
               </View>
             ) : (
               <>
-                <Text style={styles.barcodeNumber}>{rawBarcode || '—'}</Text>
+                <Text style={styles.barcodeNumber}>{accountNumber || '—'}</Text>
                 <Text style={styles.instructionText}>Account / reference number</Text>
               </>
             )}

@@ -8,12 +8,13 @@ from sqlalchemy import or_
 from fastapi import HTTPException, status
 
 from app.models.product import Product
+from app.models.supplier import Supplier
 
 logger = logging.getLogger(__name__)
 
 
-def _product_list_item(p: Product) -> dict:
-    return {
+def _product_list_item(p: Product, db: Session | None = None) -> dict:
+    out = {
         "id": str(p.id),
         "name": p.name,
         "description": p.description,
@@ -24,10 +25,42 @@ def _product_list_item(p: Product) -> dict:
         "isActive": p.is_active,
         "createdAt": p.created_at.isoformat() if p.created_at else None,
     }
+    extra = p.extra_data if isinstance(p.extra_data, dict) else {}
+    if extra:
+        out["barcode"] = extra.get("barcode")
+        out["tax_type"] = extra.get("tax_type")
+        out["upc"] = extra.get("upc")
+        out["package_variants"] = extra.get("package_variants")
+        out["unit_equivalency"] = extra.get("unit_equivalency")
+        out["nutritional_info"] = extra.get("nutritional_info")
+        out["pack_size"] = extra.get("pack_size")
+        out["cost_per_pack"] = extra.get("cost_per_pack")
+        out["pack_unit"] = extra.get("pack_unit")
+        out["preferred_unit"] = extra.get("preferred_unit")
+        pref_supplier_id = extra.get("preferred_supplier_id")
+        if pref_supplier_id and db:
+            try:
+                supp = db.query(Supplier).filter(
+                    Supplier.id == UUID(str(pref_supplier_id)),
+                    Supplier.organization_id == p.organization_id,
+                ).first()
+                if supp:
+                    pack_size = extra.get("pack_size") or 0
+                    cost_per_pack = extra.get("cost_per_pack") or 0
+                    unit_cost = (float(cost_per_pack) / float(pack_size)) if pack_size else 0
+                    out["preferred_supplier"] = {
+                        "id": str(supp.id),
+                        "name": supp.name,
+                        "color": supp.color,
+                        "unit_cost": unit_cost,
+                    }
+            except (ValueError, TypeError):
+                pass
+    return out
 
 
-def _product_detail(p: Product) -> dict:
-    return {
+def _product_detail(p: Product, db: Session | None = None) -> dict:
+    out = {
         "id": str(p.id),
         "name": p.name,
         "description": p.description,
@@ -39,6 +72,39 @@ def _product_detail(p: Product) -> dict:
         "createdAt": p.created_at.isoformat() if p.created_at else None,
         "updatedAt": p.updated_at.isoformat() if p.updated_at else None,
     }
+    extra = p.extra_data if isinstance(p.extra_data, dict) else {}
+    if extra:
+        out["barcode"] = extra.get("barcode")
+        out["tax_type"] = extra.get("tax_type")
+        out["upc"] = extra.get("upc")
+        out["package_variants"] = extra.get("package_variants")
+        out["unit_equivalency"] = extra.get("unit_equivalency")
+        out["nutritional_info"] = extra.get("nutritional_info")
+        out["pack_size"] = extra.get("pack_size")
+        out["cost_per_pack"] = extra.get("cost_per_pack")
+        out["pack_unit"] = extra.get("pack_unit")
+        out["preferred_unit"] = extra.get("preferred_unit")
+        out["preferred_supplier_id"] = extra.get("preferred_supplier_id")
+        pref_supplier_id = extra.get("preferred_supplier_id")
+        if pref_supplier_id and db:
+            try:
+                supp = db.query(Supplier).filter(
+                    Supplier.id == UUID(str(pref_supplier_id)),
+                    Supplier.organization_id == p.organization_id,
+                ).first()
+                if supp:
+                    pack_size = extra.get("pack_size") or 0
+                    cost_per_pack = extra.get("cost_per_pack") or 0
+                    unit_cost = (float(cost_per_pack) / float(pack_size)) if pack_size else 0
+                    out["preferred_supplier"] = {
+                        "id": str(supp.id),
+                        "name": supp.name,
+                        "color": supp.color,
+                        "unit_cost": unit_cost,
+                    }
+            except (ValueError, TypeError):
+                pass
+    return out
 
 
 def list_products(
@@ -83,7 +149,7 @@ def list_products(
     out = []
     for p in products:
         try:
-            out.append(_product_list_item(p))
+            out.append(_product_list_item(p, db))
         except Exception as e:
             logger.warning("_product_list_item failed for product %s: %s", getattr(p, "id", "?"), e)
     return {
@@ -101,7 +167,46 @@ def get_product(db: Session, product_id: UUID, organization_id: UUID) -> dict:
     p = db.query(Product).filter(Product.id == product_id, Product.organization_id == organization_id).first()
     if not p:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
-    return _product_detail(p)
+    return _product_detail(p, db)
+
+
+def _build_extra_data(
+    barcode: str | None = None,
+    tax_type: str | None = None,
+    upc: str | None = None,
+    package_variants: list | None = None,
+    unit_equivalency: dict | None = None,
+    nutritional_info: dict | None = None,
+    pack_size: float | None = None,
+    cost_per_pack: float | None = None,
+    pack_unit: str | None = None,
+    preferred_unit: str | None = None,
+    preferred_supplier_id: UUID | str | None = None,
+) -> dict | None:
+    extra = {}
+    if barcode is not None:
+        extra["barcode"] = barcode
+    if tax_type is not None:
+        extra["tax_type"] = tax_type
+    if upc is not None:
+        extra["upc"] = upc
+    if package_variants is not None:
+        extra["package_variants"] = package_variants
+    if unit_equivalency is not None:
+        extra["unit_equivalency"] = unit_equivalency
+    if nutritional_info is not None:
+        extra["nutritional_info"] = nutritional_info
+    if pack_size is not None:
+        extra["pack_size"] = pack_size
+    if cost_per_pack is not None:
+        extra["cost_per_pack"] = cost_per_pack
+    if pack_unit is not None:
+        extra["pack_unit"] = (pack_unit or "").strip().lower()
+    if preferred_unit is not None:
+        extra["preferred_unit"] = (preferred_unit or "").strip().lower()
+    if preferred_supplier_id is not None:
+        extra["preferred_supplier_id"] = str(preferred_supplier_id)
+    return extra if extra else None
 
 
 def create_product(
@@ -112,15 +217,40 @@ def create_product(
     unit: str,
     description: str | None = None,
     sku: str | None = None,
+    barcode: str | None = None,
+    tax_type: str | None = None,
+    upc: str | None = None,
+    package_variants: list | None = None,
+    unit_equivalency: dict | None = None,
+    nutritional_info: dict | None = None,
+    pack_size: float | None = None,
+    cost_per_pack: float | None = None,
+    pack_unit: str | None = None,
+    preferred_unit: str | None = None,
+    preferred_supplier_id: UUID | str | None = None,
 ) -> dict:
     name = name.strip()
     category = category.strip() or "Uncategorized"
-    unit = unit.strip()
+    unit = (unit or "").strip().lower()
     if sku:
         sku = sku.strip()
         existing = db.query(Product).filter(Product.sku == sku).first()
         if existing:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="SKU already exists")
+
+    extra_data = _build_extra_data(
+        barcode=barcode,
+        tax_type=tax_type,
+        upc=upc,
+        package_variants=package_variants,
+        unit_equivalency=unit_equivalency,
+        nutritional_info=nutritional_info,
+        pack_size=pack_size,
+        cost_per_pack=cost_per_pack,
+        pack_unit=pack_unit,
+        preferred_unit=preferred_unit,
+        preferred_supplier_id=preferred_supplier_id,
+    )
 
     p = Product(
         id=uuid4(),
@@ -131,6 +261,7 @@ def create_product(
         unit=unit,
         organization_id=organization_id,
         is_active=True,
+        extra_data=extra_data,
     )
     db.add(p)
     db.commit()
@@ -148,6 +279,17 @@ def update_product(
     sku: str | None = None,
     unit: str | None = None,
     is_active: bool | None = None,
+    barcode: str | None = None,
+    tax_type: str | None = None,
+    upc: str | None = None,
+    package_variants: list | None = None,
+    unit_equivalency: dict | None = None,
+    nutritional_info: dict | None = None,
+    pack_size: float | None = None,
+    cost_per_pack: float | None = None,
+    pack_unit: str | None = None,
+    preferred_unit: str | None = None,
+    preferred_supplier_id: UUID | str | None = None,
 ) -> dict:
     p = db.query(Product).filter(Product.id == product_id, Product.organization_id == organization_id).first()
     if not p:
@@ -160,16 +302,34 @@ def update_product(
     if category is not None:
         p.category = category.strip() or "Uncategorized"
     if sku is not None:
-        sku = sku.strip() or None
-        if sku:
-            other = db.query(Product).filter(Product.sku == sku, Product.id != product_id).first()
+        sku_val = sku.strip() or None
+        if sku_val:
+            other = db.query(Product).filter(Product.sku == sku_val, Product.id != product_id).first()
             if other:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="SKU already exists")
-        p.sku = sku
+        p.sku = sku_val
     if unit is not None:
-        p.unit = unit.strip()
+        p.unit = (unit or "").strip().lower()
     if is_active is not None:
         p.is_active = is_active
+
+    extra = dict(p.extra_data) if isinstance(p.extra_data, dict) else {}
+    extra_update = _build_extra_data(
+        barcode=barcode,
+        tax_type=tax_type,
+        upc=upc,
+        package_variants=package_variants,
+        unit_equivalency=unit_equivalency,
+        nutritional_info=nutritional_info,
+        pack_size=pack_size,
+        cost_per_pack=cost_per_pack,
+        pack_unit=pack_unit,
+        preferred_unit=preferred_unit,
+        preferred_supplier_id=preferred_supplier_id,
+    )
+    if extra_update:
+        extra.update(extra_update)
+        p.extra_data = extra if extra else None
 
     db.commit()
     db.refresh(p)
@@ -265,7 +425,7 @@ def import_ingredients_catalogue(
         description = (raw.get("description") or "").strip() or None
         category = (raw.get("category") or "").strip() or "Uncategorized"
         sku = (raw.get("sku") or "").strip() or None
-        unit = (raw.get("unit") or "").strip() or "pcs"
+        unit = ((raw.get("unit") or "").strip().lower() or "pcs")
         is_active_raw = (raw.get("is_active") or "true").strip().lower()
         is_active = is_active_raw not in ("false", "0", "no", "n")
         try:

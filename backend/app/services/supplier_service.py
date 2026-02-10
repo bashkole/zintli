@@ -1,10 +1,26 @@
 from uuid import UUID, uuid4
+import re
 
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_
 from fastapi import HTTPException, status
 
 from app.models.supplier import Supplier, SupplierAccount
+
+HEX_COLOR_PATTERN = re.compile(r"^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$")
+
+
+def _normalize_color(color: str | None) -> str | None:
+    if not color or not isinstance(color, str):
+        return None
+    s = color.strip()
+    if not s:
+        return None
+    if HEX_COLOR_PATTERN.match(s):
+        return s
+    if s.startswith("#") and len(s) in (4, 7):
+        return s
+    return None
 
 
 def _account_out(a: SupplierAccount) -> dict:
@@ -31,6 +47,7 @@ def _supplier_list(s: Supplier) -> dict:
         "isActive": s.is_active,
         "logoUri": s.logo_uri,
         "openingHours": s.opening_hours,
+        "color": s.color,
         "createdAt": s.created_at.isoformat() if s.created_at else None,
     }
     out["accounts"] = [_account_out(a) for a in s.accounts]
@@ -53,6 +70,7 @@ def _supplier_detail(s: Supplier) -> dict:
         "description": s.description,
         "logoUri": s.logo_uri,
         "openingHours": s.opening_hours,
+        "color": s.color,
         "createdAt": s.created_at.isoformat() if s.created_at else None,
         "updatedAt": s.updated_at.isoformat() if s.updated_at else None,
     }
@@ -119,6 +137,7 @@ def create_supplier(
     description: str | None = None,
     is_active: bool = True,
     opening_hours: dict | None = None,
+    color: str | None = None,
 ) -> dict:
     name = name.strip()
     s = Supplier(
@@ -132,6 +151,7 @@ def create_supplier(
         description=description.strip() if description else None,
         is_active=is_active,
         opening_hours=opening_hours,
+        color=_normalize_color(color),
     )
     db.add(s)
     db.commit()
@@ -152,6 +172,7 @@ def update_supplier(
     is_active: bool | None = None,
     opening_hours: dict | None = None,
     logo_uri: str | None = None,
+    color: str | None = None,
 ) -> dict:
     s = (
         db.query(Supplier)
@@ -178,6 +199,8 @@ def update_supplier(
         s.opening_hours = opening_hours
     if logo_uri is not None:
         s.logo_uri = logo_uri.strip() if isinstance(logo_uri, str) and logo_uri.strip() else None
+    if color is not None:
+        s.color = _normalize_color(color)
     db.commit()
     db.refresh(s)
     return _supplier_detail(s)

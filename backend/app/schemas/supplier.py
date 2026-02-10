@@ -38,6 +38,7 @@ class SupplierListOut(BaseModel):
     phone: str | None
     organization_id: UUID
     is_active: bool
+    color: str | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -56,6 +57,7 @@ class SupplierDetailOut(BaseModel):
     description: str | None
     logo_uri: str | None
     opening_hours: dict | None = None
+    color: str | None = None
     created_at: datetime
     updated_at: datetime | None
     accounts: list[SupplierAccountOut]
@@ -72,6 +74,7 @@ class SupplierCreate(BaseModel):
     description: str | None = None
     is_active: bool = True
     opening_hours: dict | None = None
+    color: str | None = None
 
 
 class SupplierUpdate(BaseModel):
@@ -84,3 +87,4 @@ class SupplierUpdate(BaseModel):
     is_active: bool | None = None
     opening_hours: dict | None = None
     logo_uri: str | None = None
+    color: str | None = None

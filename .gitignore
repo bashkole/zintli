@@ -19,13 +19,15 @@ web-build/
 *.key
 *.mobileprovision
 *.orig.*
-
+**/__pycache__/
+.venv/
+**/.venv/
 # Environment variables
 .env
 .env.local
 .env.*.local
 .env.example
-
+**/*.pyc
 # IDE
 .vscode/
 .idea/
@@ -59,4 +61,3 @@ logs/
 !config/examples/.env.root.example
 !config/examples/.env.smtp.example
 !api/.env.example
-

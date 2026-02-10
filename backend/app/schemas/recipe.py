@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class RecipeIngredientIn(BaseModel):
@@ -9,6 +9,14 @@ class RecipeIngredientIn(BaseModel):
     quantity: float = Field(..., gt=0)
     unit: str = Field(..., min_length=1)
     notes: str | None = None
+
+    @field_validator("unit", mode="before")
+    @classmethod
+    def unit_lowercase(cls, v: str) -> str:
+        if v is None:
+            return v
+        s = (v or "").strip().lower()
+        return s if s else v
 
 
 class RecipeListOut(BaseModel):

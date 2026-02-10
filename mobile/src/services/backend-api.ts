@@ -358,7 +358,7 @@ class BackendAPIService {
         id: food.id,
         name: food.name || '',
         category: food.category || '',
-        preferred_unit: getUnitName(food.preferred_unit) || getUnitName(food.preferred_shopping_unit) || (food.unit ?? ''),
+        preferred_unit: (food.unit && String(food.unit).trim()) ? String(food.unit).trim() : (getUnitName(food.preferred_unit) || getUnitName(food.preferred_shopping_unit) || ''),
         barcode: food.barcode,
         
         conversion: food.unit_equivalency ? {
@@ -370,12 +370,14 @@ class BackendAPIService {
         
         supplier: (food.pack_size || food.cost_per_pack || food.preferred_supplier) ? {
           id: food.preferred_supplier?.id,
-          name: food.preferred_supplier?.supermarket_name || 
+          name: food.preferred_supplier?.name ||
+                food.preferred_supplier?.supermarket_name ||
                 food.preferred_supplier?.supermarket?.name || '',
+          color: food.preferred_supplier?.color,
           pack_size: parseFloat(food.pack_size) || 0,
           pack_unit: getUnitName(food.pack_unit),
           cost_per_pack: parseFloat(food.cost_per_pack) || 0,
-          unit_cost: parseFloat(food.unit_cost) || 0,
+          unit_cost: parseFloat(food.unit_cost) || parseFloat(food.preferred_supplier?.unit_cost) || 0,
         } : undefined,
         
         tax_type: food.tax_type || 'low',
@@ -428,6 +430,7 @@ class BackendAPIService {
       // Transform nested supplier to flat fields with unit lookup
       if (ingredient.supplier) {
         console.log('🔄 Processing supplier info:', ingredient.supplier);
+        foodData.preferred_supplier_id = ingredient.supplier.id;
         foodData.pack_size = ingredient.supplier.pack_size;
         foodData.cost_per_pack = ingredient.supplier.cost_per_pack;
         
@@ -578,7 +581,7 @@ class BackendAPIService {
       console.log('📡 Calling API endpoint:', endpoint);
       
       const response = await apiService.apiRequest(endpoint, {
-        method: 'PATCH',
+        method: 'PUT',
         body: foodData,
       });
 
@@ -2015,6 +2018,7 @@ class BackendAPIService {
       if (data.description !== undefined) body.description = data.description;
       if (data.opening_hours !== undefined) body.opening_hours = data.opening_hours;
       if (data.logo_uri !== undefined) body.logo_uri = data.logo_uri;
+      if (data.color !== undefined) body.color = data.color;
       
       const response = await apiService.apiRequest(API_ENDPOINTS.SUPPLIERS.UPDATE(String(supplierId)), {
         method: 'PUT',
