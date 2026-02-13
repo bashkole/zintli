@@ -114,6 +114,7 @@ class ProductDetailOut(BaseModel):
     description: str | None
     category: str
     sku: str | None
+    barcode: str | None = None
     base_unit: str
     is_global: bool
     is_active: bool
@@ -152,7 +153,8 @@ class ProductCreate(BaseModel):
     sku: str | None = Field(None, max_length=100)
     
     # Organization-specific data
-    organization_id: UUID  # Required - which org is creating this
+    # Optional: if omitted, backend derives from authenticated user's org context
+    organization_id: UUID | None = None
     preferred_unit: str | None = Field(None, max_length=50)
     cost_per_pack: Decimal | None = Field(None, ge=0)
     pack_unit: str | None = Field(None, max_length=50)
@@ -185,6 +187,7 @@ class ProductUpdate(BaseModel):
     category: str | None = Field(None, min_length=1, max_length=100)
     base_unit: str | None = Field(None, min_length=1, max_length=50)
     sku: str | None = Field(None, max_length=100)
+    barcode: str | None = Field(None, max_length=100)
     is_active: bool | None = None
     
     # Organization-specific updates

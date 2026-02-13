@@ -62,45 +62,16 @@ export default function AddIngredientEntryScreen() {
       return;
     }
 
-    // TODO: Get location_id and organization_id from user's context
-    // For now, we'll just show a success message and navigate back
-    Alert.alert(
-      'Product Found',
-      `"${lookupResult.product.name}" is already in the global pool.\n\nWould you like to add it to your location?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Add to My Location',
-          onPress: async () => {
-            try {
-              setLoading(true);
-              // Get user's current site/location from storage
-              const AsyncStorage = await import('@react-native-async-storage/async-storage');
-              const currentSite = await AsyncStorage.default.getItem('currentSite');
-              const siteData = currentSite ? JSON.parse(currentSite) : null;
-              
-              if (!siteData?.id) {
-                Alert.alert('Error', 'No location selected. Please select a location first.');
-                return;
-              }
-
-              // TODO: Get organization_id from user context
-              // For now, we'll need to fetch it or pass it through
-              Alert.alert(
-                'Coming Soon',
-                'Adding existing products to your location will be available in the next update.'
-              );
-              router.back();
-            } catch (error: any) {
-              console.error('❌ Failed to add product to location:', error);
-              Alert.alert('Error', error.message || 'Failed to add product to location');
-            } finally {
-              setLoading(false);
-            }
-          },
-        },
-      ]
-    );
+    // Navigate to edit-ingredient with the existing product
+    // The user can then edit supplier/price and save to their pool
+    router.push({
+      pathname: '/edit-ingredient',
+      params: { 
+        id: lookupResult.product.id,
+        fromPool: 'true',  // Flag to indicate this is from global pool
+        barcode: scannedBarcode,
+      },
+    });
   };
 
   const handleCreateNewProduct = () => {
@@ -162,20 +133,15 @@ export default function AddIngredientEntryScreen() {
                 onPress={handleAddExistingProduct}
                 disabled={loading}
               >
-                <Ionicons name="add-circle" size={24} color={COLORS.background} />
+                <Ionicons name="create" size={24} color={COLORS.background} />
                 <Text style={styles.primaryButtonText}>
-                  {loading ? 'Adding...' : 'Add to My Location'}
+                  {loading ? 'Loading...' : 'Edit & Add to My Pool'}
                 </Text>
               </Pressable>
 
-              <Pressable 
-                style={[styles.actionButton, styles.secondaryButton]} 
-                onPress={handleCreateNewProduct}
-                disabled={loading}
-              >
-                <Ionicons name="create" size={24} color={COLORS.primary} />
-                <Text style={styles.secondaryButtonText}>Create as New Ingredient</Text>
-              </Pressable>
+              <Text style={styles.infoText}>
+                This product already exists. You can edit the supplier and price before adding it to your pool.
+              </Text>
             </View>
           ) : (
             <View style={styles.resultContainer}>

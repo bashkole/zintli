@@ -17,6 +17,7 @@ class Settings(BaseSettings):
         "DATABASE_URL",
         "postgresql://zintli:password@localhost:5435/zintli_dev",
     )
+    sqlalchemy_echo: bool = os.getenv("SQLALCHEMY_ECHO", "0").lower() in ("1", "true", "yes")
 
     jwt_secret: str = os.getenv(
         "JWT_SECRET",

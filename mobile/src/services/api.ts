@@ -300,6 +300,16 @@ class ApiService {
       const contentType = response.headers.get('content-type') || '';
       const isJSON = contentType.includes('application/json');
       
+      // Handle 204 No Content responses (successful DELETE operations)
+      if (response.status === 204) {
+        console.log(`✅ API Success (204 No Content): ${method} ${url}`);
+        return {
+          data: undefined,
+          status: 204,
+          success: true,
+        };
+      }
+      
       // If not JSON, try to detect HTML responses
       let responseData: any = {};
       if (isJSON) {

@@ -1185,6 +1185,8 @@ export interface ShoppingListItemItem {
   shoppingListId: string
   productId: string
   productName?: string
+  supplierId?: string | null
+  supplierName?: string
   quantity: number
   unit: string
   notes: string | null
@@ -1193,8 +1195,16 @@ export interface ShoppingListItemItem {
   createdAt: string
 }
 
+export interface ShoppingListSupplierGroup {
+  supplierId: string | null
+  supplierName: string
+  itemCount: number
+  items: ShoppingListItemItem[]
+}
+
 export interface ShoppingListDetail extends ShoppingListListItem {
   items: ShoppingListItemItem[]
+  supplierGroups?: ShoppingListSupplierGroup[]
 }
 
 export const shoppingListsApi = {

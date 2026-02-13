@@ -365,7 +365,7 @@ class BackendAPIService {
     return { id: String(response.data?.id ?? response.data?.pk ?? response.data) };
   }
 
-  async createIngredient(data: Omit<Ingredient, 'id' | 'created_at'>): Promise<Ingredient> {
+  async createIngredient(data: Omit<Ingredient, 'id' | 'created_at'> & Record<string, any>): Promise<Ingredient> {
     await this.ensureToken(); // Load token before API call
     console.log('🔨 Creating ingredient in database:', data.name);
     
@@ -457,18 +457,47 @@ class BackendAPIService {
   }
   
   // Transform mobile app Ingredient format to API format
-  private async transformIngredientToFood(ingredient: Partial<Ingredient>): Promise<any> {
+  private async transformIngredientToFood(ingredient: Partial<Ingredient> & Record<string, any>): Promise<any> {
     try {
       console.log('🔄 transformIngredientToFood - Input:', ingredient);
       
+      const normalizedMainBarcode = typeof ingredient.barcode === 'string' ? ingredient.barcode.trim() : '';
+      const normalizedVariants = Array.isArray(ingredient.variants)
+        ? ingredient.variants
+            .map((v: any) => ({
+              ...v,
+              barcode: typeof v?.barcode === 'string' ? v.barcode.trim() : '',
+            }))
+            .filter((v: any) => Boolean(v.barcode))
+        : [];
+
+      const barcodesPayload: any[] = [];
+      if (normalizedMainBarcode) {
+        barcodesPayload.push({
+          barcode: normalizedMainBarcode,
+          format: 'CODE_128',
+          type: 'PRIMARY',
+          is_active: true,
+        });
+      }
+      normalizedVariants.forEach((variant: any) => {
+        barcodesPayload.push({
+          barcode: variant.barcode,
+          format: 'CODE_128',
+          type: 'SECONDARY',
+          is_active: true,
+        });
+      });
+
       const foodData: any = {
         name: ingredient.name,
         category: ingredient.category,
         base_unit: ingredient.preferred_unit || 'unit', // required by FastAPI ProductCreate - must be base_unit not unit
-        barcode: ingredient.barcode,
+        barcode: normalizedMainBarcode || undefined,
         tax_type: ingredient.tax_type || 'low',
         upc: ingredient.upc,
-        package_variants: ingredient.variants || [],
+        package_variants: normalizedVariants,
+        barcodes: barcodesPayload,
       };
       
       console.log('🔄 Base food data created');
@@ -490,22 +519,35 @@ class BackendAPIService {
         foodData.nutritional_info = ingredient.nutritional_values;
       }
       
-      // Transform nested supplier to flat fields
-      // Note: pack_unit and preferred_unit are STRING fields (like "g", "kg"), not UUIDs
-      if (ingredient.supplier) {
-        console.log('🔄 Processing supplier info:', ingredient.supplier);
-        foodData.preferred_supplier_id = ingredient.supplier.id;
-        foodData.pack_size = ingredient.supplier.pack_size;
-        foodData.cost_per_pack = ingredient.supplier.cost_per_pack;
-        if ((ingredient.supplier as any).yield_percent !== undefined && (ingredient.supplier as any).yield_percent !== null) {
-          foodData.yield_percent = (ingredient.supplier as any).yield_percent;
-        }
-        
-        // pack_unit is a string field, not a UUID reference
-        if (ingredient.supplier.pack_unit) {
-          console.log('🔄 Setting pack unit:', ingredient.supplier.pack_unit);
-          foodData.pack_unit = ingredient.supplier.pack_unit;
-        }
+      // Transform supplier data - handle both nested supplier object AND root-level fields
+      // Root-level fields (from create-ingredient.tsx) take precedence
+      if (ingredient.preferred_supplier_id || ingredient.supplier?.id) {
+        foodData.preferred_supplier_id = ingredient.preferred_supplier_id || ingredient.supplier?.id;
+        console.log('🔄 Setting preferred_supplier_id:', foodData.preferred_supplier_id);
+      }
+      
+      if (ingredient.pack_size !== undefined || ingredient.supplier?.pack_size !== undefined) {
+        foodData.pack_size = ingredient.pack_size !== undefined ? ingredient.pack_size : ingredient.supplier?.pack_size;
+        console.log('🔄 Setting pack_size:', foodData.pack_size);
+      }
+      
+      if (ingredient.cost_per_pack !== undefined || ingredient.supplier?.cost_per_pack !== undefined) {
+        foodData.cost_per_pack = ingredient.cost_per_pack !== undefined ? ingredient.cost_per_pack : ingredient.supplier?.cost_per_pack;
+        console.log('🔄 Setting cost_per_pack:', foodData.cost_per_pack);
+      }
+      
+      if (ingredient.pack_unit !== undefined || ingredient.supplier?.pack_unit !== undefined) {
+        foodData.pack_unit = ingredient.pack_unit !== undefined ? ingredient.pack_unit : ingredient.supplier?.pack_unit;
+        console.log('🔄 Setting pack_unit:', foodData.pack_unit);
+      }
+      
+      // Handle yield_percent from root level or nested supplier object
+      if (ingredient.yield_percent !== undefined && ingredient.yield_percent !== null) {
+        foodData.yield_percent = ingredient.yield_percent;
+        console.log('🔄 Setting yield_percent from root:', foodData.yield_percent);
+      } else if ((ingredient.supplier as any)?.yield_percent !== undefined && (ingredient.supplier as any).yield_percent !== null) {
+        foodData.yield_percent = (ingredient.supplier as any).yield_percent;
+        console.log('🔄 Setting yield_percent from supplier:', foodData.yield_percent);
       }
       
       // preferred_unit is a string field, not a UUID reference
@@ -687,6 +729,27 @@ class BackendAPIService {
     }
 
     console.log(`✅ Ingredient ${idStr} deleted`);
+  }
+
+  /**
+   * Remove an ingredient from a location's pool (soft delete the location_product link)
+   * This does NOT delete the ingredient itself - other locations can still use it
+   */
+  async removeIngredientFromPool(productId: string | number, locationId: string): Promise<void> {
+    await this.ensureToken();
+    const productIdStr = String(productId);
+    console.log(`🗑️ Removing ingredient ${productIdStr} from location ${locationId} pool`);
+    
+    const endpoint = `/api/v1/ingredients/locations/${locationId}/products/${productIdStr}`;
+    const response = await apiService.apiRequest(endpoint, {
+      method: 'DELETE',
+    });
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to remove ingredient from pool');
+    }
+
+    console.log(`✅ Ingredient ${productIdStr} removed from location ${locationId} pool`);
   }
 
   /**
@@ -884,7 +947,7 @@ class BackendAPIService {
     console.log(`📋 Updating shopping list ${id} status to: ${status}`);
     
     try {
-      const response = await apiService.apiRequest(API_ENDPOINTS.SHOPPING.UPDATE(id), {
+      const response = await apiService.apiRequest(API_ENDPOINTS.SHOPPING.UPDATE(String(id)), {
         method: 'PATCH',
         body: { status },
       });
@@ -1401,11 +1464,12 @@ class BackendAPIService {
     }
   }
 
-  async updateShoppingList(id: number, data: Partial<ShoppingList>): Promise<ShoppingList> {
+  async updateShoppingList(id: string | number, data: Partial<ShoppingList>): Promise<ShoppingList> {
     await this.ensureToken();
-    console.log(`🔨 Updating shopping list ${id} in database`);
+    const idStr = String(id);
+    console.log(`🔨 Updating shopping list ${idStr} in database`);
     
-    const response = await apiService.apiRequest(API_ENDPOINTS.SHOPPING.UPDATE(id), {
+    const response = await apiService.apiRequest(API_ENDPOINTS.SHOPPING.UPDATE(idStr), {
       method: 'PATCH',
       body: data,
     });
@@ -1416,7 +1480,7 @@ class BackendAPIService {
 
     // CRITICAL: Clear cache so next GET returns fresh data
     apiService.clearCache();
-    console.log(`✅ Shopping list ${id} updated, cache cleared`);
+    console.log(`✅ Shopping list ${idStr} updated, cache cleared`);
     return response.data;
   }
 
@@ -1488,11 +1552,12 @@ class BackendAPIService {
     return response.data;
   }
 
-  async deleteShoppingList(id: number): Promise<void> {
+  async deleteShoppingList(id: string | number): Promise<void> {
     await this.ensureToken();
-    console.log(`🗑️ Deleting shopping list ${id} from database`);
+    const idStr = String(id);
+    console.log(`🗑️ Deleting shopping list ${idStr} from database`);
     
-    const response = await apiService.apiRequest(API_ENDPOINTS.SHOPPING.DELETE(id), {
+    const response = await apiService.apiRequest(API_ENDPOINTS.SHOPPING.DELETE(idStr), {
       method: 'DELETE',
     });
 
@@ -1502,7 +1567,7 @@ class BackendAPIService {
 
     // CRITICAL: Clear cache so next GET returns fresh data
     apiService.clearCache();
-    console.log(`✅ Shopping list ${id} deleted, cache cleared`);
+    console.log(`✅ Shopping list ${idStr} deleted, cache cleared`);
   }
 
   /**
@@ -1637,15 +1702,15 @@ class BackendAPIService {
         const legacyOrgId = u.organization_id || u.organizationId || u.organization?.id;
         const normalizedOrgId =
           legacyOrgId !== undefined && legacyOrgId !== null
-            ? String(legacyOrgId)
-            : null;
+            ? Number(legacyOrgId)
+            : 0;
 
         return {
           id: u.id || u.user_id || u.uuid || u.pk,
           name: fullName.length > 0 ? fullName : fallbackName,
           email: u.email || u.username || '',
           role: roleObject,
-          organization_id: normalizedOrgId || null,
+          organization_id: Number.isFinite(normalizedOrgId) ? normalizedOrgId : 0,
           created_at: u.createdAt || u.created_at || u.date_joined || new Date().toISOString(),
           password_changed: Boolean(u.passwordChangedAt || u.password_changed_at || u.password_changed),
           temp_password: u.temp_password,
@@ -1715,9 +1780,9 @@ class BackendAPIService {
   }
 
   async updateUser(id: string | number, data: any): Promise<User> {
+    const idStr = String(id);
     try {
       await this.ensureToken();
-      const idStr = String(id);
       // Transform frontend fields to API shape
       const body: any = {};
       if (data.name) {
@@ -1751,9 +1816,9 @@ class BackendAPIService {
   }
 
   async deleteUser(id: string | number): Promise<void> {
+    const idStr = String(id);
     try {
       await this.ensureToken();
-      const idStr = String(id);
       console.log(`🗑️ Deleting user ${idStr} from database`);
       const response = await apiService.request(buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.USERS.DELETE(idStr)), {
         method: 'DELETE',

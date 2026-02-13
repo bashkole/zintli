@@ -2,13 +2,16 @@ import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert } from 
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect, useCallback } from 'react';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import COLORS from '../src/constants/colors';
 import backendService from '../src/services/backend-api';
 
 export default function CreateIngredientScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
+  const getParamValue = (value: string | string[] | undefined): string | undefined =>
+    Array.isArray(value) ? value[0] : value;
   const [ingredientName, setIngredientName] = useState('');
   const [category, setCategory] = useState('');
   
@@ -22,50 +25,84 @@ export default function CreateIngredientScreen() {
   
   // Preferred supplier - load from API
   const [suppliers, setSuppliers] = useState<any[]>([]);
-  const [preferredSupplierId, setPreferredSupplierId] = useState<number | null>(null);
+  const [preferredSupplierId, setPreferredSupplierId] = useState<string | null>(null);
 
   useEffect(() => {
     loadSuppliers();
   }, []);
 
+  useFocusEffect(
+    useCallback(() => {
+      loadSuppliers();
+    }, [])
+  );
+
   // Handle scanned barcode from barcode scanner
   useEffect(() => {
-    const scannedBarcode = params.scannedBarcode as string;
-    const scanTarget = (params.scanTarget as string) || (params.scanMode as string);
+    const scannedBarcode = getParamValue(params.scannedBarcode as string | string[] | undefined);
+    const scanTarget = getParamValue(params.scanTarget as string | string[] | undefined)
+      || getParamValue(params.scanMode as string | string[] | undefined);
+    const hasSerializedFormState = Boolean(
+      getParamValue(params.formState as string | string[] | undefined)
+    );
     console.log('📷 Create ingredient - checking for scanned barcode:', scannedBarcode);
     console.log('📷 Scan target:', scanTarget);
     
     if (scannedBarcode && scannedBarcode !== 'undefined') {
+      const normalizedBarcode = scannedBarcode.trim();
       if (scanTarget === 'variant') {
-        console.log('📷 Received variant barcode:', scannedBarcode);
-        setVariantBarcode(scannedBarcode);
+        console.log('📷 Received variant barcode:', normalizedBarcode);
+        setVariantBarcode(normalizedBarcode);
         setShowAddVariant(true); // Auto-show variant form
       } else {
-        console.log('📷 Received main barcode:', scannedBarcode);
-        setMainBarcode(scannedBarcode);
+        console.log('📷 Received main barcode:', normalizedBarcode);
+        setMainBarcode(normalizedBarcode);
       }
-      // Clear the scanned barcode from params to prevent re-triggering
-      router.setParams({ scannedBarcode: undefined, scanMode: undefined, scanTarget: undefined });
+
+      // If we don't have serialized state to restore, clear scan params immediately.
+      // When formState is present, restoreFormState will clear params after restoration.
+      if (!hasSerializedFormState) {
+        router.setParams({ scannedBarcode: undefined, scanMode: undefined, scanTarget: undefined });
+      }
     }
-  }, [params.scannedBarcode, params.scanMode, params.scanTarget, router]);
+  }, [params.scannedBarcode, params.scanMode, params.scanTarget, params.formState, router]);
 
   const loadSuppliers = async () => {
     try {
-      console.log('📦 Loading suppliers from database...');
-      const suppliers = await backendService.getSuppliers();
-      console.log('✅ Loaded suppliers:', suppliers.length);
-      
-      // Map to simpler format for UI
-      const mappedSuppliers = suppliers.map((supplier: any) => ({
-        id: supplier.id,
-        name: supplier.name,
-        account_number: '', // Not available from suppliers endpoint
-      }));
+      const currentSiteRaw = await AsyncStorage.getItem('currentSite');
+      const currentSite = currentSiteRaw ? JSON.parse(currentSiteRaw) : null;
+      const currentLocationId = currentSite?.id ? String(currentSite.id) : null;
+
+      if (!currentLocationId) {
+        console.warn('⚠️ No active location selected. Supplier list will be empty.');
+        setSuppliers([]);
+        setPreferredSupplierId(null);
+        return;
+      }
+
+      console.log(`📦 Loading suppliers for active location ${currentLocationId}...`);
+      const locationSuppliers = await backendService.getLocationSuppliers(currentLocationId);
+      console.log('✅ Loaded location suppliers:', locationSuppliers.length);
+
+      // /locations/{id}/suppliers returns account records with supplier_id + supplier_name
+      const mappedSuppliers = locationSuppliers
+        .filter((entry: any) => entry?.supplier_id && entry?.supplier_name)
+        .map((entry: any) => ({
+          id: String(entry.supplier_id),
+          name: entry.supplier_name,
+          account_number: entry.account_number || '',
+        }));
       
       setSuppliers(mappedSuppliers);
+
+      // Reset selected supplier if it is not available for this active location
+      if (preferredSupplierId && !mappedSuppliers.some((s: any) => s.id === preferredSupplierId)) {
+        setPreferredSupplierId(null);
+      }
     } catch (error) {
       console.error('❌ Failed to load suppliers:', error);
       setSuppliers([]);
+      setPreferredSupplierId(null);
     }
   };
   
@@ -111,6 +148,9 @@ export default function CreateIngredientScreen() {
   // Tax values
   const [taxType, setTaxType] = useState<'high' | 'low' | 'none'>('high');
   
+  // Yield percentage (default 100%)
+  const [yieldPercent, setYieldPercent] = useState('100');
+  
   // Main ingredient barcode
   const [mainBarcode, setMainBarcode] = useState('');
   
@@ -141,6 +181,7 @@ export default function CreateIngredientScreen() {
       fiber,
       sodium,
       taxType,
+      yieldPercent,
       mainBarcode,
       variants,
       showAddVariant,
@@ -168,6 +209,7 @@ export default function CreateIngredientScreen() {
     fiber,
     sodium,
     taxType,
+    yieldPercent,
     mainBarcode,
     variants,
     showAddVariant,
@@ -178,7 +220,11 @@ export default function CreateIngredientScreen() {
   ]);
 
   const restoreFormState = useCallback(() => {
-    const encodedState = params.formState as string | undefined;
+    const encodedState = getParamValue(params.formState as string | string[] | undefined);
+    const scannedBarcode = getParamValue(params.scannedBarcode as string | string[] | undefined);
+    const scanTarget = getParamValue(params.scanTarget as string | string[] | undefined)
+      || getParamValue(params.scanMode as string | string[] | undefined);
+    const hasIncomingScan = Boolean(scannedBarcode && scannedBarcode !== 'undefined');
     if (!encodedState || encodedState === 'undefined') {
       return;
     }
@@ -201,22 +247,44 @@ export default function CreateIngredientScreen() {
       if (typeof parsed.fiber === 'string') setFiber(parsed.fiber);
       if (typeof parsed.sodium === 'string') setSodium(parsed.sodium);
       if (typeof parsed.taxType === 'string') setTaxType(parsed.taxType);
-      if (typeof parsed.mainBarcode === 'string') setMainBarcode(parsed.mainBarcode);
+      if (typeof parsed.yieldPercent === 'string') setYieldPercent(parsed.yieldPercent);
+      if (
+        typeof parsed.mainBarcode === 'string' &&
+        parsed.mainBarcode.trim().length > 0 &&
+        !(hasIncomingScan && scanTarget !== 'variant')
+      ) {
+        setMainBarcode(parsed.mainBarcode);
+      }
       if (Array.isArray(parsed.variants)) setVariants(parsed.variants);
-      if (typeof parsed.variantBarcode === 'string') setVariantBarcode(parsed.variantBarcode);
+      if (
+        typeof parsed.variantBarcode === 'string' &&
+        parsed.variantBarcode.trim().length > 0 &&
+        !(hasIncomingScan && scanTarget === 'variant')
+      ) {
+        setVariantBarcode(parsed.variantBarcode);
+      }
       if (typeof parsed.variantSize === 'string') setVariantSize(parsed.variantSize);
       if (typeof parsed.variantPrice === 'string') setVariantPrice(parsed.variantPrice);
-      if (typeof parsed.showAddVariant === 'boolean') setShowAddVariant(parsed.showAddVariant);
+      if (typeof parsed.showAddVariant === 'boolean' && !(hasIncomingScan && scanTarget === 'variant')) {
+        setShowAddVariant(parsed.showAddVariant);
+      }
       if (typeof parsed.hasBarcode === 'boolean') setHasBarcode(parsed.hasBarcode);
       setPreferredSupplierId(
-        typeof parsed.preferredSupplierId === 'number' ? parsed.preferredSupplierId : null
+        parsed.preferredSupplierId !== undefined && parsed.preferredSupplierId !== null
+          ? String(parsed.preferredSupplierId)
+          : null
       );
     } catch (error) {
       console.warn('⚠️ Failed to restore ingredient form state', error);
     } finally {
-      router.setParams({ formState: undefined });
+      router.setParams({
+        formState: undefined,
+        scannedBarcode: undefined,
+        scanMode: undefined,
+        scanTarget: undefined,
+      });
     }
-  }, [params.formState, router]);
+  }, [params.formState, params.scannedBarcode, params.scanMode, params.scanTarget, router]);
 
   useEffect(() => {
     restoreFormState();
@@ -296,7 +364,7 @@ export default function CreateIngredientScreen() {
     }
     
     try {
-      const ingredientData = {
+      const ingredientData: any = {
         name: ingredientName.trim(),
         category: category || 'Other',
         preferred_unit: (preferredUnit || '').toLowerCase(),
@@ -307,16 +375,12 @@ export default function CreateIngredientScreen() {
           equivalent_quantity: parseFloat(equivalentQuantity),
           equivalent_unit: (equivalentUnit || '').toLowerCase(),
         } : undefined,
-        preferred_supplier_id: preferredSupplierId,
-        supplier: packSize && preferredSupplierId ? {
-          id: preferredSupplierId,
-          name: suppliers.find(s => s.id === preferredSupplierId)?.name || '',
-          pack_size: parseFloat(packSize),
-          pack_unit: (packUnit || preferredUnit || '').toLowerCase(),
-          cost_per_pack: parseFloat(packCost || '0'),
-          unit_cost: computeDisplayedUnitCost() || 0,
-        } : undefined,
+        preferred_supplier_id: preferredSupplierId || undefined,
+        pack_size: packSize ? parseFloat(packSize) : undefined,
+        pack_unit: (packUnit || preferredUnit || '').toLowerCase() || undefined,
+        cost_per_pack: packCost ? parseFloat(packCost) : undefined,
         tax_type: taxType,
+        yield_percent: parseFloat(yieldPercent) || 100,
         nutritional_values: (calories || protein || carbs || fat) ? {
           calories: calories ? parseFloat(calories) : undefined,
           protein: protein ? parseFloat(protein) : undefined,
@@ -337,7 +401,7 @@ export default function CreateIngredientScreen() {
       console.log('Creating ingredient:', ingredientData);
       
       // Save to backend service
-      const result = await backendService.createIngredient(ingredientData);
+      const result = await backendService.createIngredient(ingredientData as any);
       
       console.log('✅ Ingredient saved:', result);
       
@@ -347,9 +411,9 @@ export default function CreateIngredientScreen() {
       if (ingredientData.conversion) {
         message += `\n\nConversion:\n  1 ${preferredUnit} = ${equivalentQuantity} ${equivalentUnit}`;
       }
-      if (ingredientData.supplier) {
-        const unitCost = ingredientData.supplier.unit_cost.toFixed(2);
-        const supplierName = ingredientData.supplier.name;
+      if (preferredSupplierId && packSize) {
+        const unitCost = (computeDisplayedUnitCost() || 0).toFixed(2);
+        const supplierName = suppliers.find(s => s.id === preferredSupplierId)?.name || '';
         message += `\n\nSupplier: ${supplierName}\n  Pack: ${packSize} ${packUnit || preferredUnit}\n  Cost: $${packCost} ($${unitCost}/${preferredUnit})`;
       }
       
@@ -419,7 +483,7 @@ export default function CreateIngredientScreen() {
             <TextInput
               style={styles.barcodeInput}
               placeholder="5449000000996"
-              placeholderTextColor={COLORS.textMuted}
+              placeholderTextColor={COLORS.textPrimary}
               value={mainBarcode}
               onChangeText={setMainBarcode}
               keyboardType="numeric"
@@ -497,8 +561,13 @@ export default function CreateIngredientScreen() {
         {/* Preferred Supplier */}
         <View style={styles.inputContainer}>
           <Text style={styles.label}>Preferred Supplier</Text>
-          <Text style={styles.helpText}>Select a default supplier for this ingredient</Text>
+          <Text style={styles.helpText}>
+            Select a supplier from the active location. Switch active location to see a different supplier list.
+          </Text>
           <View style={styles.supplierSelector}>
+            {suppliers.length === 0 && (
+              <Text style={styles.helpText}>No active suppliers available for this location.</Text>
+            )}
             {suppliers.map((supplier) => (
               <Pressable
                 key={supplier.id}
@@ -834,6 +903,25 @@ export default function CreateIngredientScreen() {
                 </View>
               </Pressable>
             ))}
+          </View>
+        </View>
+
+        {/* Yield Percentage */}
+        <View style={styles.inputContainer}>
+          <Text style={styles.label}>Yield Percentage</Text>
+          <Text style={styles.helpText}>
+            Usable portion after waste/trim (default: 100%)
+          </Text>
+          <View style={styles.yieldInputRow}>
+            <TextInput
+              style={[styles.input, styles.yieldInput]}
+              placeholder="100"
+              placeholderTextColor={COLORS.textMuted}
+              value={yieldPercent}
+              onChangeText={setYieldPercent}
+              keyboardType="decimal-pad"
+            />
+            <Text style={styles.yieldSuffix}>%</Text>
           </View>
         </View>
 
@@ -1276,6 +1364,19 @@ const styles = StyleSheet.create({
     color: COLORS.background,
     fontSize: 18,
     fontWeight: '600',
+  },
+  yieldInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  yieldInput: {
+    flex: 1,
+  },
+  yieldSuffix: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.foreground,
   },
 });
 

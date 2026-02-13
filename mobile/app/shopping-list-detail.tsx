@@ -1,7 +1,7 @@
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert, TextInput, Modal, Share } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
 import backendService from '../src/services/backend-api';
@@ -12,6 +12,8 @@ interface ShoppingItem {
   quantity: string;
   unit: string;
   checked?: boolean;
+  supplierId?: string | null;
+  supplierName?: string;
 }
 
 export default function ShoppingListDetailScreen() {
@@ -39,6 +41,25 @@ export default function ShoppingListDetailScreen() {
   const [ingredientSearch, setIngredientSearch] = useState('');
   const [showIngredientPicker, setShowIngredientPicker] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const supplierGroups = useMemo(() => {
+    const groups = new Map<string, { supplierId: string | null; supplierName: string; items: ShoppingItem[] }>();
+
+    items.forEach((item) => {
+      const supplierId = item.supplierId ?? null;
+      const supplierName = item.supplierName || 'Unassigned';
+      const key = supplierId || `name:${supplierName.toLowerCase()}`;
+      const existing = groups.get(key);
+
+      if (existing) {
+        existing.items.push(item);
+      } else {
+        groups.set(key, { supplierId, supplierName, items: [item] });
+      }
+    });
+
+    return Array.from(groups.values()).sort((a, b) => a.supplierName.localeCompare(b.supplierName));
+  }, [items]);
 
   useEffect(() => {
     loadList();
@@ -232,7 +253,7 @@ export default function ShoppingListDetailScreen() {
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Save',
-          onPress: async (newName) => {
+          onPress: async (newName?: string) => {
             if (newName && newName.trim()) {
               try {
                 console.log(`📝 Updating shopping list ${listId} name to: ${newName.trim()}`);
@@ -362,7 +383,7 @@ export default function ShoppingListDetailScreen() {
         {/* Items Section */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Items ({items.length})</Text>
+            <Text style={styles.sectionTitle}>Items by supplier ({items.length})</Text>
             <View style={styles.sectionActions}>
               <Pressable 
                 style={styles.iconButton}
@@ -392,41 +413,53 @@ export default function ShoppingListDetailScreen() {
             </View>
           ) : (
             <View style={styles.itemsList}>
-              {items.map((item, index) => (
-                <View key={item.id ?? `item-${index}`} style={styles.itemCard}>
-                  <Pressable 
-                    style={styles.itemCheckbox}
-                    onPress={() => toggleItemChecked(index)}
-                  >
-                    <Ionicons 
-                      name={item.checked ? "checkbox" : "square-outline"} 
-                      size={24} 
-                      color={item.checked ? COLORS.primary : COLORS.textMuted} 
-                    />
-                  </Pressable>
-                  <View style={styles.itemInfo}>
-                    <Text style={[
-                      styles.itemIngredient,
-                      item.checked && styles.itemChecked
-                    ]}>
-                      {item.ingredient}
-                    </Text>
-                    <Text style={styles.itemQuantity}>
-                      {item.quantity} {item.unit}
-                    </Text>
+              {supplierGroups.map((group) => (
+                <View key={group.supplierId ?? `group-${group.supplierName.toLowerCase()}`} style={styles.supplierGroupCard}>
+                  <View style={styles.supplierGroupHeader}>
+                    <Text style={styles.supplierGroupTitle}>{group.supplierName}</Text>
+                    <Text style={styles.supplierGroupCount}>{group.items.length} item{group.items.length === 1 ? '' : 's'}</Text>
                   </View>
-                  <Pressable 
-                    style={styles.itemEditButton}
-                    onPress={() => handleEditItem(index)}
-                  >
-                    <Ionicons name="pencil-outline" size={18} color={COLORS.primary} />
-                  </Pressable>
-                  <Pressable 
-                    style={styles.itemDeleteButton}
-                    onPress={() => handleRemoveItem(index)}
-                  >
-                    <Ionicons name="trash-outline" size={18} color={COLORS.error} />
-                  </Pressable>
+                  {group.items.map((item) => {
+                    const index = items.findIndex((x) => x.id === item.id);
+                    if (index < 0) return null;
+                    return (
+                      <View key={item.id ?? `item-${index}`} style={styles.itemCard}>
+                        <Pressable 
+                          style={styles.itemCheckbox}
+                          onPress={() => toggleItemChecked(index)}
+                        >
+                          <Ionicons 
+                            name={item.checked ? "checkbox" : "square-outline"} 
+                            size={24} 
+                            color={item.checked ? COLORS.primary : COLORS.textMuted} 
+                          />
+                        </Pressable>
+                        <View style={styles.itemInfo}>
+                          <Text style={[
+                            styles.itemIngredient,
+                            item.checked && styles.itemChecked
+                          ]}>
+                            {item.ingredient}
+                          </Text>
+                          <Text style={styles.itemQuantity}>
+                            {item.quantity} {item.unit}
+                          </Text>
+                        </View>
+                        <Pressable 
+                          style={styles.itemEditButton}
+                          onPress={() => handleEditItem(index)}
+                        >
+                          <Ionicons name="pencil-outline" size={18} color={COLORS.primary} />
+                        </Pressable>
+                        <Pressable 
+                          style={styles.itemDeleteButton}
+                          onPress={() => handleRemoveItem(index)}
+                        >
+                          <Ionicons name="trash-outline" size={18} color={COLORS.error} />
+                        </Pressable>
+                      </View>
+                    );
+                  })}
                 </View>
               ))}
             </View>
@@ -758,6 +791,31 @@ const styles = StyleSheet.create({
   },
   itemsList: {
     gap: 8,
+  },
+  supplierGroupCard: {
+    backgroundColor: COLORS.backgroundLight,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  supplierGroupHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  supplierGroupTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.foreground,
+  },
+  supplierGroupCount: {
+    fontSize: 12,
+    color: COLORS.textMuted,
   },
   itemCard: {
     flexDirection: 'row',

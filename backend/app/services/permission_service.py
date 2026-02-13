@@ -122,6 +122,11 @@ class PermissionService:
         # Super admins have access to all organizations
         if PermissionService.is_super_admin(user):
             return True
+
+        # Legacy single-organization users (not yet fully migrated to user_organizations)
+        # should still be able to access their own organization context.
+        if user.organization_id and user.organization_id == organization_id:
+            return True
         
         query = (
             db.query(UserOrganization)

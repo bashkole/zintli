@@ -13,10 +13,47 @@ logger = logging.getLogger(__name__)
 
 
 def _item_out(i: ShoppingListItem) -> dict:
+    supplier_id = None
+    supplier_name = "Unassigned"
+
+    if i.product is not None:
+        preferred_supplier_id = None
+        extra_data = i.product.extra_data if isinstance(i.product.extra_data, dict) else {}
+        preferred_supplier_id_raw = extra_data.get("preferred_supplier_id")
+        if preferred_supplier_id_raw:
+            preferred_supplier_id = str(preferred_supplier_id_raw)
+
+        supplier_products = [
+            sp for sp in (getattr(i.product, "supplier_products", None) or []) if getattr(sp, "is_available", False)
+        ]
+
+        selected_supplier_product = None
+        if preferred_supplier_id:
+            selected_supplier_product = next(
+                (sp for sp in supplier_products if str(sp.supplier_id) == preferred_supplier_id),
+                None,
+            )
+
+        if selected_supplier_product is None and supplier_products:
+            selected_supplier_product = supplier_products[0]
+
+        if selected_supplier_product is not None:
+            supplier_id = str(selected_supplier_product.supplier_id)
+            supplier_name = (
+                selected_supplier_product.supplier.name
+                if getattr(selected_supplier_product, "supplier", None) is not None
+                else "Unknown supplier"
+            )
+        elif preferred_supplier_id:
+            supplier_id = preferred_supplier_id
+            supplier_name = "Unknown supplier"
+
     out = {
         "id": str(i.id),
         "shoppingListId": str(i.shopping_list_id),
         "productId": str(i.product_id),
+        "supplierId": supplier_id,
+        "supplierName": supplier_name,
         "quantity": float(i.quantity) if i.quantity is not None else 0,
         "unit": i.unit,
         "notes": i.notes,
@@ -27,6 +64,30 @@ def _item_out(i: ShoppingListItem) -> dict:
     if i.product is not None:
         out["productName"] = i.product.name
     return out
+
+
+def _group_items_by_supplier(items: list[dict]) -> list[dict]:
+    grouped: dict[str, dict] = {}
+
+    for item in items:
+        supplier_id = item.get("supplierId")
+        supplier_name = item.get("supplierName") or "Unassigned"
+        key = supplier_id or f"name:{supplier_name.lower()}"
+
+        if key not in grouped:
+            grouped[key] = {
+                "supplierId": supplier_id,
+                "supplierName": supplier_name,
+                "items": [],
+                "itemCount": 0,
+            }
+
+        grouped[key]["items"].append(item)
+        grouped[key]["itemCount"] += 1
+
+    ordered_groups = list(grouped.values())
+    ordered_groups.sort(key=lambda g: (g["supplierName"] == "Unassigned", g["supplierName"].lower()))
+    return ordered_groups
 
 
 def _list_out(sl: ShoppingList) -> dict:
@@ -43,7 +104,9 @@ def _list_out(sl: ShoppingList) -> dict:
 
 def _list_detail(sl: ShoppingList) -> dict:
     out = _list_out(sl)
-    out["items"] = [_item_out(i) for i in sorted(sl.items, key=lambda x: (x.sort_order, x.created_at))]
+    items = [_item_out(i) for i in sorted(sl.items, key=lambda x: (x.sort_order, x.created_at))]
+    out["items"] = items
+    out["supplierGroups"] = _group_items_by_supplier(items)
     return out
 
 
@@ -173,7 +236,11 @@ def list_items(db: Session, list_id: UUID, organization_id: UUID) -> dict:
     if not sl:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shopping list not found")
     items = sorted(sl.items, key=lambda x: (x.sort_order, x.created_at))
-    return {"items": [_item_out(i) for i in items]}
+    out_items = [_item_out(i) for i in items]
+    return {
+        "items": out_items,
+        "supplierGroups": _group_items_by_supplier(out_items),
+    }
 
 
 def add_item(

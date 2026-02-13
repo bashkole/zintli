@@ -5,7 +5,6 @@ import { useState, useEffect } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
 import backendService from '../src/services/backend-api';
-import { confirmDelete } from '../src/utils/confirmDelete';
 
 const normalizeRoleName = (value: unknown): string =>
   typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -158,6 +157,7 @@ export default function EditIngredientScreen() {
   const [variantPrice, setVariantPrice] = useState('');
   const [hasBarcode, setHasBarcode] = useState(true);
   const [canEditIngredientName, setCanEditIngredientName] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   
   // Loading state
   const [isLoading, setIsLoading] = useState(true);
@@ -184,14 +184,18 @@ export default function EditIngredientScreen() {
       const userRaw = await AsyncStorage.default.getItem('user');
       if (!userRaw) {
         setCanEditIngredientName(false);
+        setIsSuperAdmin(false);
         return;
       }
 
       const storedUser = JSON.parse(userRaw);
-      setCanEditIngredientName(isSuperAdminUser(storedUser));
+      const superAdmin = isSuperAdminUser(storedUser);
+      setCanEditIngredientName(superAdmin);
+      setIsSuperAdmin(superAdmin);
     } catch (error) {
       console.warn('⚠️ Failed to resolve ingredient name edit permissions:', error);
       setCanEditIngredientName(false);
+      setIsSuperAdmin(false);
     }
   };
 
@@ -306,6 +310,7 @@ export default function EditIngredientScreen() {
     console.log('💾 Ingredient ID:', ingredientId);
     console.log('💾 Ingredient Name:', ingredientName);
     console.log('💾 Preferred Unit:', preferredUnit);
+    console.log('💾 From Pool:', params.fromPool);
     
     if (!ingredientName.trim() || !preferredUnit) {
       Alert.alert('Validation Error', 'Name and preferred unit are required');
@@ -313,89 +318,175 @@ export default function EditIngredientScreen() {
     }
 
     try {
-      const updateData: any = {
-        name: ingredientName.trim(),
-        preferred_unit: (preferredUnit || '').toLowerCase(),
-        barcode: mainBarcode || undefined,
-      };
+      // Check if we're adding from pool
+      const fromPool = params.fromPool === 'true';
+      
+      if (fromPool) {
+        // Get user's current location
+        const AsyncStorage = await import('@react-native-async-storage/async-storage');
+        const currentSite = await AsyncStorage.default.getItem('currentSite');
+        const siteData = currentSite ? JSON.parse(currentSite) : null;
+        
+        if (!siteData?.id) {
+          Alert.alert('Error', 'No location selected. Please select a location first.');
+          return;
+        }
 
-      if (category) updateData.category = category;
-      if (equivalentQuantity && equivalentUnit) {
-        updateData.conversion = {
-          base_quantity: parseFloat(baseQuantity) || 1,
-          base_unit: (preferredUnit || '').toLowerCase(),
-          equivalent_quantity: parseFloat(equivalentQuantity),
-          equivalent_unit: (equivalentUnit || '').toLowerCase(),
-        };
-      }
+        // Get user's organization ID
+        const userData = await AsyncStorage.default.getItem('user');
+        const user = userData ? JSON.parse(userData) : null;
+        const organizationId = user?.organization_id || user?.raw?.organization_id;
+        
+        if (!organizationId) {
+          Alert.alert('Error', 'Could not determine organization. Please try again.');
+          return;
+        }
 
-      if (preferredSupplierId || packSize || packCost) {
-        const packSizeNum = parseFloat(packSize) || 0;
-        const packCostNum = parseFloat(packCost) || 0;
-        updateData.supplier = {
-          id: preferredSupplierId || undefined,
-          name: suppliers.find((s) => String(s.id) === String(preferredSupplierId))?.name || '',
-          pack_size: packSizeNum,
+        // Allocate product to user's location
+        await backendService.allocateProductToLocation(ingredientId, siteData.id, String(organizationId));
+        
+        // Then update with user's supplier/price preferences
+        const updateData: any = {
+          preferred_supplier_id: preferredSupplierId || undefined,
+          pack_size: packSize ? parseFloat(packSize) : undefined,
           pack_unit: (preferredUnit || '').toLowerCase(),
-          cost_per_pack: packCostNum,
-          unit_cost: computeDisplayedUnitCost() || 0,
+          cost_per_pack: packCost ? parseFloat(packCost) : undefined,
         };
-      }
-
-      updateData.tax_type = taxType;
-
-      if (calories || protein || carbs || fat || fiber || sodium) {
-        updateData.nutritional_values = {
-          calories: parseFloat(calories) || 0,
-          protein: parseFloat(protein) || 0,
-          carbs: parseFloat(carbs) || 0,
-          fat: parseFloat(fat) || 0,
-          fiber: fiber ? parseFloat(fiber) : undefined,
-          sodium: sodium ? parseFloat(sodium) : undefined,
+        
+        await backendService.updateIngredient(ingredientId, updateData);
+        
+        Alert.alert('Success', 'Ingredient added to your pool', [
+          { text: 'OK', onPress: () => router.push('/(tabs)/ingredients') }
+        ]);
+      } else {
+        // Regular update flow
+        const updateData: any = {
+          name: ingredientName.trim(),
+          preferred_unit: (preferredUnit || '').toLowerCase(),
+          barcode: mainBarcode || undefined,
         };
-      }
 
-      if (variants.length > 0) {
-        updateData.variants = variants.map(v => ({
-          barcode: v.barcode,
-          size: v.size,
-          price: parseFloat(v.price),
-        }));
-      }
+        if (category) updateData.category = category;
+        if (equivalentQuantity && equivalentUnit) {
+          updateData.conversion = {
+            base_quantity: parseFloat(baseQuantity) || 1,
+            base_unit: (preferredUnit || '').toLowerCase(),
+            equivalent_quantity: parseFloat(equivalentQuantity),
+            equivalent_unit: (equivalentUnit || '').toLowerCase(),
+          };
+        }
 
-      console.log('💾 Update data being sent:', JSON.stringify(updateData, null, 2));
-      
-      const result = await backendService.updateIngredient(ingredientId, updateData);
-      console.log('💾 Save result:', result);
-      
-      Alert.alert('Success', 'Ingredient updated successfully', [
-        { text: 'OK', onPress: () => router.push('/(tabs)/ingredients') }
-      ]);
+        if (preferredSupplierId || packSize || packCost) {
+          const packSizeNum = parseFloat(packSize) || 0;
+          const packCostNum = parseFloat(packCost) || 0;
+          updateData.supplier = {
+            id: preferredSupplierId || undefined,
+            name: suppliers.find((s) => String(s.id) === String(preferredSupplierId))?.name || '',
+            pack_size: packSizeNum,
+            pack_unit: (preferredUnit || '').toLowerCase(),
+            cost_per_pack: packCostNum,
+            unit_cost: computeDisplayedUnitCost() || 0,
+          };
+        }
+
+        updateData.tax_type = taxType;
+
+        if (calories || protein || carbs || fat || fiber || sodium) {
+          updateData.nutritional_values = {
+            calories: parseFloat(calories) || 0,
+            protein: parseFloat(protein) || 0,
+            carbs: parseFloat(carbs) || 0,
+            fat: parseFloat(fat) || 0,
+            fiber: fiber ? parseFloat(fiber) : undefined,
+            sodium: sodium ? parseFloat(sodium) : undefined,
+          };
+        }
+
+        if (variants.length > 0) {
+          updateData.variants = variants.map(v => ({
+            barcode: v.barcode,
+            size: v.size,
+            price: parseFloat(v.price),
+          }));
+        }
+
+        console.log('💾 Update data being sent:', JSON.stringify(updateData, null, 2));
+        
+        const result = await backendService.updateIngredient(ingredientId, updateData);
+        console.log('💾 Save result:', result);
+        
+        Alert.alert('Success', 'Ingredient updated successfully', [
+          { text: 'OK', onPress: () => router.push('/(tabs)/ingredients') }
+        ]);
+      }
     } catch (error: any) {
       console.error('💾 Save error:', error);
       console.error('💾 Error details:', error.message, error.stack);
-      Alert.alert('Error', error.message || 'Failed to update ingredient');
+      Alert.alert('Error', error.message || 'Failed to save ingredient');
     }
   };
 
-  const handleDelete = () => {
-    confirmDelete({
-      title: 'Delete Ingredient',
-      message: `Are you sure you want to delete ${ingredientName}?`,
-      itemName: ingredientName,
-      consequences: 'This ingredient will be permanently removed.',
-      onConfirm: async () => {
-        try {
-          await backendService.deleteIngredient(ingredientId);
-          console.log('✅ Ingredient deleted');
-          Alert.alert('Success', 'Ingredient deleted', [
-            { text: 'OK', onPress: () => router.back() }
-          ]);
-        } catch (error: any) {
-          Alert.alert('Error', error.message || 'Failed to delete ingredient');
-        }
-      },
-    });
+  const handleRemoveFromPool = async () => {
+    try {
+      const AsyncStorage = await import('@react-native-async-storage/async-storage');
+      const currentSite = await AsyncStorage.default.getItem('currentSite');
+      const siteData = currentSite ? JSON.parse(currentSite) : null;
+      
+      if (!siteData?.id) {
+        Alert.alert('Error', 'No location selected. Please select a location first.');
+        return;
+      }
+
+      await backendService.removeIngredientFromPool(ingredientId, siteData.id);
+      console.log('✅ Ingredient removed from pool');
+      Alert.alert('Success', 'Ingredient removed from your pool', [
+        { text: 'OK', onPress: () => router.push('/(tabs)/ingredients') }
+      ]);
+    } catch (error: any) {
+      Alert.alert('Error', error.message || 'Failed to remove ingredient from pool');
+    }
+  };
+
+  const handleHardDelete = async () => {
+    try {
+      await backendService.deleteIngredient(ingredientId);
+      console.log('✅ Ingredient permanently deleted');
+      Alert.alert('Success', 'Ingredient permanently deleted', [
+        { text: 'OK', onPress: () => router.push('/(tabs)/ingredients') }
+      ]);
+    } catch (error: any) {
+      Alert.alert('Error', error.message || 'Failed to delete ingredient');
+    }
+  };
+
+  const showRemoveFromPoolConfirmation = () => {
+    Alert.alert(
+      'Remove from Pool',
+      `Remove "${ingredientName}" from your location's ingredient pool?\n\nThis ingredient will no longer appear in your lists, but other locations can still use it.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { 
+          text: 'Remove', 
+          style: 'destructive',
+          onPress: handleRemoveFromPool 
+        },
+      ]
+    );
+  };
+
+  const showHardDeleteConfirmation = () => {
+    Alert.alert(
+      'Delete Permanently',
+      `Permanently delete "${ingredientName}"?\n\nThis will delete the ingredient for ALL locations. This action cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { 
+          text: 'Delete', 
+          style: 'destructive',
+          onPress: handleHardDelete 
+        },
+      ]
+    );
   };
 
   return (
@@ -407,9 +498,37 @@ export default function EditIngredientScreen() {
           <Ionicons name="arrow-back" size={24} color={COLORS.foreground} />
         </Pressable>
         <Text style={styles.headerTitle}>Edit Ingredient</Text>
-        <Pressable onPress={handleDelete}>
-          <Ionicons name="trash-outline" size={24} color={COLORS.error} />
-        </Pressable>
+        <View style={styles.deleteButtonsContainer}>
+          {isSuperAdmin ? (
+            <>
+              {/* Super Admin: Yellow trash for remove from pool */}
+              <Pressable 
+                onPress={showRemoveFromPoolConfirmation}
+                style={styles.deleteButton}
+                accessibilityLabel="Remove from pool"
+              >
+                <Ionicons name="trash-outline" size={24} color="#F59E0B" />
+              </Pressable>
+              {/* Super Admin: Red trash for hard delete */}
+              <Pressable 
+                onPress={showHardDeleteConfirmation}
+                style={styles.deleteButton}
+                accessibilityLabel="Delete permanently"
+              >
+                <Ionicons name="trash" size={24} color={COLORS.error} />
+              </Pressable>
+            </>
+          ) : (
+            /* Regular User: Only yellow trash for remove from pool */
+            <Pressable 
+              onPress={showRemoveFromPoolConfirmation}
+              style={styles.deleteButton}
+              accessibilityLabel="Remove from pool"
+            >
+              <Ionicons name="trash-outline" size={24} color="#F59E0B" />
+            </Pressable>
+          )}
+        </View>
       </View>
 
       {isLoading ? (
@@ -1294,6 +1413,14 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: COLORS.textSecondary,
     textAlign: 'center',
+  },
+  deleteButtonsContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  deleteButton: {
+    padding: 4,
   },
 });
 

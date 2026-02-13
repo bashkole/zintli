@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react"
 import { useParams, Link } from "react-router-dom"
-import { shoppingListsApi, ingredientsApi, type ShoppingListDetail, type ShoppingListItemItem, type IngredientListItem } from "@/api/client"
+import { shoppingListsApi, ingredientsApi, type ShoppingListDetail, type ShoppingListItemItem, type ShoppingListSupplierGroup, type IngredientListItem } from "@/api/client"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -105,6 +105,30 @@ export default function ShoppingListDetailPage() {
     )
   }
 
+  const supplierGroups: ShoppingListSupplierGroup[] =
+    list.supplierGroups && list.supplierGroups.length > 0
+      ? list.supplierGroups
+      : list.items.reduce<ShoppingListSupplierGroup[]>((acc, item) => {
+          const supplierName = item.supplierName || "Unassigned"
+          const supplierId = item.supplierId ?? null
+          const key = supplierId || `name:${supplierName.toLowerCase()}`
+          const existing = acc.find((group) => (group.supplierId || `name:${group.supplierName.toLowerCase()}`) === key)
+
+          if (existing) {
+            existing.items.push(item)
+            existing.itemCount += 1
+          } else {
+            acc.push({
+              supplierId,
+              supplierName,
+              itemCount: 1,
+              items: [item],
+            })
+          }
+
+          return acc
+        }, [])
+
   return (
     <div className="space-y-6">
       <div>
@@ -167,31 +191,41 @@ export default function ShoppingListDetailPage() {
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-base">Items</CardTitle>
+          <CardTitle className="text-base">Items by supplier</CardTitle>
         </CardHeader>
         <CardContent>
           {list.items.length === 0 ? (
             <p className="text-muted-foreground">No items yet. Add ingredients above.</p>
           ) : (
-            <ul className="list-none p-0 m-0 space-y-2">
-              {list.items.map((item) => (
-                <li key={item.id} className="flex items-center gap-3 py-2 border-b border-border last:border-0">
-                  <input
-                    type="checkbox"
-                    checked={item.checked}
-                    onChange={() => handleCheck(item)}
-                    className="rounded border-input h-4 w-4 cursor-pointer"
-                  />
-                  <span className={`flex-1 ${item.checked ? "line-through text-muted-foreground" : ""}`}>
-                    {item.productName ?? item.productId} — {item.quantity} {item.unit}
-                    {item.notes ? ` (${item.notes})` : ""}
-                  </span>
-                  <Button type="button" variant="outline" size="sm" className="text-destructive border-destructive/50" onClick={() => handleDeleteItem(item.id)}>
-                    Remove
-                  </Button>
-                </li>
+            <div className="space-y-4">
+              {supplierGroups.map((group) => (
+                <div key={group.supplierId ?? `group-${group.supplierName.toLowerCase()}`} className="rounded-md border border-border">
+                  <div className="px-3 py-2 border-b border-border bg-muted/40 flex items-center justify-between">
+                    <h3 className="text-sm font-semibold">{group.supplierName}</h3>
+                    <span className="text-xs text-muted-foreground">{group.itemCount} item{group.itemCount === 1 ? "" : "s"}</span>
+                  </div>
+                  <ul className="list-none p-0 m-0">
+                    {group.items.map((item) => (
+                      <li key={item.id} className="flex items-center gap-3 px-3 py-2 border-b border-border last:border-0">
+                        <input
+                          type="checkbox"
+                          checked={item.checked}
+                          onChange={() => handleCheck(item)}
+                          className="rounded border-input h-4 w-4 cursor-pointer"
+                        />
+                        <span className={`flex-1 ${item.checked ? "line-through text-muted-foreground" : ""}`}>
+                          {item.productName ?? item.productId} — {item.quantity} {item.unit}
+                          {item.notes ? ` (${item.notes})` : ""}
+                        </span>
+                        <Button type="button" variant="outline" size="sm" className="text-destructive border-destructive/50" onClick={() => handleDeleteItem(item.id)}>
+                          Remove
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ))}
-            </ul>
+            </div>
           )}
         </CardContent>
       </Card>

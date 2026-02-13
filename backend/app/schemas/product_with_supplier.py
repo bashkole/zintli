@@ -24,6 +24,7 @@ class ProductWithSupplierOut(BaseModel):
     description: str | None
     category: str
     sku: str | None
+    barcode: str | None = None
     base_unit: str
     is_global: bool
     is_active: bool
