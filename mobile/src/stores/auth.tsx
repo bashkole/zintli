@@ -269,11 +269,13 @@ const loginUrl = buildUrl(base, loginPath);
       // Store auth state
       await AsyncStorage.setItem('user', JSON.stringify(user));
       
-      // Create a default site from the user's organization
+      // Create a default site from the user's organization (address may be object from API)
+      const addr = user.organization?.address;
+      const addressStr = addr == null ? '' : typeof addr === 'string' ? addr : (addr?.raw ?? [addr?.city, addr?.region, addr?.postalCode, addr?.country].filter(Boolean).join(', ') ?? '');
       const site = {
         id: user.organization?.id || 'default',
         name: user.organization?.name || 'Default Site',
-        address: user.organization?.address || '',
+        address: addressStr,
       };
       
       await AsyncStorage.setItem('currentSite', JSON.stringify(site));

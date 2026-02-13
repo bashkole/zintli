@@ -31,6 +31,8 @@ export const API_ENDPOINTS = {
     LOGOUT: '/api/v1/auth/logout',
     REFRESH: '/api/v1/auth/refresh',
     ME: '/api/v1/auth/me',
+    ORGANIZATION_NAME_AVAILABLE: '/api/v1/auth/organization-name-available',
+    SIGNUP: '/api/v1/auth/signup',
   },
   SETTINGS: {
     ORGANIZATION: '/api/v1/settings/organization',
@@ -65,6 +67,8 @@ export const API_ENDPOINTS = {
     CREATE: '/api/v1/ingredients',
     UPDATE: (id: string) => `/api/v1/ingredients/${id}`,
     DELETE: (id: string) => `/api/v1/ingredients/${id}`,
+    LOOKUP_BARCODE: '/api/v1/ingredients/pool/lookup',
+    ALLOCATE: (locationId: string) => `/api/v1/ingredients/locations/${locationId}/allocate`,
   },
   UNITS: {
     LIST: '/api/v1/ingredients/units',
@@ -102,6 +106,7 @@ export const API_ENDPOINTS = {
   DASHBOARD: {
     COUNTS: '/api/v1/dashboard/counts',
   },
+  TAX_RATES: '/api/v1/tax-rates',
   HEALTH: '/health',
 };
 

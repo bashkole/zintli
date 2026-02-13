@@ -50,7 +50,7 @@ export default function CreateRecipeScreen() {
   const [newSupplierName, setNewSupplierName] = useState('');
   const [suppliers, setSuppliers] = useState<any[]>([]);
   
-  const yieldUnits = ['portions', 'pcs', 'servings', 'kg', 'g', 'l', 'ml', 'units'];
+  const yieldUnits = ['pcn', 'kg', 'g', 'l', 'ml', 'units'];
   const commonUnits = ['g', 'kg', 'ml', 'l', 'unit', 'oz', 'lb', 'cup', 'tbsp', 'tsp'];
 
   useEffect(() => {
@@ -74,7 +74,7 @@ export default function CreateRecipeScreen() {
     ? availableIngredients.filter((p: any) =>
         (p.name || '').toLowerCase().includes(ingredientSearch.toLowerCase())
       )
-    : availableIngredients;
+    : [];
 
   const addEquivalent = () => {
     setEquivalents([...equivalents, { quantity: '', unit: '' }]);
@@ -823,7 +823,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     padding: 24,
-    maxHeight: '80%',
+    maxHeight: '95%',
   },
   modalTitle: { fontSize: 20, fontWeight: '700', color: COLORS.foreground, marginBottom: 16 },
   ingredientList: { maxHeight: 200, marginBottom: 16 },

@@ -4,6 +4,7 @@ import { validateRequest } from '@/api/middleware/validateRequest';
 import { authenticateToken } from '@/api/middleware/auth';
 import { 
   registerSchema, 
+  signupSchema,
   loginSchema, 
   refreshTokenSchema,
   verifyEmailSchema,
@@ -13,6 +14,59 @@ import {
 } from '@/api/middleware/validationSchemas';
 
 const router = Router();
+
+/**
+ * @swagger
+ * /api/auth/organization-name-available:
+ *   get:
+ *     summary: Check if organization name is available (public)
+ *     tags: [Authentication]
+ *     parameters:
+ *       - in: query
+ *         name: name
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: { available: true|false }
+ */
+router.get('/organization-name-available', authController.checkOrganizationNameAvailable);
+
+/**
+ * @swagger
+ * /api/auth/signup:
+ *   post:
+ *     summary: Register new organization and admin user (public). Server generates password.
+ *     tags: [Authentication]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - organizationName
+ *               - email
+ *             properties:
+ *               organizationName:
+ *                 type: string
+ *               email:
+ *                 type: string
+ *                 format: email
+ *               firstName:
+ *                 type: string
+ *               lastName:
+ *                 type: string
+ *     responses:
+ *       201:
+ *         description: Account created; returns generated password
+ *       400:
+ *         description: Invalid input
+ *       409:
+ *         description: Organization name or email already taken
+ */
+router.post('/signup', validateRequest(signupSchema), authController.signup);
 
 /**
  * @swagger

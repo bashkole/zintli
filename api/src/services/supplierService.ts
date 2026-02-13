@@ -884,12 +884,15 @@ export class SupplierService {
       throw new Error('Location not found or unauthorized');
     }
 
-    // Create account (using Prisma directly for now - SupplierAccount repository not created yet)
+    const encoding = data.barcodeEncoding ?? data.barcode_encoding ?? 'CODE128';
+    const validEncoding = ['EAN13', 'EAN8', 'CODE128'].includes(String(encoding)) ? String(encoding) : 'CODE128';
+
     return await prisma.supplierAccount.create({
       data: {
         supplierId,
         locationId,
         accountNumber: data.accountNumber ?? data.account_number ?? null,
+        barcodeEncoding: validEncoding,
         creditTerms: data.creditTerms ?? data.credit_terms ?? null,
         isActive: data.isActive ?? true,
       },

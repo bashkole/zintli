@@ -28,6 +28,100 @@ export default function CreateIngredientScreen() {
     loadSuppliers();
   }, []);
 
+  // Handle scanned barcode from barcode scanner
+  useEffect(() => {
+    const scannedBarcode = params.scannedBarcode as string;
+    const scanTarget = (params.scanTarget as string) || (params.scanMode as string);
+    console.log('📷 Create ingredient - checking for scanned barcode:', scannedBarcode);
+    console.log('📷 Scan target:', scanTarget);
+    
+    if (scannedBarcode && scannedBarcode !== 'undefined') {
+      if (scanTarget === 'variant') {
+        console.log('📷 Received variant barcode:', scannedBarcode);
+        setVariantBarcode(scannedBarcode);
+        setShowAddVariant(true); // Auto-show variant form
+      } else {
+        console.log('📷 Received main barcode:', scannedBarcode);
+        setMainBarcode(scannedBarcode);
+      }
+      // Clear the scanned barcode from params to prevent re-triggering
+      router.setParams({ scannedBarcode: undefined, scanMode: undefined, scanTarget: undefined });
+    }
+  }, [params.scannedBarcode, params.scanMode, params.scanTarget, router]);
+
+  const loadSuppliers = async () => {
+    try {
+      console.log('📦 Loading suppliers from database...');
+      const suppliers = await backendService.getSuppliers();
+      console.log('✅ Loaded suppliers:', suppliers.length);
+      
+      // Map to simpler format for UI
+      const mappedSuppliers = suppliers.map((supplier: any) => ({
+        id: supplier.id,
+        name: supplier.name,
+        account_number: '', // Not available from suppliers endpoint
+      }));
+      
+      setSuppliers(mappedSuppliers);
+    } catch (error) {
+      console.error('❌ Failed to load suppliers:', error);
+      setSuppliers([]);
+    }
+  };
+  
+  // Supplier pack info
+  const [packSize, setPackSize] = useState('');
+  const [packUnit, setPackUnit] = useState('');
+  const [packCost, setPackCost] = useState('');
+
+  const normalizeUnit = (u?: string) => (u || '').trim().toLowerCase();
+  const convertQuantity = (qty: number, fromUnit?: string, toUnit?: string): number | null => {
+    const fromU = normalizeUnit(fromUnit);
+    const toU = normalizeUnit(toUnit);
+    if (!qty || qty <= 0 || !fromU || !toU) return null;
+    if (fromU === toU) return qty;
+
+    const directMap: Record<string, number> = {
+      'kg:g': 1000,
+      'g:kg': 0.001,
+      'l:ml': 1000,
+      'ml:l': 0.001,
+    };
+    const factor = directMap[`${fromU}:${toU}`];
+    return typeof factor === 'number' ? qty * factor : null;
+  };
+
+  const computeDisplayedUnitCost = (): number | null => {
+    const size = parseFloat(packSize);
+    const cost = parseFloat(packCost);
+    if (!size || !cost || size <= 0) return null;
+    const convertedQty = convertQuantity(size, packUnit || preferredUnit, preferredUnit);
+    const effectiveQty = convertedQty && convertedQty > 0 ? convertedQty : size;
+    return cost / effectiveQty;
+  };
+  
+  // Nutritional values (per 100g or per serving)
+  const [calories, setCalories] = useState('');
+  const [protein, setProtein] = useState('');
+  const [carbs, setCarbs] = useState('');
+  const [fat, setFat] = useState('');
+  const [fiber, setFiber] = useState('');
+  const [sodium, setSodium] = useState('');
+  
+  // Tax values
+  const [taxType, setTaxType] = useState<'high' | 'low' | 'none'>('high');
+  
+  // Main ingredient barcode
+  const [mainBarcode, setMainBarcode] = useState('');
+  
+  // Barcode variants
+  const [variants, setVariants] = useState<Array<{barcode: string; size: string; price: string; preferred?: boolean}>>([]);
+  const [showAddVariant, setShowAddVariant] = useState(false);
+  const [variantBarcode, setVariantBarcode] = useState('');
+  const [variantSize, setVariantSize] = useState('');
+  const [variantPrice, setVariantPrice] = useState('');
+  const [hasBarcode, setHasBarcode] = useState(true);
+
   const serializeFormState = useCallback(() => {
     const snapshot = {
       ingredientName,
@@ -128,75 +222,7 @@ export default function CreateIngredientScreen() {
     restoreFormState();
   }, [restoreFormState]);
 
-  // Handle scanned barcode from barcode scanner
-  useEffect(() => {
-    const scannedBarcode = params.scannedBarcode as string;
-    const scanTarget = (params.scanTarget as string) || (params.scanMode as string);
-    console.log('📷 Create ingredient - checking for scanned barcode:', scannedBarcode);
-    console.log('📷 Scan target:', scanTarget);
-    
-    if (scannedBarcode && scannedBarcode !== 'undefined') {
-      if (scanTarget === 'variant') {
-        console.log('📷 Received variant barcode:', scannedBarcode);
-        setVariantBarcode(scannedBarcode);
-        setShowAddVariant(true); // Auto-show variant form
-      } else {
-        console.log('📷 Received main barcode:', scannedBarcode);
-        setMainBarcode(scannedBarcode);
-      }
-      // Clear the scanned barcode from params to prevent re-triggering
-      router.setParams({ scannedBarcode: undefined, scanMode: undefined, scanTarget: undefined });
-    }
-  }, [params.scannedBarcode, params.scanMode, params.scanTarget, router]);
-
-  const loadSuppliers = async () => {
-    try {
-      console.log('📦 Loading suppliers from database...');
-      const suppliers = await backendService.getSuppliers();
-      console.log('✅ Loaded suppliers:', suppliers.length);
-      
-      // Map to simpler format for UI
-      const mappedSuppliers = suppliers.map((supplier: any) => ({
-        id: supplier.id,
-        name: supplier.name,
-        account_number: '', // Not available from suppliers endpoint
-      }));
-      
-      setSuppliers(mappedSuppliers);
-    } catch (error) {
-      console.error('❌ Failed to load suppliers:', error);
-      setSuppliers([]);
-    }
-  };
-  
-  // Supplier pack info
-  const [packSize, setPackSize] = useState('');
-  const [packUnit, setPackUnit] = useState('');
-  const [packCost, setPackCost] = useState('');
-  
-  // Nutritional values (per 100g or per serving)
-  const [calories, setCalories] = useState('');
-  const [protein, setProtein] = useState('');
-  const [carbs, setCarbs] = useState('');
-  const [fat, setFat] = useState('');
-  const [fiber, setFiber] = useState('');
-  const [sodium, setSodium] = useState('');
-  
-  // Tax values
-  const [taxType, setTaxType] = useState<'high' | 'low' | 'none'>('high');
-  
-  // Main ingredient barcode
-  const [mainBarcode, setMainBarcode] = useState('');
-  
-  // Barcode variants
-  const [variants, setVariants] = useState<Array<{barcode: string; size: string; price: string; preferred?: boolean}>>([]);
-  const [showAddVariant, setShowAddVariant] = useState(false);
-  const [variantBarcode, setVariantBarcode] = useState('');
-  const [variantSize, setVariantSize] = useState('');
-  const [variantPrice, setVariantPrice] = useState('');
-  const [hasBarcode, setHasBarcode] = useState(true);
-
-  const categories = require('../src/constants/ingredientCategories').INGREDIENT_CATEGORIES;
+  const categories: string[] = require('../src/constants/ingredientCategories').INGREDIENT_CATEGORIES;
   const commonUnits = ['unit', 'g', 'kg', 'ml', 'l', 'oz', 'lb', 'cup', 'tbsp', 'tsp'];
   const taxOptions = [
     { value: 'high', label: 'VAT High (21%)', rate: 21 },
@@ -288,7 +314,7 @@ export default function CreateIngredientScreen() {
           pack_size: parseFloat(packSize),
           pack_unit: (packUnit || preferredUnit || '').toLowerCase(),
           cost_per_pack: parseFloat(packCost || '0'),
-          unit_cost: packCost ? parseFloat(packCost) / parseFloat(packSize) : 0,
+          unit_cost: computeDisplayedUnitCost() || 0,
         } : undefined,
         tax_type: taxType,
         nutritional_values: (calories || protein || carbs || fat) ? {
@@ -366,7 +392,7 @@ export default function CreateIngredientScreen() {
         <View style={styles.inputContainer}>
           <Text style={styles.label}>Category</Text>
           <View style={styles.categoryGrid}>
-            {categories.map((cat) => (
+            {categories.map((cat: string) => (
               <Pressable
                 key={cat}
                 style={[
@@ -548,7 +574,7 @@ export default function CreateIngredientScreen() {
               <View style={styles.costPreview}>
                 <Ionicons name="calculator" size={16} color={COLORS.accent} />
                 <Text style={styles.costPreviewText}>
-                  Unit cost: ${(parseFloat(packCost) / parseFloat(packSize)).toFixed(3)} per {preferredUnit}
+                  Unit cost: ${(computeDisplayedUnitCost() || 0).toFixed(3)} per {preferredUnit}
                 </Text>
               </View>
             )}
@@ -1238,13 +1264,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.primary,
-  },
-  row: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  flex1: {
-    flex: 1,
   },
   saveButton: {
     backgroundColor: COLORS.primary,

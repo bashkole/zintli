@@ -60,13 +60,14 @@ export default function SitesScreen() {
     return '';
   };
 
-  const addressParts = (addr: unknown): { country?: string; city?: string; region?: string } => {
+  const addressParts = (addr: unknown): { country?: string; city?: string; region?: string; postalCode?: string } => {
     if (addr == null || typeof addr !== 'object') return {};
     const a = addr as Record<string, unknown>;
     return {
       country: typeof a.country === 'string' ? a.country : undefined,
       city: typeof a.city === 'string' ? a.city : undefined,
       region: typeof a.region === 'string' ? a.region : undefined,
+      postalCode: typeof a.postalCode === 'string' ? a.postalCode : undefined,
     };
   };
 
@@ -123,24 +124,7 @@ export default function SitesScreen() {
             <Pressable
               key={site.id}
               style={styles.siteCard}
-              onPress={() => {
-                const isActive = site.isActive ?? site.active ?? true;
-                return router.push({
-                  pathname: '/edit-site',
-                  params: {
-                    id: site.id,
-                    name: site.name,
-                    address: addressDisplay(site.address),
-                    city: parts.city ?? site.city ?? '',
-                    country_code: parts.country ?? site.country ?? '',
-                    region_code: parts.region ?? site.region ?? '',
-                    postal_code: (site.address as Record<string, unknown>)?.postalCode as string ?? '',
-                    tax_region: site.tax_region ?? '',
-                    vat_rate: site.vat_rate ?? '',
-                    active: String(isActive),
-                  },
-                });
-              }}
+              onPress={() => router.push(`/site-detail?id=${site.id}`)}
             >
               <View style={styles.siteHeader}>
                 <View style={styles.siteIcon}>

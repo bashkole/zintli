@@ -5,6 +5,33 @@ import { AuthenticatedRequest } from '@/api/middleware/auth';
 const authService = new AuthService();
 
 export const authController = {
+  async checkOrganizationNameAvailable(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const name = (req.query.name as string)?.trim() || '';
+      const result = await authService.checkOrganizationNameAvailable(name);
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  },
+
+  async signup(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const { organizationName, email, firstName, lastName } = req.body;
+      const result = await authService.signup(
+        { organizationName, email, firstName, lastName },
+        req
+      );
+      res.status(201).json({
+        success: true,
+        message: 'Account created. Save your password and check your email to verify your account.',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+
   async register(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { email, password, firstName, lastName, organizationId, roleId } = req.body;

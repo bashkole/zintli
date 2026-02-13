@@ -57,11 +57,14 @@ export interface Supplier {
   performanceMetrics?: PerformanceMetric[];
 }
 
+export type BarcodeEncoding = 'EAN13' | 'EAN8' | 'CODE128';
+
 export interface SupplierAccount {
   id: string;
   supplierId: string;
   locationId: string;
   accountNumber?: string;
+  barcodeEncoding?: BarcodeEncoding | string | null;
   creditTerms?: string;
   isActive: boolean;
   createdAt: Date;

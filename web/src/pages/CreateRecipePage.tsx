@@ -40,7 +40,7 @@ export default function CreateRecipePage() {
 
   useEffect(() => {
     const orgId = user?.organization?.id
-    if (!locationId || !orgId) {
+    if (!orgId) {
       setProducts([])
       return
     }
@@ -56,7 +56,7 @@ export default function CreateRecipePage() {
       })
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to load ingredients"))
       .finally(() => setLoadingIngredients(false))
-  }, [locationId, user?.organization?.id])
+  }, [user?.organization?.id])
 
 
   const addIngredient = () => {
@@ -106,6 +106,10 @@ export default function CreateRecipePage() {
     const instList = instructions.map((s) => s.trim()).filter(Boolean)
     if (instList.length === 0) {
       setError("Add at least one instruction")
+      return
+    }
+    if (!locationId?.trim()) {
+      setError("Please select a site (location) for this recipe")
       return
     }
     setSaving(true)
@@ -219,7 +223,7 @@ export default function CreateRecipePage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>Ingredients</CardTitle>
-            {locationId && (
+            {locationId && products.length > 0 && (
               <Button type="button" variant="outline" size="sm" onClick={addIngredient}>
                 <Plus className="h-4 w-4" /> Add
               </Button>
@@ -227,7 +231,7 @@ export default function CreateRecipePage() {
           </CardHeader>
           <CardContent className="space-y-2">
             {!locationId && (
-              <p className="text-sm text-muted-foreground">Select organization and site above; ingredients will load for your organization.</p>
+              <p className="text-sm text-muted-foreground">Select a site (location) above to continue. Ingredients load from your organization.</p>
             )}
             {locationId && loadingIngredients && <p className="text-sm text-muted-foreground">Loading ingredients...</p>}
             {locationId && !loadingIngredients && ingredients.map((ing, idx) => (

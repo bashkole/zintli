@@ -3,12 +3,14 @@ import { View, Text, StyleSheet, Pressable, Modal } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import BarcodeDisplay from './BarcodeDisplay';
+import type { BarcodeEncoding } from '../utils/barcodeGenerator';
 
 interface BarcodeOverlayProps {
   visible: boolean;
   barcode: string;
   supplierName: string;
   supplierId?: string | number;
+  barcodeEncoding?: BarcodeEncoding | string | null;
   onClose: () => void;
 }
 
@@ -17,10 +19,12 @@ export default function BarcodeOverlay({
   barcode,
   supplierName,
   supplierId,
+  barcodeEncoding = 'CODE128',
   onClose,
 }: BarcodeOverlayProps) {
   const accountNumber = barcode ?? '';
   const showBarcode = accountNumber.length > 0;
+  const encoding: BarcodeEncoding = ['EAN13', 'EAN8', 'CODE128'].includes(String(barcodeEncoding)) ? barcodeEncoding as BarcodeEncoding : 'CODE128';
 
   if (!visible) {
     return null;
@@ -50,8 +54,9 @@ export default function BarcodeOverlay({
             {showBarcode ? (
               <View style={styles.barcodeSurface} collapsable={false}>
                 <BarcodeDisplay
-                  key={accountNumber}
+                  key={`${accountNumber}-${encoding}`}
                   barcode={accountNumber}
+                  format={encoding}
                   width={280}
                   height={100}
                   showText={false}

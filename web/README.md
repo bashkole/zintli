@@ -20,7 +20,7 @@ npm run dev
 - App: http://localhost:5173 (Vite default; file watcher / HMR enabled).
 - API requests to `/api/*` are proxied to the backend (see `vite.config.ts`).
 
-**Note:** There is no Docker container for the web app. Only the backend runs in a container (with `--reload`). For production, the web app is built once and nginx serves `web/dist`. After any frontend change you must run `npm run build` and deploy the new `dist/` for changes to appear in production.
+**Containerized (full stack):** From the repo root, `docker-compose up` builds and runs the web service (nginx serving the built SPA) and the backend. The web container exposes port 5173; nginx proxies `/api/` to the backend. Open http://localhost:5173 for the admin UI. After frontend changes, rebuild the web image: `docker-compose build web && docker-compose up -d web`.
 
 ## Build
 
@@ -41,7 +41,16 @@ Output in `dist/`. Serve with any static host; ensure `/api` is proxied to the F
 | `/recipes`, `/recipes/new`, `/recipes/:id`, `/recipes/:id/edit` | Recipes list, create, detail, edit (with ingredient picker and instructions) |
 | `/shopping`, `/shopping/new`, `/shopping/:id` | Shopping lists list, create, detail (items, add/remove/check) |
 
-Nav links for Suppliers, Orders, Reports, Settings, and Admin are present but those sections are not yet implemented (see refactor plan).
+Suppliers, Orders, Reports, Settings, and Admin pages exist; some features differ from the mobile app. See **Feature parity with mobile** below.
+
+## Feature parity with mobile
+
+The web admin and mobile app share the same backend but have diverged. A structured plan and task list align the two:
+
+- **Plan:** [docs/WEB-ADMIN-PARITY-PLAN.md](../docs/WEB-ADMIN-PARITY-PLAN.md) – parity matrix, phases, success criteria
+- **Tasks:** [docs/WEB-ADMIN-PARITY-TASKS.md](../docs/WEB-ADMIN-PARITY-TASKS.md) – actionable checklist
+
+Use `@bmad-orchestrator` and `*plan-status` to coordinate the team and track progress.
 
 ## Stack
 

@@ -1,3 +1,5 @@
+import secrets
+import string
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -7,6 +9,29 @@ from app.config import get_settings
 
 settings = get_settings()
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds=settings.bcrypt_rounds)
+
+
+def generate_secure_password(length: int = 12) -> str:
+    """Generate a random password that satisfies typical policy (upper, lower, digit, special)."""
+    lower = string.ascii_lowercase
+    upper = string.ascii_uppercase
+    digits = string.digits
+    special = "@$!%*?&"
+    all_chars = lower + upper + digits + special
+    # Ensure at least one of each required type
+    parts = [
+        secrets.choice(lower),
+        secrets.choice(lower),
+        secrets.choice(upper),
+        secrets.choice(upper),
+        secrets.choice(digits),
+        secrets.choice(digits),
+        secrets.choice(special),
+        secrets.choice(special),
+    ]
+    remaining = length - len(parts)
+    parts.extend(secrets.choice(all_chars) for _ in range(max(0, remaining)))
+    return "".join(secrets.SystemRandom().sample(parts, len(parts)))
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:

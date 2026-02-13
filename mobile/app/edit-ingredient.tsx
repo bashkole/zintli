@@ -7,6 +7,45 @@ import COLORS from '../src/constants/colors';
 import backendService from '../src/services/backend-api';
 import { confirmDelete } from '../src/utils/confirmDelete';
 
+const normalizeRoleName = (value: unknown): string =>
+  typeof value === 'string' ? value.trim().toLowerCase() : '';
+
+const isSuperAdminUser = (rawUser: any): boolean => {
+  if (!rawUser || typeof rawUser !== 'object') return false;
+
+  const emailCandidates = [rawUser?.email, rawUser?.raw?.email]
+    .map((value) => (typeof value === 'string' ? value.trim().toLowerCase() : ''))
+    .filter(Boolean);
+
+  if (emailCandidates.includes('admin@zintli.app')) {
+    return true;
+  }
+
+  if (rawUser?.isSuperUser === true || rawUser?.raw?.isSuperUser === true) {
+    return true;
+  }
+
+  const roleCandidates: string[] = [];
+  const pushRole = (value: unknown) => {
+    const normalized = normalizeRoleName(value);
+    if (normalized) roleCandidates.push(normalized);
+  };
+
+  pushRole(rawUser?.role?.name);
+  pushRole(rawUser?.role);
+  pushRole(rawUser?.raw?.role?.name);
+  pushRole(rawUser?.raw?.role);
+
+  if (Array.isArray(rawUser?.user_organizations)) {
+    rawUser.user_organizations.forEach((uo: any) => {
+      pushRole(uo?.role?.name);
+      pushRole(uo?.role_name);
+    });
+  }
+
+  return roleCandidates.includes('super_admin');
+};
+
 export default function EditIngredientScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
@@ -24,6 +63,32 @@ export default function EditIngredientScreen() {
   const [equivalentUnit, setEquivalentUnit] = useState('');
   const [packSize, setPackSize] = useState('');
   const [packCost, setPackCost] = useState('');
+
+  const normalizeUnit = (u?: string) => (u || '').trim().toLowerCase();
+  const convertQuantity = (qty: number, fromUnit?: string, toUnit?: string): number | null => {
+    const fromU = normalizeUnit(fromUnit);
+    const toU = normalizeUnit(toUnit);
+    if (!qty || qty <= 0 || !fromU || !toU) return null;
+    if (fromU === toU) return qty;
+
+    const directMap: Record<string, number> = {
+      'kg:g': 1000,
+      'g:kg': 0.001,
+      'l:ml': 1000,
+      'ml:l': 0.001,
+    };
+    const factor = directMap[`${fromU}:${toU}`];
+    return typeof factor === 'number' ? qty * factor : null;
+  };
+
+  const computeDisplayedUnitCost = (): number | null => {
+    const size = parseFloat(packSize);
+    const cost = parseFloat(packCost);
+    if (!size || !cost || size <= 0) return null;
+    const convertedQty = convertQuantity(size, preferredUnit, preferredUnit);
+    const effectiveQty = convertedQty && convertedQty > 0 ? convertedQty : size;
+    return cost / effectiveQty;
+  };
   const [taxType, setTaxType] = useState<'high' | 'low' | 'none'>('high');
   const [calories, setCalories] = useState('');
   const [protein, setProtein] = useState('');
@@ -92,6 +157,7 @@ export default function EditIngredientScreen() {
   const [variantSize, setVariantSize] = useState('');
   const [variantPrice, setVariantPrice] = useState('');
   const [hasBarcode, setHasBarcode] = useState(true);
+  const [canEditIngredientName, setCanEditIngredientName] = useState(false);
   
   // Loading state
   const [isLoading, setIsLoading] = useState(true);
@@ -107,6 +173,27 @@ export default function EditIngredientScreen() {
   useEffect(() => {
     loadIngredient();
   }, []);
+
+  useEffect(() => {
+    loadEditPermissions();
+  }, []);
+
+  const loadEditPermissions = async () => {
+    try {
+      const AsyncStorage = await import('@react-native-async-storage/async-storage');
+      const userRaw = await AsyncStorage.default.getItem('user');
+      if (!userRaw) {
+        setCanEditIngredientName(false);
+        return;
+      }
+
+      const storedUser = JSON.parse(userRaw);
+      setCanEditIngredientName(isSuperAdminUser(storedUser));
+    } catch (error) {
+      console.warn('⚠️ Failed to resolve ingredient name edit permissions:', error);
+      setCanEditIngredientName(false);
+    }
+  };
 
   const loadIngredient = async () => {
     console.log('📖 Loading ingredient with ID:', ingredientId);
@@ -251,7 +338,7 @@ export default function EditIngredientScreen() {
           pack_size: packSizeNum,
           pack_unit: (preferredUnit || '').toLowerCase(),
           cost_per_pack: packCostNum,
-          unit_cost: packSizeNum ? packCostNum / packSizeNum : 0,
+          unit_cost: computeDisplayedUnitCost() || 0,
         };
       }
 
@@ -332,16 +419,22 @@ export default function EditIngredientScreen() {
       ) : (
         <ScrollView style={styles.content} contentContainerStyle={styles.contentContainer}>
         <View style={styles.inputContainer}>
-          <Text style={styles.label}>Ingredient Name * (Read Only)</Text>
+          <Text style={styles.label}>
+            Ingredient Name *{canEditIngredientName ? ' (Super Admin)' : ' (Read Only)'}
+          </Text>
           <TextInput
-            style={[styles.input, styles.inputReadOnly]}
+            style={[styles.input, !canEditIngredientName && styles.inputReadOnly]}
             placeholder="Fresh Basil"
             placeholderTextColor={COLORS.textMuted}
             value={ingredientName}
             onChangeText={setIngredientName}
-            editable={false}
+            editable={canEditIngredientName}
           />
-          <Text style={styles.helpText}>Name cannot be edited after creation</Text>
+          <Text style={styles.helpText}>
+            {canEditIngredientName
+              ? 'As super admin, you can edit ingredient names.'
+              : 'Name can only be edited by a super admin.'}
+          </Text>
         </View>
 
         {/* Main Barcode */}
@@ -380,7 +473,7 @@ export default function EditIngredientScreen() {
         <View style={styles.inputContainer}>
           <Text style={styles.label}>Category</Text>
           <View style={styles.categoryGrid}>
-            {categories.map((cat) => (
+            {categories.map((cat: string) => (
               <Pressable
                 key={cat}
                 style={[
@@ -519,7 +612,7 @@ export default function EditIngredientScreen() {
             <View style={styles.costCalculation}>
               <Text style={styles.costCalcLabel}>Unit Cost:</Text>
               <Text style={styles.costCalcValue}>
-                €{(parseFloat(packCost) / parseFloat(packSize)).toFixed(4)} / {preferredUnit}
+                €{(computeDisplayedUnitCost() || 0).toFixed(4)} / {preferredUnit}
               </Text>
             </View>
           )}

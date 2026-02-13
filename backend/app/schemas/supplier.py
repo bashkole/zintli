@@ -70,10 +70,12 @@ class SupplierCreate(BaseModel):
     contact_person: str | None = None
     email: str | None = None
     phone: str | None = None
+    address: dict | None = None
     notes: str | None = None
     description: str | None = None
     is_active: bool = True
     opening_hours: dict | None = None
+    logo_uri: str | None = None
     color: str | None = None
 
 
@@ -82,6 +84,7 @@ class SupplierUpdate(BaseModel):
     contact_person: str | None = None
     email: str | None = None
     phone: str | None = None
+    address: dict | None = None
     notes: str | None = None
     description: str | None = None
     is_active: bool | None = None

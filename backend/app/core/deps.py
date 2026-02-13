@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.db.session import get_db
 from app.core.security import decode_token
 from app.models.user import User
+from app.models.user import UserOrganization
 
 security = HTTPBearer(auto_error=False)
 
@@ -43,7 +44,12 @@ def get_current_user(
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
         user = (
             db.query(User)
-            .options(joinedload(User.organization), joinedload(User.role))
+            .options(
+                joinedload(User.organization),
+                joinedload(User.role),
+                joinedload(User.user_organizations).joinedload(UserOrganization.organization),
+                joinedload(User.user_organizations).joinedload(UserOrganization.role),
+            )
             .filter(User.id == uid)
             .first()
         )
@@ -51,6 +57,21 @@ def get_current_user(
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
         if not user.is_active:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account deactivated")
+
+        # Multi-tenant fallback: if legacy users.organization_id is null,
+        # resolve from active user_organizations to avoid downstream None org context.
+        if user.organization_id is None:
+            active_user_org = next(
+                (
+                    uo for uo in (user.user_organizations or [])
+                    if getattr(uo, "is_active", False)
+                    and getattr(uo, "organization_id", None) is not None
+                ),
+                None,
+            )
+            if active_user_org is not None:
+                user.organization_id = active_user_org.organization_id
+
         return user
     except HTTPException:
         raise

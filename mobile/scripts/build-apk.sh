@@ -40,7 +40,14 @@ case "$VARIANT" in
     ;;
 esac
 
+# Bump versionCode and iOS buildNumber for release builds so each build has a unique version code
+if [ "$VARIANT" = "release" ] && [ -f "$MOBILE_ROOT/scripts/update-version.js" ]; then
+  echo "Bumping version code and iOS build number..."
+  node "$MOBILE_ROOT/scripts/update-version.js" increment-build || exit 1
+fi
+
 cd "$ANDROID_DIR"
+# Do not run 'clean' - it removes native lib prefab outputs (e.g. react-native-reanimated) and breaks the build.
 ./gradlew "$TASK"
 
 if [ "$VARIANT" = "debug" ]; then

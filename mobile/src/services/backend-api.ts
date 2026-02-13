@@ -299,6 +299,51 @@ class BackendAPIService {
    */
 
   /**
+   * Lookup a product by barcode in the global pool
+   */
+  async lookupBarcode(barcode: string): Promise<{ found: boolean; product?: any; barcode?: any; message: string }> {
+    await this.ensureToken();
+    console.log(`🔍 Looking up barcode: ${barcode}`);
+    
+    const response = await apiService.apiRequest(
+      `${API_ENDPOINTS.FOOD.LOOKUP_BARCODE}?barcode=${encodeURIComponent(barcode)}`,
+      { method: 'GET' }
+    );
+
+    if (!response.success) {
+      console.warn('⚠️ Barcode lookup failed:', response.error);
+      return { found: false, message: response.error || 'Failed to lookup barcode' };
+    }
+
+    console.log('✅ Barcode lookup result:', response.data);
+    return response.data;
+  }
+
+  /**
+   * Allocate an existing product from the pool to a location
+   */
+  async allocateProductToLocation(productId: string, locationId: string, organizationId: string): Promise<any> {
+    await this.ensureToken();
+    console.log(`📦 Allocating product ${productId} to location ${locationId}`);
+    
+    const response = await apiService.apiRequest(API_ENDPOINTS.FOOD.ALLOCATE(locationId), {
+      method: 'POST',
+      body: {
+        product_id: productId,
+        organization_id: organizationId,
+      },
+    });
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to allocate product to location');
+    }
+
+    apiService.clearCache();
+    console.log('✅ Product allocated to location');
+    return response.data;
+  }
+
+  /**
    * Create a minimal product (ingredient) for add-to-shopping flow.
    * Uses FastAPI ProductCreate schema: name, category, unit.
    */
@@ -354,6 +399,21 @@ class BackendAPIService {
         return '';
       };
 
+      const parsedPackSize = parseFloat(food.pack_size) || 0;
+      const parsedCostPerPack = parseFloat(food.cost_per_pack) || 0;
+      const parsedUnitCost =
+        parseFloat(food.calculated_unit_cost) ||
+        parseFloat(food.usable_unit_cost) ||
+        parseFloat(food.unit_cost) ||
+        parseFloat(food.preferred_supplier?.unit_cost) ||
+        (parsedPackSize > 0 ? parsedCostPerPack / parsedPackSize : parsedCostPerPack);
+      const parsedCalculatedUnitCost = parseFloat(food.calculated_unit_cost) || parsedUnitCost;
+      const parsedUsableUnitCost = parseFloat(food.usable_unit_cost) || undefined;
+      const parsedYieldPercent =
+        parseFloat(food.yield_percent) ||
+        parseFloat(food.preferred_supplier?.yield_percent) ||
+        undefined;
+
       return {
         id: food.id,
         name: food.name || '',
@@ -368,17 +428,20 @@ class BackendAPIService {
           equivalent_unit: food.unit_equivalency.equivalent_unit || '',
         } : undefined,
         
-        supplier: (food.pack_size || food.cost_per_pack || food.preferred_supplier) ? {
+        supplier: (food.pack_size || food.cost_per_pack || food.preferred_supplier) ? ({
           id: food.preferred_supplier?.id,
           name: food.preferred_supplier?.name ||
                 food.preferred_supplier?.supermarket_name ||
                 food.preferred_supplier?.supermarket?.name || '',
           color: food.preferred_supplier?.color,
-          pack_size: parseFloat(food.pack_size) || 0,
+          pack_size: parsedPackSize,
           pack_unit: getUnitName(food.pack_unit),
-          cost_per_pack: parseFloat(food.cost_per_pack) || 0,
-          unit_cost: parseFloat(food.unit_cost) || parseFloat(food.preferred_supplier?.unit_cost) || 0,
-        } : undefined,
+          cost_per_pack: parsedCostPerPack,
+          unit_cost: parsedUnitCost,
+          calculated_unit_cost: parsedCalculatedUnitCost,
+          usable_unit_cost: parsedUsableUnitCost,
+          yield_percent: parsedYieldPercent,
+        } as any) : undefined,
         
         tax_type: food.tax_type || 'low',
         nutritional_values: food.nutritional_info || undefined,
@@ -401,7 +464,7 @@ class BackendAPIService {
       const foodData: any = {
         name: ingredient.name,
         category: ingredient.category,
-        unit: ingredient.preferred_unit || 'unit', // required by FastAPI ProductCreate
+        base_unit: ingredient.preferred_unit || 'unit', // required by FastAPI ProductCreate - must be base_unit not unit
         barcode: ingredient.barcode,
         tax_type: ingredient.tax_type || 'low',
         upc: ingredient.upc,
@@ -427,36 +490,28 @@ class BackendAPIService {
         foodData.nutritional_info = ingredient.nutritional_values;
       }
       
-      // Transform nested supplier to flat fields with unit lookup
+      // Transform nested supplier to flat fields
+      // Note: pack_unit and preferred_unit are STRING fields (like "g", "kg"), not UUIDs
       if (ingredient.supplier) {
         console.log('🔄 Processing supplier info:', ingredient.supplier);
         foodData.preferred_supplier_id = ingredient.supplier.id;
         foodData.pack_size = ingredient.supplier.pack_size;
         foodData.cost_per_pack = ingredient.supplier.cost_per_pack;
+        if ((ingredient.supplier as any).yield_percent !== undefined && (ingredient.supplier as any).yield_percent !== null) {
+          foodData.yield_percent = (ingredient.supplier as any).yield_percent;
+        }
         
-        // Lookup or create pack unit by name
+        // pack_unit is a string field, not a UUID reference
         if (ingredient.supplier.pack_unit) {
-          console.log('🔄 Looking up pack unit:', ingredient.supplier.pack_unit);
-          const packUnit = await this.getOrCreateUnit(ingredient.supplier.pack_unit);
-          if (packUnit) {
-            console.log('✅ Pack unit resolved to ID:', packUnit.id);
-            foodData.pack_unit = packUnit.id;
-          } else {
-            console.warn('⚠️ Failed to resolve pack unit');
-          }
+          console.log('🔄 Setting pack unit:', ingredient.supplier.pack_unit);
+          foodData.pack_unit = ingredient.supplier.pack_unit;
         }
       }
       
-      // Lookup or create preferred unit by name
+      // preferred_unit is a string field, not a UUID reference
       if (ingredient.preferred_unit) {
-        console.log('🔄 Looking up preferred unit:', ingredient.preferred_unit);
-        const preferredUnit = await this.getOrCreateUnit(ingredient.preferred_unit);
-        if (preferredUnit) {
-          console.log('✅ Preferred unit resolved to ID:', preferredUnit.id);
-          foodData.preferred_unit = preferredUnit.id;
-        } else {
-          console.warn('⚠️ Failed to resolve preferred unit');
-        }
+        console.log('🔄 Setting preferred unit:', ingredient.preferred_unit);
+        foodData.preferred_unit = ingredient.preferred_unit;
       }
       
       console.log('🔄 Transformation complete. Output:', foodData);
@@ -468,11 +523,21 @@ class BackendAPIService {
     }
   }
 
-  async getIngredients(): Promise<Ingredient[]> {
+  async getIngredients(options?: { siteId?: string; allowAllSites?: boolean }): Promise<Ingredient[]> {
     await this.ensureToken();
     console.log('📖 Fetching ingredients from database...');
-    
-    const endpoint = API_ENDPOINTS.FOOD.LIST;
+
+    const queryParams = new URLSearchParams();
+    if (options?.siteId) {
+      queryParams.append('site_id', options.siteId);
+    }
+    if (options?.allowAllSites) {
+      queryParams.append('allow_all_sites', 'true');
+    }
+
+    const endpoint = queryParams.toString()
+      ? `${API_ENDPOINTS.FOOD.LIST}?${queryParams.toString()}`
+      : API_ENDPOINTS.FOOD.LIST;
     console.log('🌐 Ingredient API Endpoint:', endpoint);
     
     const response = await apiService.apiRequest(endpoint, {
@@ -2087,6 +2152,7 @@ class BackendAPIService {
           body: {
             location_id: locationId,
             account_number: data.accountNumber ?? data.account_number ?? data.account_barcode ?? null,
+            barcode_encoding: data.barcodeEncoding ?? data.barcode_encoding ?? 'CODE128',
             credit_terms: data.creditTerms ?? data.payment_terms ?? data.credit_terms ?? null,
             is_active: data.isActive ?? data.is_active ?? true,
           },
@@ -2109,8 +2175,10 @@ class BackendAPIService {
   async deleteSupplierAccount(supplierId: string | number, accountId: string | number): Promise<void> {
     try {
       await this.ensureToken();
+      const sId = String(supplierId);
+      const aId = String(accountId);
       const response = await apiService.apiRequest(
-        API_ENDPOINTS.SUPPLIERS.ACCOUNT(String(supplierId), String(accountId)),
+        API_ENDPOINTS.SUPPLIERS.ACCOUNT(sId, aId),
         { method: 'DELETE' }
       );
 
@@ -2120,9 +2188,9 @@ class BackendAPIService {
 
       // CRITICAL: Clear cache so next GET returns fresh data
       apiService.clearCache();
-      console.log(`✅ Supplier account ${id} deleted from database, cache cleared`);
+      console.log(`✅ Supplier account ${aId} deleted from database, cache cleared`);
     } catch (error: any) {
-      console.error(`❌ Failed to delete supplier account ${id}:`, error);
+      console.error(`❌ Failed to delete supplier account ${accountId}:`, error);
       throw error;
     }
   }
@@ -2143,6 +2211,19 @@ class BackendAPIService {
     const sites = Array.isArray(response.data) ? response.data : (response.data?.locations ?? response.data?.results ?? []);
     console.log(`✅ Loaded ${sites.length} sites from database`);
     return sites;
+  }
+
+  async getSite(siteId: string): Promise<any> {
+    await this.ensureToken();
+    const response = await apiService.request(buildUrl(API_CONFIG.BASE_URL, API_ENDPOINTS.LOCATIONS.DETAIL(siteId)), {
+      method: 'GET',
+    });
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to load site');
+    }
+
+    return response.data;
   }
 
   async createSite(siteData: any): Promise<any> {
@@ -2169,11 +2250,19 @@ class BackendAPIService {
     return response.data;
   }
 
-  async updateSite(siteId: string, siteData: { name?: string; address?: Record<string, unknown>; isActive?: boolean }): Promise<any> {
+  async updateSite(siteId: string, siteData: {
+    name?: string;
+    address?: Record<string, unknown>;
+    phone?: string;
+    email?: string;
+    isActive?: boolean;
+  }): Promise<any> {
     await this.ensureToken();
-    const body: { name?: string; address?: Record<string, unknown>; isActive?: boolean } = {};
+    const body: Record<string, unknown> = {};
     if (siteData.name !== undefined) body.name = siteData.name;
     if (siteData.address !== undefined) body.address = siteData.address;
+    if (siteData.phone !== undefined) body.phone = siteData.phone;
+    if (siteData.email !== undefined) body.email = siteData.email;
     if (siteData.isActive !== undefined) body.isActive = siteData.isActive;
     const response = await apiService.apiRequest(API_ENDPOINTS.LOCATIONS.UPDATE(siteId), {
       method: 'PUT',
@@ -2188,9 +2277,22 @@ class BackendAPIService {
     return response.data;
   }
 
-  async getTaxRates(regionId?: string): Promise<any[]> {
-    console.log('⚠️ Tax rates API not implemented yet');
-    return [];
+  async getTaxRates(countryCode?: string, regionCode?: string): Promise<any[]> {
+    if (!countryCode) return [];
+    try {
+      await this.ensureToken();
+      const params = new URLSearchParams({ country: countryCode });
+      if (regionCode) params.set('region', regionCode);
+      const response = await apiService.request(
+        buildUrl(API_CONFIG.BASE_URL, `${API_ENDPOINTS.TAX_RATES}?${params.toString()}`),
+        { method: 'GET' }
+      );
+      if (!response.success) return [];
+      return Array.isArray(response.data) ? response.data : [];
+    } catch (error) {
+      console.error('Failed to load tax rates:', error);
+      return [];
+    }
   }
 
   async getTaxRegions(): Promise<any[]> {
@@ -2215,6 +2317,122 @@ class BackendAPIService {
   async getSiteTaxRates(siteId: string): Promise<any[]> {
     console.log('⚠️ Get site tax rates API not implemented yet');
     return [];
+  }
+
+  /**
+   * ========================================================================
+   * LOCATION USER MANAGEMENT
+   * ========================================================================
+   */
+
+  async getLocationUsers(locationId: string): Promise<any[]> {
+    await this.ensureToken();
+    console.log(`📖 Fetching users for location ${locationId}...`);
+    
+    const response = await apiService.request(
+      buildUrl(API_CONFIG.BASE_URL, `/api/v1/locations/${locationId}/users`),
+      { method: 'GET' }
+    );
+
+    if (!response.success) {
+      console.warn('⚠️ Failed to fetch location users:', response.error);
+      return [];
+    }
+
+    return Array.isArray(response.data) ? response.data : [];
+  }
+
+  async assignUserToLocation(locationId: string, userId: string): Promise<any> {
+    await this.ensureToken();
+    console.log(`🔨 Assigning user ${userId} to location ${locationId}...`);
+    
+    const response = await apiService.request(
+      buildUrl(API_CONFIG.BASE_URL, `/api/v1/locations/${locationId}/users/${userId}`),
+      { method: 'POST' }
+    );
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to assign user to location');
+    }
+
+    apiService.clearCache();
+    console.log(`✅ User ${userId} assigned to location ${locationId}`);
+    return response.data;
+  }
+
+  async removeUserFromLocation(locationId: string, userId: string): Promise<void> {
+    await this.ensureToken();
+    console.log(`🗑️ Removing user ${userId} from location ${locationId}...`);
+    
+    const response = await apiService.request(
+      buildUrl(API_CONFIG.BASE_URL, `/api/v1/locations/${locationId}/users/${userId}`),
+      { method: 'DELETE' }
+    );
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to remove user from location');
+    }
+
+    apiService.clearCache();
+    console.log(`✅ User ${userId} removed from location ${locationId}`);
+  }
+
+  /**
+   * ========================================================================
+   * LOCATION SUPPLIER MANAGEMENT
+   * ========================================================================
+   */
+
+  async getLocationSuppliers(locationId: string): Promise<any[]> {
+    await this.ensureToken();
+    console.log(`📖 Fetching suppliers for location ${locationId}...`);
+    
+    const response = await apiService.request(
+      buildUrl(API_CONFIG.BASE_URL, `/api/v1/locations/${locationId}/suppliers`),
+      { method: 'GET' }
+    );
+
+    if (!response.success) {
+      console.warn('⚠️ Failed to fetch location suppliers:', response.error);
+      return [];
+    }
+
+    return Array.isArray(response.data) ? response.data : [];
+  }
+
+  async addSupplierToLocation(locationId: string, supplierId: string): Promise<any> {
+    await this.ensureToken();
+    console.log(`🔨 Adding supplier ${supplierId} to location ${locationId}...`);
+    
+    const response = await apiService.request(
+      buildUrl(API_CONFIG.BASE_URL, `/api/v1/locations/${locationId}/suppliers/${supplierId}`),
+      { method: 'POST' }
+    );
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to add supplier to location');
+    }
+
+    apiService.clearCache();
+    console.log(`✅ Supplier ${supplierId} added to location ${locationId}`);
+    return response.data;
+  }
+
+  async removeSupplierFromLocation(locationId: string, supplierId: string): Promise<void> {
+    await this.ensureToken();
+    console.log(`🗑️ Removing supplier ${supplierId} from location ${locationId}...`);
+    
+    const response = await apiService.request(
+      buildUrl(API_CONFIG.BASE_URL, `/api/v1/locations/${locationId}/suppliers/${supplierId}`),
+      { method: 'DELETE' }
+    );
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to remove supplier from location');
+    }
+
+    apiService.clearCache();
+    console.log(`✅ Supplier ${supplierId} removed from location ${locationId}`);
   }
 
   /**

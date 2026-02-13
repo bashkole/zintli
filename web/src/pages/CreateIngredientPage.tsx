@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react"
 import { useNavigate, Link } from "react-router-dom"
 import { ingredientsApi, suppliersApi, type UnitOption } from "@/api/client"
+import { useAuth } from "@/contexts/AuthContext"
 import { INGREDIENT_CATEGORIES } from "@/constants/ingredientCategories"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -18,6 +19,7 @@ type VariantRow = { barcode: string; size: string; price: string }
 
 export default function CreateIngredientPage() {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const [units, setUnits] = useState<UnitOption[]>([])
   const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([])
   const [loading, setLoading] = useState(true)
@@ -37,6 +39,7 @@ export default function CreateIngredientPage() {
   const [convEqUnit, setConvEqUnit] = useState("")
 
   const [preferredSupplierId, setPreferredSupplierId] = useState("")
+  const [preferredUnit, setPreferredUnit] = useState("")
   const [packSize, setPackSize] = useState("")
   const [packUnit, setPackUnit] = useState("")
   const [costPerPack, setCostPerPack] = useState("")
@@ -55,7 +58,7 @@ export default function CreateIngredientPage() {
   const [variantPrice, setVariantPrice] = useState("")
 
   useEffect(() => {
-    Promise.all([ingredientsApi.units(), suppliersApi.list({ limit: 200 })])
+    Promise.all([ingredientsApi.units(), suppliersApi.list({ limit: 100 })])
       .then(([u, s]) => {
         setUnits(u)
         setSuppliers(s.suppliers.map((x) => ({ id: x.id, name: x.name })))
@@ -86,6 +89,10 @@ export default function CreateIngredientPage() {
     }
     if (!unit.trim()) {
       setError("Unit is required")
+      return
+    }
+    if (!user?.organization?.id) {
+      setError("Organization is required. Please ensure you're logged in with an organization.")
       return
     }
     setSaving(true)
@@ -130,6 +137,7 @@ export default function CreateIngredientPage() {
         pack_size: packSizeNum ?? undefined,
         cost_per_pack: costPerPackNum ?? undefined,
         pack_unit: packUnit.trim() || undefined,
+        preferred_unit: preferredUnit.trim() || undefined,
         preferred_supplier_id: preferredSupplierId || undefined,
         package_variants:
           variants.length > 0
@@ -139,6 +147,7 @@ export default function CreateIngredientPage() {
                 price: parseFloat(v.price) || 0,
               }))
             : undefined,
+        organization_id: user.organization.id,
       })
       .then(() => navigate("/ingredients"))
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to create ingredient"))
@@ -295,9 +304,29 @@ export default function CreateIngredientPage() {
         <Card>
           <CardHeader>
             <CardTitle>Preferred supplier & pack</CardTitle>
-            <CardDescription>Default supplier and pack size/cost (optional).</CardDescription>
+            <CardDescription>Default supplier, preferred display unit, and pack size/cost (optional).</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <div>
+              <Label>Preferred display unit</Label>
+              <select
+                value={preferredUnit}
+                onChange={(e) => setPreferredUnit(e.target.value.toLowerCase())}
+                className="mt-1 h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm"
+              >
+                <option value="">Same as base unit</option>
+                {units.length
+                  ? units.map((u) => (
+                      <option key={u.id} value={u.name?.toLowerCase() ?? ""}>
+                        {u.name}
+                      </option>
+                    ))
+                  : COMMON_UNITS.map((u) => (
+                      <option key={u} value={u}>{u}</option>
+                    ))}
+              </select>
+              <p className="text-xs text-muted-foreground mt-1">Optional: preferred unit for display (e.g. cups instead of g).</p>
+            </div>
             <div>
               <Label>Preferred supplier</Label>
               <select
@@ -348,7 +377,7 @@ export default function CreateIngredientPage() {
             </div>
             {packSize && costPerPack && parseFloat(packSize) > 0 && (
               <p className="text-sm text-muted-foreground">
-                Unit cost: {(parseFloat(costPerPack) / parseFloat(packSize)).toFixed(4)} per {packUnit || unit}
+                Unit cost: {(parseFloat(costPerPack) / parseFloat(packSize)).toFixed(4)} per {packUnit || "unit"}
               </p>
             )}
           </CardContent>

@@ -20,11 +20,13 @@ export default function SuppliersScreen() {
     barcode: string;
     supplierName: string;
     supplierId?: string;
+    barcodeEncoding?: string;
   }>({
     visible: false,
     barcode: '',
     supplierName: '',
     supplierId: undefined,
+    barcodeEncoding: undefined,
   });
 
   const isValidUrl = (url: string): boolean => {
@@ -74,6 +76,7 @@ export default function SuppliersScreen() {
         const parsed = parseSupplierDescription(supplier.description || '');
         const firstAccount = Array.isArray(supplier.accounts) && supplier.accounts.length > 0 ? supplier.accounts[0] : null;
         const accountBarcode = supplier.accountNumber ?? firstAccount?.accountNumber ?? firstAccount?.account_number ?? null;
+        const accountBarcodeEncoding = firstAccount?.barcode_encoding ?? firstAccount?.barcodeEncoding ?? 'CODE128';
 
         return {
           ...supplier,
@@ -86,6 +89,7 @@ export default function SuppliersScreen() {
           notes: parsed.notes || '',
           accounts: supplier.accountsCount ?? (Array.isArray(supplier.accounts) ? supplier.accounts.length : 0),
           account_barcode: accountBarcode,
+          account_barcode_encoding: accountBarcodeEncoding,
           logo: supplier.logoUri ?? supplier.logo_uri ?? null,
         };
       });
@@ -191,6 +195,7 @@ export default function SuppliersScreen() {
         barcode: supplier.account_barcode,
         supplierName: supplier.name,
         supplierId: supplier.id,
+        barcodeEncoding: supplier.account_barcode_encoding ?? 'CODE128',
       });
     }
   };
@@ -201,6 +206,7 @@ export default function SuppliersScreen() {
       barcode: '',
       supplierName: '',
       supplierId: undefined,
+      barcodeEncoding: undefined,
     });
   };
 
@@ -342,6 +348,7 @@ export default function SuppliersScreen() {
               >
                 <BarcodeDisplay 
                   barcode={String(supplier.account_barcode)} 
+                  format={(supplier.account_barcode_encoding ?? 'CODE128') as 'EAN13' | 'EAN8' | 'CODE128'}
                   width={140} 
                   height={32}
                   showText={true}
@@ -370,6 +377,7 @@ export default function SuppliersScreen() {
         barcode={barcodeOverlay.barcode}
         supplierName={barcodeOverlay.supplierName}
         supplierId={barcodeOverlay.supplierId}
+        barcodeEncoding={barcodeOverlay.barcodeEncoding}
         onClose={closeBarcodeOverlay}
       />
     </View>

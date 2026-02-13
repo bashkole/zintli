@@ -106,6 +106,26 @@ export class SecurityService {
     return this.generateSecureToken(32);
   }
 
+  /**
+   * Generate a random password that satisfies the password policy.
+   */
+  generateSecurePassword(): string {
+    const lower = 'abcdefghijklmnopqrstuvwxyz';
+    const upper = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const digits = '0123456789';
+    const special = '@$!%*?&';
+    const all = lower + upper + digits + special;
+    const getRandom = (chars: string, n: number) =>
+      Array.from({ length: n }, () => chars[crypto.randomInt(0, chars.length)]).join('');
+    const base = getRandom(lower, 2) + getRandom(upper, 2) + getRandom(digits, 2) + getRandom(special, 2);
+    const remaining = 8 - base.length;
+    const suffix = getRandom(all, remaining > 0 ? remaining : 0);
+    return (base + suffix)
+      .split('')
+      .sort(() => crypto.randomInt(0, 2) - 1)
+      .join('');
+  }
+
   generatePasswordResetToken(): string {
     return this.generateSecureToken(32);
   }

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useNavigate, Navigate } from "react-router-dom"
+import { Navigate, Link } from "react-router-dom"
 import { useAuth } from "@/contexts/AuthContext"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -12,10 +12,9 @@ export default function LoginPage() {
   const [password, setPassword] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
-  const navigate = useNavigate()
 
   if (loading) return <div className="min-h-screen flex items-center justify-center p-6 text-muted-foreground">Loading...</div>
-  if (user) return <Navigate to="/" replace />
+  if (user) return <Navigate to="/dashboard" replace />
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -23,7 +22,7 @@ export default function LoginPage() {
     setSubmitting(true)
     try {
       await login(email, password)
-      navigate("/")
+      // Redirect happens via if (user) return <Navigate to="/" /> - ensures auth context is updated first
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : "Login failed")
     } finally {
@@ -55,6 +54,12 @@ export default function LoginPage() {
             <Button type="submit" disabled={submitting} className="w-full">
               {submitting ? "Signing in..." : "Sign in"}
             </Button>
+            <p className="text-center text-sm text-muted-foreground">
+              Need an account?{" "}
+              <Link to="/register" className="text-primary underline hover:no-underline">
+                Register your organization
+              </Link>
+            </p>
           </form>
         </CardContent>
       </Card>

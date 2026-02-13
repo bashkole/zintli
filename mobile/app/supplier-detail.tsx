@@ -29,11 +29,12 @@ export default function SupplierDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [editingHours, setEditingHours] = useState(false);
   const [supplierColor, setSupplierColor] = useState<string | null>(null);
-  const [barcodeOverlay, setBarcodeOverlay] = useState<{ visible: boolean; barcode: string; supplierName: string; supplierId?: string }>({
+  const [barcodeOverlay, setBarcodeOverlay] = useState<{ visible: boolean; barcode: string; supplierName: string; supplierId?: string; barcodeEncoding?: string }>({
     visible: false,
     barcode: '',
     supplierName: '',
     supplierId: undefined,
+    barcodeEncoding: undefined,
   });
   const [hours, setHours] = useState<any>({
     monday: { open: '08:00', close: '17:00' },
@@ -53,6 +54,7 @@ export default function SupplierDetailScreen() {
     ...a,
     account_number: a.account_number ?? a.accountNumber,
     account_barcode: a.account_barcode ?? a.accountNumber ?? a.account_number,
+    barcode_encoding: a.barcode_encoding ?? a.barcodeEncoding ?? 'CODE128',
     site_name: a.site_name ?? a.locationName ?? a.locationId ?? 'Site',
     is_active: a.is_active ?? a.isActive ?? true,
   });
@@ -388,10 +390,12 @@ export default function SupplierDetailScreen() {
                             barcode: accountBarcode,
                             supplierName: supplier?.name ?? '',
                             supplierId: supplierId,
+                            barcodeEncoding: account.barcode_encoding ?? account.barcodeEncoding ?? 'CODE128',
                           })}
                         >
                           <BarcodeDisplay
                             barcode={accountBarcode}
+                            format={(account.barcode_encoding ?? account.barcodeEncoding ?? 'CODE128') as 'EAN13' | 'EAN8' | 'CODE128'}
                             width={120}
                             height={30}
                             showText={true}
@@ -517,7 +521,8 @@ export default function SupplierDetailScreen() {
         barcode={barcodeOverlay.barcode}
         supplierName={barcodeOverlay.supplierName}
         supplierId={barcodeOverlay.supplierId}
-        onClose={() => setBarcodeOverlay({ visible: false, barcode: '', supplierName: '', supplierId: undefined })}
+        barcodeEncoding={barcodeOverlay.barcodeEncoding}
+        onClose={() => setBarcodeOverlay({ visible: false, barcode: '', supplierName: '', supplierId: undefined, barcodeEncoding: undefined })}
       />
     </View>
   );

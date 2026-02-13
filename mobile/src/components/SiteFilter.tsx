@@ -99,7 +99,7 @@ export function SiteFilter({ sites, selectedSiteId, onSiteChange, style }: SiteF
                     ]}>
                       {site.name}
                     </Text>
-                    {site.address && (
+                    {site.address != null && typeof site.address === 'string' && (
                       <Text style={styles.siteAddress}>{site.address}</Text>
                     )}
                   </View>

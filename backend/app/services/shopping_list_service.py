@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
+from app.db.utils import org_id_eq
 from app.models.shopping_list import ShoppingList, ShoppingListItem
 from app.models.product import Product
 
@@ -61,7 +62,7 @@ def list_lists(
     try:
         q = (
             db.query(ShoppingList)
-            .filter(ShoppingList.organization_id == organization_id)
+            .filter(org_id_eq(ShoppingList.organization_id, organization_id))
         )
         total = q.count()
     except Exception as e:
@@ -72,7 +73,7 @@ def list_lists(
     except Exception as e:
         logger.warning("list_lists order_by failed, retrying with created_at only: %s", e)
         try:
-            q2 = db.query(ShoppingList).filter(ShoppingList.organization_id == organization_id)
+            q2 = db.query(ShoppingList).filter(org_id_eq(ShoppingList.organization_id, organization_id))
             lists = q2.order_by(ShoppingList.created_at.desc()).offset(offset).limit(limit).all()
         except Exception as e2:
             logger.exception("list_lists fallback query failed: %s", e2)
@@ -99,7 +100,7 @@ def get_list(db: Session, list_id: UUID, organization_id: UUID) -> dict:
     sl = (
         db.query(ShoppingList)
         .options(joinedload(ShoppingList.items).joinedload(ShoppingListItem.product))
-        .filter(ShoppingList.id == list_id, ShoppingList.organization_id == organization_id)
+        .filter(ShoppingList.id == list_id, org_id_eq(ShoppingList.organization_id, organization_id))
         .first()
     )
     if not sl:
@@ -137,7 +138,7 @@ def update_list(
 ) -> dict:
     sl = (
         db.query(ShoppingList)
-        .filter(ShoppingList.id == list_id, ShoppingList.organization_id == organization_id)
+        .filter(ShoppingList.id == list_id, org_id_eq(ShoppingList.organization_id, organization_id))
         .first()
     )
     if not sl:
@@ -154,7 +155,7 @@ def update_list(
 def delete_list(db: Session, list_id: UUID, organization_id: UUID) -> None:
     sl = (
         db.query(ShoppingList)
-        .filter(ShoppingList.id == list_id, ShoppingList.organization_id == organization_id)
+        .filter(ShoppingList.id == list_id, org_id_eq(ShoppingList.organization_id, organization_id))
         .first()
     )
     if not sl:
@@ -166,7 +167,7 @@ def delete_list(db: Session, list_id: UUID, organization_id: UUID) -> None:
 def list_items(db: Session, list_id: UUID, organization_id: UUID) -> dict:
     sl = (
         db.query(ShoppingList)
-        .filter(ShoppingList.id == list_id, ShoppingList.organization_id == organization_id)
+        .filter(ShoppingList.id == list_id, org_id_eq(ShoppingList.organization_id, organization_id))
         .first()
     )
     if not sl:
@@ -186,14 +187,14 @@ def add_item(
 ) -> dict:
     sl = (
         db.query(ShoppingList)
-        .filter(ShoppingList.id == list_id, ShoppingList.organization_id == organization_id)
+        .filter(ShoppingList.id == list_id, org_id_eq(ShoppingList.organization_id, organization_id))
         .first()
     )
     if not sl:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shopping list not found")
     product = (
         db.query(Product)
-        .filter(Product.id == product_id, Product.organization_id == organization_id)
+        .filter(Product.id == product_id, org_id_eq(Product.organization_id, organization_id))
         .first()
     )
     if not product:
@@ -233,7 +234,7 @@ def update_item(
         .filter(
             ShoppingListItem.id == item_id,
             ShoppingListItem.shopping_list_id == list_id,
-            ShoppingList.organization_id == organization_id,
+            org_id_eq(ShoppingList.organization_id, organization_id),
         )
         .first()
     )
@@ -261,7 +262,7 @@ def delete_item(db: Session, list_id: UUID, item_id: UUID, organization_id: UUID
         .filter(
             ShoppingListItem.id == item_id,
             ShoppingListItem.shopping_list_id == list_id,
-            ShoppingList.organization_id == organization_id,
+            org_id_eq(ShoppingList.organization_id, organization_id),
         )
         .first()
     )
@@ -278,7 +279,7 @@ def check_item(db: Session, list_id: UUID, item_id: UUID, organization_id: UUID,
         .filter(
             ShoppingListItem.id == item_id,
             ShoppingListItem.shopping_list_id == list_id,
-            ShoppingList.organization_id == organization_id,
+            org_id_eq(ShoppingList.organization_id, organization_id),
         )
         .first()
     )

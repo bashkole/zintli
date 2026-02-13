@@ -17,7 +17,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.zintli.mobile",
-      "buildNumber": "1.0.0"
+      "buildNumber": "15"
     },
     "android": {
       "adaptiveIcon": {
@@ -25,10 +25,10 @@
         "backgroundColor": "#ffffff"
       },
       "package": "com.zintli.mobile",
-      "versionCode": 1
+      "versionCode": 15
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/logo.png"
     },
     "plugins": [
       "expo-router",

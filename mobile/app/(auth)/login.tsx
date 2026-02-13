@@ -84,11 +84,19 @@ export default function LoginScreen() {
           
           await AsyncStorage.default.setItem('user', JSON.stringify(user));
           
-          // Create default site from organization
+          // Save organization data separately for dashboard
+          if (user.organization) {
+            await AsyncStorage.default.setItem('organization', JSON.stringify(user.organization));
+            console.log('🏢 Organization saved to AsyncStorage:', user.organization.name);
+          }
+          
+          // Create default site from organization (address may be object from API)
+          const addr = user.organization?.address;
+          const addressStr = addr == null ? '' : typeof addr === 'string' ? addr : (addr?.raw ?? [addr?.city, addr?.region, addr?.postalCode, addr?.country].filter(Boolean).join(', ') ?? '');
           const site = {
             id: user.organization?.id || '',
             name: user.organization?.name || 'Default Site',
-            address: user.organization?.address || '',
+            address: addressStr,
           };
           await AsyncStorage.default.setItem('currentSite', JSON.stringify(site));
           
@@ -179,21 +187,14 @@ export default function LoginScreen() {
 
         <Pressable 
           style={styles.linkButton}
-          onPress={() => {
-            if (router.canGoBack()) {
-              router.back();
-            } else {
-              router.replace('/(tabs)');
-            }
-          }}
+          onPress={() => router.push('/register')}
         >
-          <Text style={styles.linkText}>← Back to Home</Text>
+          <Text style={styles.registerText}>Need an account? Register your organization</Text>
         </Pressable>
+
+       
       </View>
 
-      <View style={styles.footer}>
-        <Text style={styles.footerText}>Backend: {process.env.API_BASE_URL}</Text>
-      </View>
     </View>
   );
 }
@@ -285,6 +286,11 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   forgotText: {
+    color: COLORS.primary,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  registerText: {
     color: COLORS.primary,
     fontSize: 14,
     fontWeight: '600',

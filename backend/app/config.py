@@ -40,6 +40,25 @@ class Settings(BaseSettings):
     bcrypt_rounds: int = int(os.getenv("BCRYPT_ROUNDS", "12"))
     password_min_length: int = int(os.getenv("PASSWORD_MIN_LENGTH", "8"))
 
+    super_user_email: str = os.getenv("SUPER_USER_EMAIL", "admin@zintli.app")
+
+    # SMTP (for password reset emails - use same vars as .archive/.env)
+    smtp_host: str = os.getenv("EMAIL_HOST", "mail.zintli.app")
+    smtp_port: int = int(os.getenv("EMAIL_PORT", "587"))
+    smtp_use_tls: bool = os.getenv("EMAIL_USE_TLS", "1").lower() in ("1", "true", "yes")
+    smtp_user: str = os.getenv("EMAIL_HOST_USER", "")
+    smtp_password: str = os.getenv("EMAIL_HOST_PASSWORD", "")
+    smtp_from: str = os.getenv("DEFAULT_FROM_EMAIL", "Zintli <no-reply@zintli.app>")
+
+    # Password reset
+    password_reset_url: str = os.getenv("PASSWORD_RESET_URL", "https://zintli.app/reset-password.html")
+    password_reset_token_expiry: int = int(os.getenv("PASSWORD_RESET_TOKEN_EXPIRY", "3600"))
+
+    # Email verification
+    verify_email_url: str = os.getenv("VERIFY_EMAIL_URL", "https://zintli.app/verify-email.html")
+    email_verification_token_expiry: int = int(os.getenv("EMAIL_VERIFICATION_TOKEN_EXPIRY", "86400"))  # 24h
+    email_verification_resend_minutes: int = int(os.getenv("EMAIL_VERIFICATION_RESEND_MINUTES", "5"))
+
 
 @lru_cache
 def get_settings() -> Settings:

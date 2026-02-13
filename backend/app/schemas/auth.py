@@ -17,7 +17,31 @@ class RefreshRequest(BaseModel):
 
 
 class LogoutRequest(BaseModel):
-    refreshToken: str = Field(..., alias="refreshToken")
+    refreshToken: str | None = Field(None, alias="refreshToken")
+
+    model_config = {"populate_by_name": True}
+
+
+class RequestPasswordResetRequest(BaseModel):
+    email: str
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    password: str = Field(..., alias="newPassword")
+
+    model_config = {"populate_by_name": True}
+
+
+class VerifyEmailRequest(BaseModel):
+    token: str
+
+
+class SignupRequest(BaseModel):
+    organizationName: str = Field(..., alias="organizationName")
+    email: str
+    firstName: str | None = Field(None, alias="firstName")
+    lastName: str | None = Field(None, alias="lastName")
 
     model_config = {"populate_by_name": True}
 

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react"
 import { useParams, useNavigate, Link } from "react-router-dom"
 import { suppliersApi, type SupplierDetail } from "@/api/client"
+import { COUNTRIES } from "@/constants/countries"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -16,6 +17,7 @@ export default function EditSupplierPage() {
   const [contactPerson, setContactPerson] = useState("")
   const [email, setEmail] = useState("")
   const [phone, setPhone] = useState("")
+  const [country, setCountry] = useState("")
   const [notes, setNotes] = useState("")
   const [description, setDescription] = useState("")
   const [isActive, setIsActive] = useState(true)
@@ -28,6 +30,8 @@ export default function EditSupplierPage() {
       setContactPerson(s.contactPerson ?? "")
       setEmail(s.email ?? "")
       setPhone(s.phone ?? "")
+      const addr = s.address as { country?: string } | null
+      setCountry(addr?.country ?? "")
       setNotes(s.notes ?? "")
       setDescription(s.description ?? "")
       setIsActive(s.isActive)
@@ -45,6 +49,7 @@ export default function EditSupplierPage() {
       contactPerson: contactPerson.trim() || null,
       email: email.trim() || null,
       phone: phone.trim() || null,
+      address: country ? { country } : null,
       notes: notes.trim() || null,
       description: description.trim() || null,
       isActive,
@@ -68,6 +73,21 @@ export default function EditSupplierPage() {
             <div><Label>Contact person</Label><Input value={contactPerson} onChange={(e) => setContactPerson(e.target.value)} className="mt-1" /></div>
             <div><Label>Email</Label><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1" /></div>
             <div><Label>Phone</Label><Input value={phone} onChange={(e) => setPhone(e.target.value)} className="mt-1" /></div>
+            <div>
+              <Label>Country</Label>
+              <select
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
+                className="mt-1 flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm"
+              >
+                <option value="">Select country</option>
+                {COUNTRIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div><Label>Description</Label><textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className="mt-1 flex w-full rounded-md border border-input px-3 py-2 text-sm" /></div>
             <div><Label>Notes</Label><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className="mt-1 flex w-full rounded-md border border-input px-3 py-2 text-sm" /></div>
             <label className="flex items-center gap-2"><input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />Active</label>

@@ -33,7 +33,7 @@ export type CreateOrganizationInput = {
   name: string;
   domain?: string | null;
   settings?: Prisma.JsonValue;
-  createdBy: string;
+  createdBy?: string | null;
   isActive?: boolean;
 };
 
@@ -41,6 +41,7 @@ export type UpdateOrganizationInput = {
   name?: string;
   domain?: string | null;
   isActive?: boolean;
+  createdBy?: string | null;
   settings?: Prisma.JsonValue;
 };
 
@@ -179,7 +180,7 @@ export class OrganizationRepository extends BaseRepository<
         name: data.name,
         domain: data.domain,
         settings: data.settings || {},
-        createdBy: data.createdBy,
+        ...(data.createdBy != null && { createdBy: data.createdBy }),
         isActive: data.isActive ?? true,
       },
       include: {
@@ -218,6 +219,7 @@ export class OrganizationRepository extends BaseRepository<
         ...(data.name !== undefined && { name: data.name }),
         ...(data.domain !== undefined && { domain: data.domain }),
         ...(data.isActive !== undefined && { isActive: data.isActive }),
+        ...(data.createdBy !== undefined && { createdBy: data.createdBy }),
         ...(data.settings !== undefined && { settings: data.settings }),
       },
       include: {

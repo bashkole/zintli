@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { settingsApi, type OrganizationSettings, type ProfileSettings } from '@/api/client'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -73,6 +74,12 @@ export default function SettingsPage() {
   return (
     <div>
       <h1 className="text-2xl font-semibold mb-6">Settings</h1>
+      <div className="mb-6">
+        <Link to="/locations">
+          <Button variant="outline" size="sm" className="mr-2">Sites & Locations</Button>
+        </Link>
+        <span className="text-sm text-muted-foreground ml-2">Manage sites (locations) for your organization.</span>
+      </div>
       <div className="flex gap-2 mb-6">
         <Button
           variant={activeTab === 'organization' ? 'default' : 'outline'}

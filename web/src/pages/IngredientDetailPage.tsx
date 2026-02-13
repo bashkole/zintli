@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react"
 import { useParams, Link } from "react-router-dom"
-import { ingredientsApi, suppliersApi, usersApi, type IngredientDetail, type UnitOption } from "@/api/client"
+import { ingredientsApi, suppliersApi, type IngredientDetail, type UnitOption } from "@/api/client"
 import { useAuth } from "@/contexts/AuthContext"
 import { INGREDIENT_CATEGORIES } from "@/constants/ingredientCategories"
 import { Button } from "@/components/ui/button"
@@ -41,6 +41,7 @@ export default function IngredientDetailPage() {
   const [convEqUnit, setConvEqUnit] = useState("")
 
   const [preferredSupplierId, setPreferredSupplierId] = useState("")
+  const [preferredUnit, setPreferredUnit] = useState("")
   const [packSize, setPackSize] = useState("")
   const [packUnit, setPackUnit] = useState("")
   const [costPerPack, setCostPerPack] = useState("")
@@ -65,7 +66,7 @@ export default function IngredientDetailPage() {
     Promise.all([
       ingredientsApi.get(id),
       ingredientsApi.units(),
-      suppliersApi.list({ limit: 200 }),
+      suppliersApi.list({ limit: 100 }),
     ])
       .then(([p, u, s]) => {
         if (cancelled) return
@@ -87,6 +88,7 @@ export default function IngredientDetailPage() {
         if (ue?.equivalent_unit) setConvEqUnit(ue.equivalent_unit)
 
         setPreferredSupplierId(p.preferred_supplier_id ?? "")
+        setPreferredUnit(p.preferred_unit ?? "")
         if (p.pack_size != null) setPackSize(String(p.pack_size))
         if (p.pack_unit != null) setPackUnit(p.pack_unit)
         if (p.cost_per_pack != null) setCostPerPack(String(p.cost_per_pack))
@@ -185,6 +187,7 @@ export default function IngredientDetailPage() {
         pack_size: packSizeNum,
         cost_per_pack: costPerPackNum,
         pack_unit: packUnit.trim() || undefined,
+        preferred_unit: preferredUnit.trim() || undefined,
         preferred_supplier_id: preferredSupplierId || undefined,
         package_variants:
           variants.length > 0
@@ -384,9 +387,28 @@ export default function IngredientDetailPage() {
         <Card>
           <CardHeader>
             <CardTitle>Preferred supplier & pack</CardTitle>
-            <CardDescription>Default supplier, pack size, unit and price.</CardDescription>
+            <CardDescription>Default supplier, preferred display unit, pack size and price.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <div>
+              <Label>Preferred display unit</Label>
+              <select
+                value={preferredUnit}
+                onChange={(e) => setPreferredUnit(e.target.value.toLowerCase())}
+                className="mt-1 h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm"
+              >
+                <option value="">Same as base unit</option>
+                {units.length
+                  ? units.map((u) => (
+                      <option key={u.id} value={u.name?.toLowerCase() ?? ""}>
+                        {u.name}
+                      </option>
+                    ))
+                  : COMMON_UNITS.map((u) => (
+                      <option key={u} value={u}>{u}</option>
+                    ))}
+              </select>
+            </div>
             <div>
               <Label>Preferred supplier</Label>
               <select
@@ -435,7 +457,7 @@ export default function IngredientDetailPage() {
             </div>
             {packSize && costPerPack && parseFloat(packSize) > 0 && (
               <p className="text-sm text-muted-foreground">
-                Unit cost: {(parseFloat(costPerPack) / parseFloat(packSize)).toFixed(4)} per {packUnit || unit}
+                Unit cost: {(parseFloat(costPerPack) / parseFloat(packSize)).toFixed(4)} per {packUnit || "unit"}
               </p>
             )}
           </CardContent>

@@ -1,5 +1,18 @@
 const API_BASE = '/api/v1'
 
+// Token refresh state
+let isRefreshing = false
+let refreshSubscribers: Array<(token: string) => void> = []
+
+function subscribeTokenRefresh(callback: (token: string) => void) {
+  refreshSubscribers.push(callback)
+}
+
+function onTokenRefreshed(newToken: string) {
+  refreshSubscribers.forEach((callback) => callback(newToken))
+  refreshSubscribers = []
+}
+
 export interface LoginResponse {
   user: {
     id: string
@@ -27,6 +40,7 @@ export interface UserMe {
   role: { id: string; name: string; description: string | null } | null
   emailVerified: boolean
   lastLoginAt: string | null
+  isSuperUser?: boolean
 }
 
 function getStoredAccessToken(): string | null {
@@ -48,6 +62,52 @@ function clearStoredTokens(): void {
 }
 
 export const authApi = {
+  checkOrganizationNameAvailable: async (name: string): Promise<{ available: boolean }> => {
+    const url = `${API_BASE}/auth/organization-name-available?name=${encodeURIComponent(name.trim())}`
+    try {
+      const res = await fetch(url, { method: 'GET', headers: { Accept: 'application/json' } })
+      const text = await res.text()
+      if (!res.ok) return { available: true }
+      let json: { available?: boolean; data?: { available?: boolean } }
+      try {
+        json = text ? JSON.parse(text) : {}
+      } catch {
+        return { available: true }
+      }
+      const available = json?.available === true || json?.data?.available === true
+      return { available }
+    } catch {
+      return { available: true }
+    }
+  },
+  signup: async (data: {
+    organizationName: string
+    email: string
+    firstName?: string
+    lastName?: string
+  }): Promise<{
+    user: LoginResponse['user'] | null
+    generatedPassword: string
+    requiresEmailVerification: boolean
+  }> => {
+    const res = await fetch(`${API_BASE}/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        organizationName: data.organizationName.trim(),
+        email: data.email.trim(),
+        firstName: data.firstName?.trim() ?? '',
+        lastName: data.lastName?.trim() ?? '',
+      }),
+    })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      const msg = err.detail ?? err.error?.message ?? (typeof err.message === 'string' ? err.message : null) ?? 'Signup failed'
+      throw new Error(msg)
+    }
+    const json = await res.json()
+    return json.data
+  },
   login: async (email: string, password: string): Promise<LoginResponse> => {
     const res = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
@@ -72,7 +132,10 @@ export const authApi = {
       clearStoredTokens()
       throw new Error('Session expired')
     }
-    return res.json()
+    const data = await res.json()
+    // Update stored tokens with new ones
+    setStoredTokens(data.tokens.accessToken, data.tokens.refreshToken)
+    return data
   },
   logout: async (): Promise<void> => {
     const refreshToken = getStoredRefreshToken()
@@ -108,11 +171,63 @@ export const authApi = {
   clearStoredTokens,
 }
 
-export function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export async function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const token = getStoredAccessToken()
   const headers = new Headers(init?.headers)
   if (token) headers.set('Authorization', `Bearer ${token}`)
-  return fetch(input, { ...init, headers })
+
+  // First attempt
+  let res = await fetch(input, { ...init, headers })
+
+  // If 401, try to refresh token and retry
+  if (res.status === 401) {
+    const refreshToken = getStoredRefreshToken()
+    if (!refreshToken) {
+      clearStoredTokens()
+      throw new Error('Session expired')
+    }
+
+    // If already refreshing, wait for it to complete
+    if (isRefreshing) {
+      return new Promise((resolve, reject) => {
+        subscribeTokenRefresh((newToken) => {
+          headers.set('Authorization', `Bearer ${newToken}`)
+          fetch(input, { ...init, headers }).then(resolve).catch(reject)
+        })
+      })
+    }
+
+    isRefreshing = true
+
+    try {
+      // Attempt to refresh the token
+      const refreshData = await authApi.refresh()
+      const newToken = refreshData.tokens.accessToken
+
+      // Notify subscribers
+      onTokenRefreshed(newToken)
+
+      // Retry the original request with new token
+      headers.set('Authorization', `Bearer ${newToken}`)
+      res = await fetch(input, { ...init, headers })
+
+      if (res.status === 401) {
+        // Still 401 after refresh, clear tokens and throw
+        clearStoredTokens()
+        throw new Error('Session expired')
+      }
+
+      return res
+    } catch (refreshError) {
+      // Refresh failed, clear tokens
+      clearStoredTokens()
+      throw new Error('Session expired')
+    } finally {
+      isRefreshing = false
+    }
+  }
+
+  return res
 }
 
 export interface UserListItem {
@@ -151,13 +266,14 @@ export interface LocationOption {
 }
 
 export const usersApi = {
-  list: async (params?: { search?: string; role?: string; includeInactive?: boolean; page?: number; limit?: number }) => {
+  list: async (params?: { search?: string; role?: string; includeInactive?: boolean; page?: number; limit?: number; organizationId?: string }) => {
     const sp = new URLSearchParams()
     if (params?.search) sp.set('search', params.search)
     if (params?.role) sp.set('role', params.role)
     if (params?.includeInactive) sp.set('includeInactive', 'true')
     if (params?.page) sp.set('page', String(params.page))
     if (params?.limit) sp.set('limit', String(params.limit))
+    if (params?.organizationId) sp.set('organizationId', params.organizationId)
     const res = await authFetch(`${API_BASE}/users?${sp}`)
     if (!res.ok) throw new Error('Failed to fetch users')
     return res.json() as Promise<{ users: UserListItem[]; pagination: { page: number; limit: number; total: number; pages: number } }>
@@ -215,6 +331,197 @@ export const usersApi = {
       throw new Error(err.detail || 'Failed to update user')
     }
     return res.json() as Promise<UserDetail>
+  },
+}
+
+export interface OrganizationListItem {
+  id: string
+  name: string
+  domain: string | null
+  isActive: boolean
+}
+
+export const adminApi = {
+  organizations: async () => {
+    const res = await authFetch(`${API_BASE}/admin/organizations`)
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.detail || 'Failed to fetch organizations')
+    }
+    return res.json() as Promise<OrganizationListItem[]>
+  },
+  getOrganization: async (id: string) => {
+    const res = await authFetch(`${API_BASE}/admin/organizations/${id}`)
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.detail || 'Failed to fetch organization')
+    }
+    return res.json() as Promise<OrganizationListItem>
+  },
+  updateOrganization: async (id: string, data: { name?: string; domain?: string | null; isActive?: boolean }) => {
+    const res = await authFetch(`${API_BASE}/admin/organizations/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: data.name,
+        domain: data.domain ?? null,
+        isActive: data.isActive,
+      }),
+    })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.detail || 'Failed to update organization')
+    }
+    return res.json() as Promise<OrganizationListItem>
+  },
+  deleteOrganization: async (id: string) => {
+    const res = await authFetch(`${API_BASE}/admin/organizations/${id}`, { method: 'DELETE' })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.detail || 'Failed to delete organization')
+    }
+  },
+}
+
+export interface LocationDetail {
+  id: string
+  name: string
+  address: Record<string, unknown> | string
+  settings?: Record<string, unknown>
+  phone?: string | null
+  email?: string | null
+  isActive: boolean
+  organizationId: string
+}
+
+export interface LocationUserItem {
+  id: string
+  userId: string
+  locationId: string
+  isActive: boolean
+  assignedAt: string | null
+  assignedBy: string | null
+  userName: string
+  userEmail: string
+  userRole: string | null
+}
+
+export interface LocationSupplierItem {
+  id: string
+  supplierId: string
+  locationId: string
+  accountNumber: string | null
+  isActive: boolean
+  createdAt: string | null
+  supplierName: string
+  supplierContact: string | null
+}
+
+export const locationsApi = {
+  list: async (params?: { includeInactive?: boolean; organizationId?: string }) => {
+    const sp = new URLSearchParams()
+    if (params?.includeInactive) sp.set('includeInactive', 'true')
+    if (params?.organizationId) sp.set('organizationId', params.organizationId)
+    const res = await authFetch(`${API_BASE}/locations?${sp}`)
+    if (!res.ok) throw new Error('Failed to fetch locations')
+    return res.json() as Promise<LocationDetail[]>
+  },
+  get: async (id: string) => {
+    const res = await authFetch(`${API_BASE}/locations/${id}`)
+    if (!res.ok) throw new Error('Failed to fetch location')
+    return res.json() as Promise<LocationDetail>
+  },
+  create: async (data: { name: string; address?: Record<string, unknown> | string; organizationId?: string; userIds?: string[] }) => {
+    const res = await authFetch(`${API_BASE}/locations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ 
+        name: data.name, 
+        address: data.address ?? {}, 
+        organization_id: data.organizationId ?? null,
+        user_ids: data.userIds ?? [] 
+      }),
+    })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.detail || 'Failed to create location')
+    }
+    return res.json() as Promise<LocationDetail>
+  },
+  update: async (id: string, data: { name?: string; address?: Record<string, unknown> | string; phone?: string; email?: string; isActive?: boolean }) => {
+    const res = await authFetch(`${API_BASE}/locations/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: data.name,
+        address: data.address,
+        phone: data.phone,
+        email: data.email,
+        isActive: data.isActive,
+      }),
+    })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.detail || 'Failed to update location')
+    }
+    return res.json() as Promise<LocationDetail>
+  },
+  delete: async (id: string) => {
+    const res = await authFetch(`${API_BASE}/locations/${id}`, { method: 'DELETE' })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.detail || 'Failed to delete location')
+    }
+  },
+  // Location User Management
+  listUsers: async (locationId: string) => {
+    const res = await authFetch(`${API_BASE}/locations/${locationId}/users`)
+    if (!res.ok) throw new Error('Failed to fetch location users')
+    return res.json() as Promise<LocationUserItem[]>
+  },
+  assignUser: async (locationId: string, userId: string) => {
+    const res = await authFetch(`${API_BASE}/locations/${locationId}/users/${userId}`, {
+      method: 'POST',
+    })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.detail || 'Failed to assign user to location')
+    }
+    return res.json() as Promise<LocationUserItem>
+  },
+  removeUser: async (locationId: string, userId: string) => {
+    const res = await authFetch(`${API_BASE}/locations/${locationId}/users/${userId}`, {
+      method: 'DELETE',
+    })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.detail || 'Failed to remove user from location')
+    }
+  },
+  // Location Supplier Management
+  listSuppliers: async (locationId: string) => {
+    const res = await authFetch(`${API_BASE}/locations/${locationId}/suppliers`)
+    if (!res.ok) throw new Error('Failed to fetch location suppliers')
+    return res.json() as Promise<LocationSupplierItem[]>
+  },
+  addSupplier: async (locationId: string, supplierId: string) => {
+    const res = await authFetch(`${API_BASE}/locations/${locationId}/suppliers/${supplierId}`, {
+      method: 'POST',
+    })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.detail || 'Failed to add supplier to location')
+    }
+    return res.json() as Promise<LocationSupplierItem>
+  },
+  removeSupplier: async (locationId: string, supplierId: string) => {
+    const res = await authFetch(`${API_BASE}/locations/${locationId}/suppliers/${supplierId}`, {
+      method: 'DELETE',
+    })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.detail || 'Failed to remove supplier from location')
+    }
   },
 }
 
@@ -290,6 +597,7 @@ export const ingredientsApi = {
     pack_unit?: string | null
     preferred_unit?: string | null
     preferred_supplier_id?: string | null
+    organization_id?: string | null
   }) => {
     const res = await authFetch(`${API_BASE}/ingredients`, {
       method: 'POST',
@@ -299,18 +607,29 @@ export const ingredientsApi = {
         description: data.description ?? null,
         category: data.category,
         sku: data.sku ?? null,
-        unit: data.unit,
+        base_unit: data.unit,
         barcode: data.barcode ?? null,
         tax_type: data.tax_type ?? null,
         upc: data.upc ?? null,
         package_variants: data.package_variants ?? null,
-        unit_equivalency: data.unit_equivalency ?? null,
+        unit_conversions: data.unit_equivalency?.equivalent_quantity ? [{
+          from_unit: data.unit_equivalency.base_unit || data.unit,
+          to_unit: data.unit_equivalency.equivalent_unit,
+          factor: (data.unit_equivalency.equivalent_quantity || 0) / (data.unit_equivalency.base_quantity || 1),
+          organization_id: data.organization_id,
+        }] : [],
         nutritional_info: data.nutritional_info ?? null,
         pack_size: data.pack_size ?? null,
         cost_per_pack: data.cost_per_pack ?? null,
         pack_unit: data.pack_unit ?? null,
         preferred_unit: data.preferred_unit ?? null,
-        preferred_supplier_id: data.preferred_supplier_id ?? null,
+        organization_id: data.organization_id,
+        barcodes: data.barcode ? [{
+          barcode: data.barcode,
+          format: 'UPC_A',
+          type: 'PRIMARY',
+          organization_id: data.organization_id,
+        }] : [],
       }),
     })
     if (!res.ok) {
@@ -346,7 +665,7 @@ export const ingredientsApi = {
         description: data.description,
         category: data.category,
         sku: data.sku,
-        unit: data.unit,
+        base_unit: data.unit,
         is_active: data.isActive,
         barcode: data.barcode,
         tax_type: data.tax_type,
@@ -593,7 +912,7 @@ export const suppliersApi = {
     if (!res.ok) throw new Error('Failed to fetch supplier')
     return res.json() as Promise<SupplierDetail>
   },
-  create: async (data: { name: string; contactPerson?: string | null; email?: string | null; phone?: string | null; notes?: string | null; description?: string | null; isActive?: boolean }) => {
+  create: async (data: { name: string; contactPerson?: string | null; email?: string | null; phone?: string | null; address?: { country?: string } | null; notes?: string | null; description?: string | null; isActive?: boolean }) => {
     const res = await authFetch(`${API_BASE}/suppliers`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -602,6 +921,7 @@ export const suppliersApi = {
         contact_person: data.contactPerson ?? null,
         email: data.email ?? null,
         phone: data.phone ?? null,
+        address: data.address ?? null,
         notes: data.notes ?? null,
         description: data.description ?? null,
         is_active: data.isActive ?? true,
@@ -613,7 +933,7 @@ export const suppliersApi = {
     }
     return res.json() as Promise<SupplierDetail>
   },
-  update: async (id: string, data: { name?: string; contactPerson?: string | null; email?: string | null; phone?: string | null; notes?: string | null; description?: string | null; isActive?: boolean }) => {
+  update: async (id: string, data: { name?: string; contactPerson?: string | null; email?: string | null; phone?: string | null; address?: { country?: string } | null; notes?: string | null; description?: string | null; isActive?: boolean }) => {
     const res = await authFetch(`${API_BASE}/suppliers/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -622,6 +942,7 @@ export const suppliersApi = {
         contact_person: data.contactPerson,
         email: data.email,
         phone: data.phone,
+        address: data.address,
         notes: data.notes,
         description: data.description,
         is_active: data.isActive,

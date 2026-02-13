@@ -12,6 +12,13 @@ export const registerSchema = Joi.object({
   roleId: Joi.string().uuid().required(),
 });
 
+export const signupSchema = Joi.object({
+  organizationName: Joi.string().min(1).max(255).trim().required(),
+  email: Joi.string().email().required(),
+  firstName: Joi.string().min(0).max(100).optional().allow('', null),
+  lastName: Joi.string().min(0).max(100).optional().allow('', null),
+});
+
 export const loginSchema = Joi.object({
   // Accept either email or username field (for backward compatibility)
   email: Joi.string().min(1).max(255).optional(),

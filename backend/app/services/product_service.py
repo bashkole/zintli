@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import or_
 from fastapi import HTTPException, status
 
+from app.db.utils import org_id_eq
 from app.models.product import Product
 from app.models.supplier import Supplier
 
@@ -47,7 +48,7 @@ def _product_list_item(p: Product, db: Session | None = None) -> dict:
             try:
                 supp = db.query(Supplier).filter(
                     Supplier.id == UUID(str(pref_supplier_id)),
-                    Supplier.organization_id == p.organization_id,
+                    org_id_eq(Supplier.organization_id, p.organization_id),
                 ).first()
                 if supp:
                     out["preferred_supplier"] = {
@@ -101,7 +102,7 @@ def _product_detail(p: Product, db: Session | None = None) -> dict:
             try:
                 supp = db.query(Supplier).filter(
                     Supplier.id == UUID(str(pref_supplier_id)),
-                    Supplier.organization_id == p.organization_id,
+                    org_id_eq(Supplier.organization_id, p.organization_id),
                 ).first()
                 if supp:
                     out["preferred_supplier"] = {
@@ -136,7 +137,7 @@ def list_products(
         "pagination": {"page": page, "limit": limit, "total": 0, "pages": 0},
     }
     try:
-        q = db.query(Product).filter(Product.organization_id == organization_id)
+        q = db.query(Product).filter(org_id_eq(Product.organization_id, organization_id))
         if not include_inactive:
             q = q.filter(Product.is_active == True)
         if search:
@@ -177,7 +178,7 @@ def list_products(
 
 
 def get_product(db: Session, product_id: UUID, organization_id: UUID) -> dict:
-    p = db.query(Product).filter(Product.id == product_id, Product.organization_id == organization_id).first()
+    p = db.query(Product).filter(Product.id == product_id, org_id_eq(Product.organization_id, organization_id)).first()
     if not p:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
     return _product_detail(p, db)
@@ -304,7 +305,7 @@ def update_product(
     preferred_unit: str | None = None,
     preferred_supplier_id: UUID | str | None = None,
 ) -> dict:
-    p = db.query(Product).filter(Product.id == product_id, Product.organization_id == organization_id).first()
+    p = db.query(Product).filter(Product.id == product_id, org_id_eq(Product.organization_id, organization_id)).first()
     if not p:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
 
@@ -350,7 +351,7 @@ def update_product(
 
 
 def delete_product(db: Session, product_id: UUID, organization_id: UUID) -> None:
-    p = db.query(Product).filter(Product.id == product_id, Product.organization_id == organization_id).first()
+    p = db.query(Product).filter(Product.id == product_id, org_id_eq(Product.organization_id, organization_id)).first()
     if not p:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
     db.delete(p)
@@ -423,7 +424,7 @@ def _extra_to_csv_row(extra: dict) -> dict:
 
 
 def export_ingredients_catalogue(db: Session, organization_id: UUID, include_inactive: bool = False) -> bytes:
-    q = db.query(Product).filter(Product.organization_id == organization_id)
+    q = db.query(Product).filter(org_id_eq(Product.organization_id, organization_id))
     if not include_inactive:
         q = q.filter(Product.is_active == True)
     products = q.order_by(Product.name).all()
@@ -563,12 +564,12 @@ def import_ingredients_catalogue(
             existing = None
             if sku:
                 existing = db.query(Product).filter(
-                    Product.organization_id == organization_id,
+                    org_id_eq(Product.organization_id, organization_id),
                     Product.sku == sku,
                 ).first()
             if not existing:
                 existing = db.query(Product).filter(
-                    Product.organization_id == organization_id,
+                    org_id_eq(Product.organization_id, organization_id),
                     Product.name == name,
                 ).first()
             if existing:
@@ -583,7 +584,7 @@ def import_ingredients_catalogue(
                 if sku is not None:
                     other = db.query(Product).filter(
                         Product.sku == sku,
-                        Product.organization_id == organization_id,
+                        org_id_eq(Product.organization_id, organization_id),
                         Product.id != existing.id,
                     ).first()
                     if other:

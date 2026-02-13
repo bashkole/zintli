@@ -1,10 +1,13 @@
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import or_
+from sqlalchemy import or_, cast
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from fastapi import HTTPException, status
 
 from app.core.security import hash_password
+from app.db.utils import org_id_eq
+from app.services.auth_service import send_verification_email
 from app.models.user import User
 from app.models.organization import Organization
 from app.models.role import Role
@@ -30,18 +33,40 @@ def _user_list_item(user: User) -> dict:
     }
 
 
-def _user_detail(user: User) -> dict:
-    assignments = []
-    for a in getattr(user, "location_assignments", []) or []:
-        if not getattr(a, "is_active", True):
+def _assignment_user_eq(user_id: UUID):
+    """Compare assignment.user_id safely when DB column may be TEXT or UUID."""
+    return cast(UserLocationAssignment.user_id, PG_UUID) == user_id
+
+
+def _assignment_location_eq(location_id: UUID):
+    """Compare assignment.location_id safely when DB column may be TEXT or UUID."""
+    return cast(UserLocationAssignment.location_id, PG_UUID) == location_id
+
+
+def _get_user_assignments(db: Session, user_id: UUID) -> list[UserLocationAssignment]:
+    return (
+        db.query(UserLocationAssignment)
+        .options(joinedload(UserLocationAssignment.location))
+        .filter(_assignment_user_eq(user_id), UserLocationAssignment.is_active == True)
+        .all()
+    )
+
+
+def _user_detail(user: User, assignments: list[UserLocationAssignment] | None = None) -> dict:
+    assignment_items = []
+    for a in assignments or []:
+        try:
+            if not getattr(a, "is_active", True):
+                continue
+            loc_id = getattr(a, "location_id", None)
+            assignment_items.append({
+                "id": str(getattr(a, "id", "")),
+                "locationId": str(loc_id) if loc_id else "",
+                "assignedAt": a.assigned_at.isoformat() if getattr(a, "assigned_at", None) else None,
+                "locationName": None,
+            })
+        except Exception:
             continue
-        loc = getattr(a, "location", None)
-        assignments.append({
-            "id": str(getattr(a, "id", "")),
-            "locationId": str(getattr(a, "location_id", "")),
-            "assignedAt": a.assigned_at.isoformat() if getattr(a, "assigned_at", None) else None,
-            "locationName": getattr(loc, "name", None) if loc else None,
-        })
     role = getattr(user, "role", None)
     org = getattr(user, "organization", None)
     return {
@@ -59,7 +84,7 @@ def _user_detail(user: User) -> dict:
         "lastLoginAt": user.last_login_at.isoformat() if getattr(user, "last_login_at", None) else None,
         "role": {"id": str(role.id), "name": getattr(role, "name", ""), "description": getattr(role, "description", None)} if role and getattr(role, "id", None) else None,
         "organization": {"id": str(org.id), "name": getattr(org, "name", ""), "isActive": getattr(org, "is_active", True)} if org and getattr(org, "id", None) else None,
-        "locationAssignments": assignments,
+        "locationAssignments": assignment_items,
     }
 
 
@@ -78,7 +103,7 @@ def list_users(
     q = (
         db.query(User)
         .options(joinedload(User.organization), joinedload(User.role))
-        .filter(User.organization_id == organization_id)
+        .filter(org_id_eq(User.organization_id, organization_id))
     )
     if not include_inactive:
         q = q.filter(User.is_active == True)
@@ -114,14 +139,14 @@ def get_user(db: Session, user_id: UUID, organization_id: UUID) -> dict:
         .options(
             joinedload(User.organization),
             joinedload(User.role),
-            joinedload(User.location_assignments).joinedload(UserLocationAssignment.location),
         )
-        .filter(User.id == user_id, User.organization_id == organization_id)
+        .filter(User.id == user_id, org_id_eq(User.organization_id, organization_id))
         .first()
     )
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-    return _user_detail(user)
+    assignments = _get_user_assignments(db, user_id)
+    return _user_detail(user, assignments)
 
 
 def create_user(
@@ -164,7 +189,7 @@ def create_user(
 
     if location_ids:
         for loc_id in location_ids:
-            loc = db.query(Location).filter(Location.id == loc_id, Location.organization_id == organization_id).first()
+            loc = db.query(Location).filter(Location.id == loc_id, org_id_eq(Location.organization_id, organization_id)).first()
             if loc:
                 a = UserLocationAssignment(
                     id=uuid4(),
@@ -178,11 +203,16 @@ def create_user(
     db.refresh(user)
     user = (
         db.query(User)
-        .options(joinedload(User.organization), joinedload(User.role), joinedload(User.location_assignments).joinedload(UserLocationAssignment.location))
+        .options(joinedload(User.organization), joinedload(User.role))
         .filter(User.id == user.id)
         .first()
     )
-    return _user_detail(user)
+    assignments = _get_user_assignments(db, user.id)
+    try:
+        send_verification_email(db, user)
+    except Exception:
+        pass
+    return _user_detail(user, assignments)
 
 
 def update_user(
@@ -199,8 +229,8 @@ def update_user(
 ) -> dict:
     user = (
         db.query(User)
-        .options(joinedload(User.organization), joinedload(User.role), joinedload(User.location_assignments).joinedload(UserLocationAssignment.location))
-        .filter(User.id == user_id, User.organization_id == organization_id)
+        .options(joinedload(User.organization), joinedload(User.role))
+        .filter(User.id == user_id, org_id_eq(User.organization_id, organization_id))
         .first()
     )
     if not user:
@@ -221,14 +251,17 @@ def update_user(
         user.role_id = role_id
 
     if location_ids is not None:
-        for a in getattr(user, "location_assignments", []) or []:
-            a.is_active = False
+        (
+            db.query(UserLocationAssignment)
+            .filter(_assignment_user_eq(user_id), UserLocationAssignment.is_active == True)
+            .update({UserLocationAssignment.is_active: False}, synchronize_session=False)
+        )
         for loc_id in location_ids:
-            loc = db.query(Location).filter(Location.id == loc_id, Location.organization_id == organization_id).first()
+            loc = db.query(Location).filter(Location.id == loc_id, org_id_eq(Location.organization_id, organization_id)).first()
             if loc:
                 existing = db.query(UserLocationAssignment).filter(
-                    UserLocationAssignment.user_id == user_id,
-                    UserLocationAssignment.location_id == loc_id,
+                    _assignment_user_eq(user_id),
+                    _assignment_location_eq(loc_id),
                 ).first()
                 if existing:
                     existing.is_active = True
@@ -249,14 +282,14 @@ def update_user(
         .options(
             joinedload(User.organization),
             joinedload(User.role),
-            joinedload(User.location_assignments).joinedload(UserLocationAssignment.location),
         )
-        .filter(User.id == user_id, User.organization_id == organization_id)
+        .filter(User.id == user_id, org_id_eq(User.organization_id, organization_id))
         .first()
     )
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-    return _user_detail(user)
+    assignments = _get_user_assignments(db, user_id)
+    return _user_detail(user, assignments)
 
 
 def list_roles(db: Session, organization_id: UUID) -> list[dict]:
@@ -264,7 +297,7 @@ def list_roles(db: Session, organization_id: UUID) -> list[dict]:
         db.query(Role)
         .filter(
             or_(
-                Role.organization_id == organization_id,
+                org_id_eq(Role.organization_id, organization_id),
                 Role.organization_id.is_(None),
             )
         )
@@ -277,7 +310,7 @@ def delete_user(db: Session, user_id: UUID, organization_id: UUID) -> None:
     """Soft-delete user (set is_active=False). Only for users in the same organization."""
     user = (
         db.query(User)
-        .filter(User.id == user_id, User.organization_id == organization_id)
+        .filter(User.id == user_id, org_id_eq(User.organization_id, organization_id))
         .first()
     )
     if not user:
@@ -287,7 +320,7 @@ def delete_user(db: Session, user_id: UUID, organization_id: UUID) -> None:
 
 
 def list_locations(db: Session, organization_id: UUID) -> list[dict]:
-    locs = db.query(Location).filter(Location.organization_id == organization_id, Location.is_active == True).all()
+    locs = db.query(Location).filter(org_id_eq(Location.organization_id, organization_id), Location.is_active == True).all()
     out = []
     for l in locs:
         addr = getattr(l, "address", None)

@@ -59,10 +59,12 @@ def create_supplier(
         contact_person=body.contact_person,
         email=body.email,
         phone=body.phone,
+        address=body.address,
         notes=body.notes,
         description=body.description,
         is_active=body.is_active,
         opening_hours=body.opening_hours,
+        logo_uri=body.logo_uri,
         color=body.color,
     )
 
@@ -82,6 +84,7 @@ def update_supplier(
         contact_person=body.contact_person,
         email=body.email,
         phone=body.phone,
+        address=body.address,
         notes=body.notes,
         description=body.description,
         is_active=body.is_active,

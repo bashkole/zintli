@@ -14,6 +14,10 @@
     "build:apk": "./scripts/build-apk.sh release",
     "build:apk:debug": "./scripts/build-apk.sh debug",
     "build:apk:release": "./scripts/build-apk.sh release",
+    "build:android:apk": "./scripts/build-apk.sh release",
+    "build:android:aab": "./scripts/build-aab.sh",
+    "build:android:eas": "npx eas-cli build --platform android --profile production --non-interactive",
+    "build:ios": "npx eas-cli build --platform ios --profile production --non-interactive",
     "build:apk:eas": "npx eas-cli build --platform android --profile preview --non-interactive"
   },
   "dependencies": {
@@ -59,7 +63,7 @@
   },
   "devDependencies": {
     "@babel/core": "^7.25.0",
-    "@types/react": "~19.1.10",
+    "@types/react": "~19.1.0",
     "baseline-browser-mapping": "^2.9.14",
     "jest": "^29.2.1",
     "jest-expo": "~54.0.0",

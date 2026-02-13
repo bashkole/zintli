@@ -18,8 +18,8 @@ fi
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 PROJECT_ROOT="$( cd "$SCRIPT_DIR/.." && pwd )"
 NGINX_CONFIG="$PROJECT_ROOT/config/nginx/zintli.app.conf"
-NGINX_AVAILABLE="/etc/nginx/sites-available/zintli.app"
-NGINX_ENABLED="/etc/nginx/sites-enabled/zintli.app"
+NGINX_AVAILABLE="/etc/nginx/sites-available/zintli.app.conf"
+NGINX_ENABLED="/etc/nginx/sites-enabled/zintli.app.conf"
 
 # Check if config file exists
 if [ ! -f "$NGINX_CONFIG" ]; then
@@ -27,7 +27,7 @@ if [ ! -f "$NGINX_CONFIG" ]; then
     exit 1
 fi
 
-# Copy config to sites-available
+# Copy config to sites-available (nginx includes only *.conf)
 echo "Copying Nginx config to sites-available..."
 cp "$NGINX_CONFIG" "$NGINX_AVAILABLE"
 
@@ -53,7 +53,7 @@ systemctl reload nginx
 echo ""
 echo "Nginx configuration deployed successfully!"
 echo ""
-echo "Configuration file: $NGINX_AVAILABLE"
+echo "Config: $NGINX_AVAILABLE"
 echo "Symlink: $NGINX_ENABLED"
 echo ""
 echo "To verify, check:"

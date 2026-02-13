@@ -6,9 +6,22 @@ import COLORS from '../../src/constants/colors';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuth } from '../../src/stores/auth';
+
+function addressDisplay(addr: unknown): string {
+  if (addr == null) return '';
+  if (typeof addr === 'string') return addr;
+  if (typeof addr === 'object' && addr !== null && 'raw' in addr) return (addr as { raw?: string }).raw ?? '';
+  if (typeof addr === 'object' && addr !== null) {
+    const o = addr as Record<string, unknown>;
+    return [o.city, o.region, o.postalCode, o.country].filter(Boolean).join(', ') || '';
+  }
+  return '';
+}
 
 export default function HomeScreen() {
   const router = useRouter();
+  const auth = useAuth();
 
   // Load from API/storage - no hardcoded data
   const [organizationName, setOrganizationName] = useState<string>('Loading...');
@@ -21,17 +34,57 @@ export default function HomeScreen() {
   const [sites, setSites] = useState<Array<{id: number; name: string; address: string; active: boolean}>>([]);
   const [activeSite, setActiveSite] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [showSiteSelector, setShowSiteSelector] = useState(false);
+
+  // Sync activeSite with auth.currentSite
+  useEffect(() => {
+    if (auth.currentSite) {
+      setActiveSite(auth.currentSite);
+    }
+  }, [auth.currentSite]);
 
   useEffect(() => {
     loadDashboardData();
   }, []);
 
-  // Reload data when screen comes into focus
+  // Reload data when screen comes into focus, but don't reset selected site
   useFocusEffect(
     React.useCallback(() => {
-      loadDashboardData();
+      loadSitesOnly();
     }, [])
   );
+
+  const loadSitesOnly = async () => {
+    try {
+      // Load sites from API only - don't change active site
+      const { default: backendService } = await import('../../src/services/backend-api');
+      const sitesData = await backendService.getSites();
+      console.log('📍 Dashboard refreshed sites:', sitesData?.length || 0);
+      
+      if (sitesData && sitesData.length > 0) {
+        const toAddressString = (addr: any): string => {
+          if (!addr) return '';
+          if (typeof addr === 'string') return addr;
+          return (addr.raw ?? [addr.city, addr.region, addr.postalCode, addr.country].filter(Boolean).join(', ')) || '';
+        };
+        const formattedSites = sitesData.map((site: any) => ({
+          id: site.id || site.uuid,
+          name: site.name || 'Unnamed Site',
+          address: toAddressString(site.address),
+          active: site.isActive ?? site.active ?? true,
+        }));
+        setSites(formattedSites);
+        
+        // Only set active site if none is currently selected
+        if (!activeSite && !auth.currentSite) {
+          setActiveSite(formattedSites[0]);
+          auth.selectSite(formattedSites[0] as any);
+        }
+      }
+    } catch (error) {
+      console.error('Failed to refresh sites:', error);
+    }
+  };
 
   const loadDashboardData = async () => {
     try {
@@ -39,15 +92,13 @@ export default function HomeScreen() {
       const userStr = await AsyncStorage.getItem('user');
       if (userStr) {
         const user = JSON.parse(userStr);
-        // Handle different user data formats
         const displayName = user.name || user.first_name || user.username || user.email || 'Unknown User';
         const role = user.role?.name || user.role || 'User';
         setUserName(displayName);
         setUserRole(role);
-        console.log('👤 Loaded user data:', { displayName, role, user });
       }
 
-      // Load organization from storage (set during login)
+      // Load organization from storage
       const orgStr = await AsyncStorage.getItem('organization');
       if (orgStr) {
         const org = JSON.parse(orgStr);
@@ -56,10 +107,59 @@ export default function HomeScreen() {
         setOrganizationName('No Organization');
       }
 
-      // TODO: Load real data from API
+      // Load sites from API
+      const { default: backendService } = await import('../../src/services/backend-api');
+      const sitesData = await backendService.getSites();
+      console.log('📍 Dashboard loaded sites:', sitesData?.length || 0);
+      
+      if (sitesData && sitesData.length > 0) {
+        const toAddressString = (addr: any): string => {
+          if (!addr) return '';
+          if (typeof addr === 'string') return addr;
+          return (addr.raw ?? [addr.city, addr.region, addr.postalCode, addr.country].filter(Boolean).join(', ')) || '';
+        };
+        const formattedSites = sitesData.map((site: any) => ({
+          id: site.id || site.uuid,
+          name: site.name || 'Unnamed Site',
+          address: toAddressString(site.address),
+          active: site.isActive ?? site.active ?? true,
+        }));
+        setSites(formattedSites);
+        
+        // Use auth context's currentSite if available, otherwise load from storage
+        if (auth.currentSite) {
+          const foundSite = formattedSites.find((s: any) => s.id === auth.currentSite?.id);
+          if (foundSite) {
+            setActiveSite(foundSite);
+          } else {
+            setActiveSite(formattedSites[0]);
+            auth.selectSite(formattedSites[0] as any);
+          }
+        } else {
+          // Load from AsyncStorage as fallback
+          const activeSiteStr = await AsyncStorage.getItem('currentSite');
+          if (activeSiteStr) {
+            const savedSite = JSON.parse(activeSiteStr);
+            const foundSite = formattedSites.find((s: any) => s.id === savedSite.id);
+            if (foundSite) {
+              setActiveSite(foundSite);
+              auth.selectSite(foundSite as any);
+            } else {
+              setActiveSite(formattedSites[0]);
+              auth.selectSite(formattedSites[0] as any);
+            }
+          } else {
+            setActiveSite(formattedSites[0]);
+            auth.selectSite(formattedSites[0] as any);
+          }
+        }
+      } else {
+        setSites([]);
+        setActiveSite(null);
+      }
+
       setActiveShoppingLists(0);
       setMonthlySpending([]);
-      setSites([]);
     } catch (error) {
       console.error('Failed to load dashboard data:', error);
     }
@@ -67,14 +167,15 @@ export default function HomeScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadDashboardData();
+    await loadSitesOnly();
     setRefreshing(false);
   };
-  const [showSiteSelector, setShowSiteSelector] = useState(false);
 
   const handleSiteChange = (site: typeof activeSite) => {
     if (!site) return;
     
+    // Use auth context to properly persist the site selection
+    auth.selectSite(site as any);
     setActiveSite(site);
     setSites(sites.map(s => ({ ...s, active: s.id === site.id })));
     setShowSiteSelector(false);
@@ -166,7 +267,7 @@ export default function HomeScreen() {
             <View style={styles.infoContent}>
               <Text style={styles.infoLabel}>Active Site</Text>
               <Text style={styles.infoValue}>{activeSite?.name || 'No Site Selected'}</Text>
-              <Text style={styles.siteAddress}>{activeSite?.address || 'Configure sites in settings'}</Text>
+              <Text style={styles.siteAddress}>{addressDisplay(activeSite?.address) || 'Configure sites in settings'}</Text>
             </View>
             <Ionicons name="chevron-down" size={20} color={COLORS.textMuted} />
           </View>
@@ -383,27 +484,27 @@ export default function HomeScreen() {
                   key={site.id}
                   style={[
                     styles.siteOption,
-                    site.id === activeSite.id && styles.siteOptionActive
+                    site.id === activeSite?.id && styles.siteOptionActive
                   ]}
                   onPress={() => handleSiteChange(site)}
                 >
                   <View style={styles.siteOptionIcon}>
-                    <Ionicons 
-                      name={site.id === activeSite.id ? "radio-button-on" : "radio-button-off"} 
-                      size={24} 
-                      color={site.id === activeSite.id ? COLORS.primary : COLORS.textMuted} 
+                    <Ionicons
+                      name={site.id === activeSite?.id ? "radio-button-on" : "radio-button-off"}
+                      size={24}
+                      color={site.id === activeSite?.id ? COLORS.primary : COLORS.textMuted}
                     />
                   </View>
                   <View style={styles.siteOptionInfo}>
                     <Text style={[
                       styles.siteOptionName,
-                      site.id === activeSite.id && styles.siteOptionNameActive
+                      site.id === activeSite?.id && styles.siteOptionNameActive
                     ]}>
                       {site.name}
                     </Text>
-                    <Text style={styles.siteOptionAddress}>{site.address}</Text>
+                    <Text style={styles.siteOptionAddress}>{addressDisplay(site.address)}</Text>
                   </View>
-                  {site.id === activeSite.id && (
+                  {site.id === activeSite?.id && (
                     <View style={styles.activeBadge}>
                       <Text style={styles.activeBadgeText}>Active</Text>
                     </View>

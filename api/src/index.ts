@@ -1,4 +1,4 @@
-import express from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
@@ -9,6 +9,8 @@ import swaggerJsdoc from 'swagger-jsdoc';
 
 import { errorHandler } from '@/api/middleware/errorHandler';
 import { notFoundHandler } from '@/api/middleware/notFoundHandler';
+import { authenticateToken } from '@/api/middleware/auth';
+import { prisma } from '@/config/database';
 import { authRoutes } from '@/api/routes/auth';
 import { userRoutes } from '@/api/routes/users';
 import { roleRoutes } from '@/api/routes/roles';
@@ -147,6 +149,194 @@ app.use('/api/shopping-list', shoppingRoutes);
 // Alias for Django compatibility - frontend expects /api/shopping-list-recipe/
 app.use('/api/shopping-list-recipe', shoppingListRecipeRoutes);
 app.use('/api/shopping-list-entry', shoppingListEntryRoutes);
+
+// API v1 routes - Required by mobile app
+app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/users', userRoutes);
+app.use('/api/v1/roles', roleRoutes);
+app.use('/api/v1/organizations', organizationRoutes);
+app.use('/api/v1/locations', locationRoutes);
+app.use('/api/v1/recipes', recipeRoutes);
+app.use('/api/v1/suppliers', supplierRoutes);
+// Orders are nested under suppliers in current API - map both paths
+app.use('/api/v1/orders', (req, res, next) => {
+  // Redirect orders requests to suppliers/orders
+  req.url = '/orders' + req.url;
+  supplierRoutes(req, res, next);
+});
+app.use('/api/v1/ingredients', foodRoutes);
+app.use('/api/v1/shopping-lists', shoppingRoutes);
+app.use('/api/v1/costing', costingRoutes);
+app.use('/api/v1/pricing', pricingRoutes);
+app.use('/api/v1/uploads', uploadRoutes);
+app.use('/api/v1/profitability', profitabilityRoutes);
+app.use('/api/v1/reconciliation', reconciliationRoutes);
+app.use('/api/v1/reports', reportsRoutes);
+app.use('/api/v1/units', unitRoutes);
+
+// Dashboard counts endpoint
+app.get('/api/v1/dashboard/counts', authenticateToken, async (req, res) => {
+  try {
+    const authUser = (req as any).user;
+    const organizationId = authUser.organizationId;
+    
+    // Get counts from database
+    const [suppliers, locations, recipes, users, orders] = await Promise.all([
+      prisma.supplier.count({ where: organizationId ? { organizationId } : {} }),
+      prisma.location.count({ where: organizationId ? { organizationId } : {} }),
+      prisma.recipe.count({ where: organizationId ? { organizationId } : {} }),
+      prisma.user.count({ where: organizationId ? { organizationId } : {} }),
+      prisma.order.count({ where: organizationId ? { organizationId } : {} }),
+    ]);
+    
+    res.json({
+      success: true,
+      data: {
+        suppliers,
+        locations,
+        recipes,
+        users,
+        orders,
+      }
+    });
+  } catch (error) {
+    logger.error('Dashboard counts error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to fetch dashboard counts'
+    });
+  }
+});
+
+// Settings endpoints - proxy to organizations/users
+app.get('/api/v1/settings/organization', authenticateToken, async (req, res) => {
+  try {
+    const authUser = (req as any).user;
+    if (!authUser.organizationId) {
+      return res.status(404).json({
+        success: false,
+        error: 'No organization found'
+      });
+    }
+    
+    const organization = await prisma.organization.findUnique({
+      where: { id: authUser.organizationId }
+    });
+    
+    res.json({
+      success: true,
+      data: organization
+    });
+  } catch (error) {
+    logger.error('Settings organization error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to fetch organization settings'
+    });
+  }
+});
+
+app.put('/api/v1/settings/organization', authenticateToken, async (req, res) => {
+  try {
+    const authUser = (req as any).user;
+    if (!authUser.organizationId) {
+      return res.status(404).json({
+        success: false,
+        error: 'No organization found'
+      });
+    }
+    
+    const { name, description, settings } = req.body;
+    const organization = await prisma.organization.update({
+      where: { id: authUser.organizationId },
+      data: { name, description, settings }
+    });
+    
+    res.json({
+      success: true,
+      data: organization
+    });
+  } catch (error) {
+    logger.error('Settings organization update error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to update organization settings'
+    });
+  }
+});
+
+app.get('/api/v1/settings/profile', authenticateToken, async (req, res) => {
+  try {
+    const authUser = (req as any).user;
+    const user = await prisma.user.findUnique({
+      where: { id: authUser.userId },
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        phone: true,
+        role: true,
+        organization: true,
+      }
+    });
+    
+    res.json({
+      success: true,
+      data: user
+    });
+  } catch (error) {
+    logger.error('Settings profile error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to fetch profile settings'
+    });
+  }
+});
+
+app.put('/api/v1/settings/profile', authenticateToken, async (req, res) => {
+  try {
+    const authUser = (req as any).user;
+    const { firstName, lastName, phone } = req.body;
+    
+    const user = await prisma.user.update({
+      where: { id: authUser.userId },
+      data: { firstName, lastName, phone }
+    });
+    
+    res.json({
+      success: true,
+      data: user
+    });
+  } catch (error) {
+    logger.error('Settings profile update error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to update profile settings'
+    });
+  }
+});
+
+// Tax rates endpoint
+app.get('/api/v1/tax-rates', authenticateToken, async (req, res) => {
+  try {
+    // Return default tax rates - can be customized based on organization settings
+    res.json({
+      success: true,
+      data: [
+        { id: 'standard', name: 'Standard Rate', rate: 0.20 },
+        { id: 'reduced', name: 'Reduced Rate', rate: 0.05 },
+        { id: 'zero', name: 'Zero Rate', rate: 0.00 },
+      ]
+    });
+  } catch (error) {
+    logger.error('Tax rates error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to fetch tax rates'
+    });
+  }
+});
 
 // Error handling
 app.use(notFoundHandler);

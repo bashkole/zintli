@@ -14,10 +14,164 @@ import { emailService } from './emailService';
 import { auditService, AuditService } from './auditService';
 import { prisma } from '@/config/database';
 
+const DEFAULT_ORG_ADMIN_PERMISSIONS = [
+  { resource: 'users', actions: ['read', 'create', 'update', 'delete'] },
+  { resource: 'organizations', actions: ['read', 'create', 'update', 'delete'] },
+  { resource: 'locations', actions: ['read', 'create', 'update', 'delete'] },
+  { resource: 'recipes', actions: ['read', 'create', 'update', 'delete'] },
+  { resource: 'roles', actions: ['read', 'create', 'update', 'delete'] },
+  { resource: 'audit_logs', actions: ['read'] },
+  { resource: 'sessions', actions: ['read', 'delete'] },
+];
+
 /**
  * Auth Service - contains all business logic for authentication operations
  */
 export class AuthService {
+  /**
+   * Check if an organization name is available (public, no auth).
+   */
+  async checkOrganizationNameAvailable(name: string): Promise<{ available: boolean }> {
+    const trimmed = name?.trim() ?? '';
+    if (trimmed.length === 0) {
+      return { available: false };
+    }
+    const existing = await organizationRepository.findByName(trimmed);
+    return { available: !existing };
+  }
+
+  /**
+   * Public signup: create organization + first user. Generates password for the account.
+   */
+  async signup(
+    data: { organizationName: string; email: string; firstName?: string; lastName?: string },
+    req: { ip?: string; headers: { [key: string]: string | undefined } }
+  ) {
+    const orgName = data.organizationName?.trim() || '';
+    const email = data.email?.toLowerCase().trim() || '';
+    const firstName = data.firstName?.trim() || '';
+    const lastName = data.lastName?.trim() || '';
+
+    if (!orgName) {
+      throw new CustomError('Organization name is required', 400);
+    }
+    if (!email) {
+      throw new CustomError('Email is required', 400);
+    }
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      throw new CustomError('Invalid email format', 400);
+    }
+
+    const nameExists = await organizationRepository.nameExists(orgName);
+    if (nameExists) {
+      throw new CustomError('Organization name is already taken', 409);
+    }
+
+    const existingUser = await userRepository.findByEmail(email);
+    if (existingUser) {
+      throw new CustomError('Email already exists', 409);
+    }
+
+    const generatedPassword = securityService.generateSecurePassword();
+
+    const result = await prisma.$transaction(async (tx) => {
+      const org = await tx.organization.create({
+        data: {
+          name: orgName,
+          isActive: true,
+          settings: {},
+        },
+      });
+
+      const role = await tx.role.create({
+        data: {
+          name: 'organization_admin',
+          description: 'Organization administrator',
+          permissions: DEFAULT_ORG_ADMIN_PERMISSIONS as any,
+          organizationId: org.id,
+          isSystemRole: false,
+        },
+      });
+
+      const passwordHash = await securityService.hashPassword(generatedPassword);
+      const user = await tx.user.create({
+        data: {
+          email,
+          passwordHash,
+          firstName: firstName || 'Admin',
+          lastName: lastName || 'User',
+          organizationId: org.id,
+          roleId: role.id,
+          emailVerified: false,
+          passwordChangedAt: new Date(),
+          isActive: true,
+        },
+      });
+
+      await tx.organization.update({
+        where: { id: org.id },
+        data: { createdBy: user.id },
+      });
+
+      return { user, org, role };
+    });
+
+    const user = result.user as any;
+    const verificationToken = securityService.generateVerificationToken();
+    const expiresAt = new Date(Date.now() + config.security.tokenExpiry.emailVerification * 1000);
+
+    await prisma.emailVerificationToken.create({
+      data: {
+        userId: user.id,
+        token: verificationToken,
+        expiresAt,
+      },
+    });
+
+    const verificationUrl = `${config.frontendUrl}/verify-email?token=${verificationToken}`;
+    await emailService.sendVerificationEmail(user.email, {
+      firstName: user.firstName,
+      verificationUrl,
+    });
+
+    await auditService.log({
+      userId: user.id,
+      action: AuditService.ACTIONS.USER_REGISTER,
+      resource: AuditService.RESOURCES.USER,
+      resourceId: user.id,
+      details: {
+        email: user.email,
+        organizationId: user.organizationId,
+        roleId: user.roleId,
+        signup: true,
+      },
+      ipAddress: securityService.extractIPAddress(req),
+      userAgent: securityService.sanitizeDeviceInfo(req.headers['user-agent'] || ''),
+    });
+
+    logger.info('Signup successful', { userId: user.id, email: user.email, organizationId: user.organizationId });
+
+    const userWithRelations = await userRepository.findById(user.id);
+    return {
+      user: userWithRelations
+        ? {
+            id: userWithRelations.id,
+            email: userWithRelations.email,
+            firstName: userWithRelations.firstName,
+            lastName: userWithRelations.lastName,
+            isActive: userWithRelations.isActive,
+            emailVerified: false,
+            createdAt: userWithRelations.createdAt,
+            organization: userWithRelations.organization,
+            role: userWithRelations.role,
+          }
+        : null,
+      generatedPassword,
+      requiresEmailVerification: true,
+    };
+  }
+
   /**
    * Register a new user
    */

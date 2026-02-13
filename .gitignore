@@ -22,11 +22,14 @@ web-build/
 **/__pycache__/
 .venv/
 **/.venv/
+backend/.venv/
 # Environment variables
 .env
 .env.local
 .env.*.local
 .env.example
+# Android build credentials (keystore path/passwords); keep build-credentials.env.example
+mobile/build-credentials.env
 **/*.pyc
 # IDE
 .vscode/

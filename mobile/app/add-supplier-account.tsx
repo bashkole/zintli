@@ -1,11 +1,11 @@
 import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
-import { generateEAN13 } from '../src/utils/barcodeGenerator';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
 import backendService from '../src/services/backend-api';
+import { detectBarcodeEncoding, BARCODE_ENCODING_OPTIONS, type BarcodeEncoding } from '../src/utils/barcodeGenerator';
 
 export default function AddSupplierAccountScreen() {
   const router = useRouter();
@@ -19,6 +19,15 @@ export default function AddSupplierAccountScreen() {
   const [selectedSiteId, setSelectedSiteId] = useState<number | null>(null);
   const [creditLimit, setCreditLimit] = useState('');
   const [paymentTerms, setPaymentTerms] = useState('Net 30');
+  const detectedEncoding = useMemo(() => detectBarcodeEncoding(accountNumber), [accountNumber]);
+  const [barcodeEncoding, setBarcodeEncoding] = useState<BarcodeEncoding>(detectedEncoding);
+  const [encodingOverridden, setEncodingOverridden] = useState(false);
+  useEffect(() => {
+    if (!encodingOverridden) setBarcodeEncoding(detectedEncoding);
+  }, [detectedEncoding, encodingOverridden]);
+  useEffect(() => {
+    if (!accountNumber.trim()) setEncodingOverridden(false);
+  }, [accountNumber]);
 
   useEffect(() => {
     loadSites();
@@ -45,54 +54,28 @@ export default function AddSupplierAccountScreen() {
     }
   };
 
-  const generateAccountBarcode = (accountNumber: string, supplierId: any): string => {
-    // Generate EAN-13 barcode for account
-    // Format: 200 (supplier prefix) + supplier_id (3 digits) + account number hash (6 digits) + checksum
-    const supplierCode = String(supplierId).padStart(3, '0');
-    const accountHash = accountNumber.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-    const accountCode = String(accountHash).padStart(6, '0').slice(-6);
-    const baseCode = `200${supplierCode}${accountCode}`;
-    
-    // Calculate EAN-13 checksum
-    let sum = 0;
-    for (let i = 0; i < 12; i++) {
-      const digit = parseInt(baseCode[i]);
-      sum += (i % 2 === 0) ? digit : digit * 3;
-    }
-    const checksum = (10 - (sum % 10)) % 10;
-    
-    return baseCode + checksum;
-  };
-
   const handleCreate = async () => {
     if (!accountNumber.trim() || !selectedSiteId) {
       Alert.alert('Validation Error', 'Account number and site are required');
       return;
     }
 
-    // The account number IS the barcode - no need to generate a random one
-    const accountBarcode = accountNumber;
-
     const accountData = {
       supermarket: String(supplierId),
-      account_number: accountNumber,
-      account_barcode: accountBarcode,
-      site: selectedSiteId, // Send site ID instead of site_name
+      account_number: accountNumber.trim(),
+      account_barcode: accountNumber.trim(),
+      barcode_encoding: barcodeEncoding,
+      site: selectedSiteId,
       credit_limit: parseFloat(creditLimit || '0'),
       payment_terms: paymentTerms,
       is_active: true,
     };
 
-    console.log('Creating supplier account:', accountData);
-    console.log('📷 Account barcode generated:', accountBarcode);
-
     try {
       const result = await backendService.createSupplierAccount(accountData);
-      console.log('✅ Account created:', result);
-      
-        Alert.alert(
-        'Account Created!',
-        `Account ${accountNumber} has been linked to ${supplierName}\n\nBarcode: ${accountBarcode}`,
+      Alert.alert(
+        'Account Created',
+        `Account ${accountNumber.trim()} has been linked to ${supplierName}.`,
         [{ text: 'OK', onPress: () => router.back() }]
       );
     } catch (error: any) {
@@ -129,13 +112,40 @@ export default function AddSupplierAccountScreen() {
             <Text style={styles.label}>Account Number *</Text>
             <TextInput
               style={styles.input}
-              placeholder="ACC-12345"
+              placeholder="e.g. 154543157 or ACC-12345"
               placeholderTextColor={COLORS.textMuted}
               value={accountNumber}
               onChangeText={setAccountNumber}
             />
           </View>
 
+          <View style={styles.inputContainer}>
+            <Text style={styles.label}>Barcode encoding</Text>
+            <Text style={styles.hint}>
+              Detected: {BARCODE_ENCODING_OPTIONS.find((o) => o.value === detectedEncoding)?.label ?? detectedEncoding}. Override if wrong.
+            </Text>
+            <View style={styles.encodingOptions}>
+              {BARCODE_ENCODING_OPTIONS.map((opt) => (
+                <Pressable
+                  key={opt.value}
+                  style={[styles.encodingOption, barcodeEncoding === opt.value && styles.encodingOptionActive]}
+                  onPress={() => {
+                    setBarcodeEncoding(opt.value);
+                    setEncodingOverridden(true);
+                  }}
+                >
+                  <Ionicons
+                    name={barcodeEncoding === opt.value ? 'radio-button-on' : 'radio-button-off'}
+                    size={20}
+                    color={barcodeEncoding === opt.value ? COLORS.primary : COLORS.textMuted}
+                  />
+                  <Text style={[styles.encodingOptionText, barcodeEncoding === opt.value && styles.encodingOptionTextActive]}>
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
 
           <View style={styles.inputContainer}>
             <Text style={styles.label}>Linked Site *</Text>
@@ -270,6 +280,38 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: COLORS.textSecondary,
+  },
+  hint: {
+    fontSize: 12,
+    color: COLORS.textMuted,
+    marginBottom: 8,
+  },
+  encodingOptions: {
+    gap: 8,
+  },
+  encodingOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: COLORS.backgroundLight,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  encodingOptionActive: {
+    backgroundColor: COLORS.primary + '15',
+    borderColor: COLORS.primary,
+  },
+  encodingOptionText: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    flex: 1,
+  },
+  encodingOptionTextActive: {
+    color: COLORS.foreground,
+    fontWeight: '600',
   },
   input: {
     backgroundColor: COLORS.backgroundLight,

@@ -419,12 +419,15 @@ const getAccessibleOrganizationIds = (req: AuthenticatedRequest): string[] => {
   return Array.from(ids);
 };
 
-const buildOrganizationWhereClause = (organizationIds: string[]): string | { in: string[] } => {
+const buildOrganizationWhereClause = (organizationIds: string[]): any => {
   const unique = Array.from(new Set(organizationIds.filter(Boolean)));
   if (unique.length === 0) {
-    return CATALOG_ORGANIZATION_ID;
+    return { some: { organizationId: CATALOG_ORGANIZATION_ID } };
   }
-  return unique.length === 1 ? unique[0] : { in: unique };
+  if (unique.length === 1) {
+    return { some: { organizationId: unique[0] } };
+  }
+  return { some: { organizationId: { in: unique } } };
 };
 
 const getOrganizationIdForCreation = async (req: AuthenticatedRequest): Promise<string> => {
@@ -496,8 +499,9 @@ router.get(
     const parsedLimit = Math.min(Math.max(parseInt(limit ?? '25', 10) || 25, 1), 100);
     const skip = (parsedPage - 1) * parsedLimit;
 
+    // Build where clause using organizationVariants relation
     const where: any = {
-      organizationId: buildOrganizationWhereClause(accessibleOrganizationIds),
+      organizationVariants: buildOrganizationWhereClause(accessibleOrganizationIds),
       ...(includeInactive === 'true' ? {} : { isActive: true }),
     };
 
@@ -677,7 +681,7 @@ router.get(
   '/search',
   handleError(async (req, res) => {
     const accessibleOrganizationIds = getAccessibleOrganizationIds(req);
-    const query = (req.query.q as string | undefined)?.trim() ?? '';
+    const query = (req.query['q'] as string | undefined)?.trim() ?? '';
 
     if (!query) {
       res.json({
@@ -689,7 +693,7 @@ router.get(
 
     const results = await prisma.product.findMany({
       where: {
-        organizationId: buildOrganizationWhereClause(accessibleOrganizationIds),
+        organizationVariants: buildOrganizationWhereClause(accessibleOrganizationIds),
         isActive: true,
         name: {
           contains: query,
@@ -736,7 +740,7 @@ router.get(
 router.get(
   '/:id',
   handleError(async (req, res) => {
-    const { id } = req.params;
+    const id = req.params['id']!;
     const legacyTargetsAvailable = hasLegacyProxyTargets(req);
 
     if (legacyTargetsAvailable && isLegacyFoodId(id)) {
@@ -759,7 +763,7 @@ router.get(
     const product = await prisma.product.findFirst({
       where: {
         id,
-        organizationId: buildOrganizationWhereClause(accessibleOrganizationIds),
+        organizationVariants: buildOrganizationWhereClause(accessibleOrganizationIds),
       },
     });
 
@@ -801,7 +805,7 @@ router.get(
 router.put(
   '/:id',
   handleError(async (req, res) => {
-    const { id } = req.params;
+    const id = req.params['id']!;
     const legacyTargetsAvailable = hasLegacyProxyTargets(req);
 
     if (legacyTargetsAvailable && isLegacyFoodId(id)) {
@@ -828,7 +832,7 @@ router.put(
     const organizationId = requireOrganizationId(req);
 
     const existing = await prisma.product.findFirst({
-      where: { id, organizationId },
+      where: { id, organizationVariants: { some: { organizationId } } },
     });
 
     if (!existing) {
@@ -838,7 +842,7 @@ router.put(
     if (value.name && value.name !== existing.name) {
       const duplicateName = await prisma.product.findFirst({
         where: {
-          organizationId,
+          organizationVariants: { some: { organizationId } },
           name: value.name,
           id: { not: id },
         },
@@ -852,7 +856,7 @@ router.put(
     if (value.sku && value.sku !== existing.sku) {
       const duplicateSku = await prisma.product.findFirst({
         where: {
-          organizationId,
+          organizationVariants: { some: { organizationId } },
           sku: value.sku,
           id: { not: id },
         },
@@ -878,7 +882,7 @@ router.put(
 router.patch(
   '/:id',
   handleError(async (req, res) => {
-    const { id } = req.params;
+    const id = req.params['id']!;
     const legacyTargetsAvailable = hasLegacyProxyTargets(req);
 
     if (legacyTargetsAvailable && isLegacyFoodId(id)) {
@@ -905,7 +909,7 @@ router.patch(
     const organizationId = requireOrganizationId(req);
 
     const existing = await prisma.product.findFirst({
-      where: { id, organizationId },
+      where: { id, organizationVariants: { some: { organizationId } } },
     });
 
     if (!existing) {
@@ -952,12 +956,12 @@ router.delete(
   '/:id',
   handleError(async (req, res) => {
     const organizationId = requireOrganizationId(req);
-    const { id } = req.params;
+    const id = req.params['id']!;
 
     const existing = await prisma.product.findFirst({
       where: {
         id,
-        organizationId,
+        organizationVariants: { some: { organizationId } },
       },
     });
 

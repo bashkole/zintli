@@ -6,6 +6,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.deps import CurrentUser, DbSession
+from app.db.utils import org_id_eq
 from app.models.user import User
 from app.models.product import Product
 from app.models.recipe import Recipe
@@ -33,7 +34,7 @@ def _counts_for_org(db: Session, org_id):
     """Return count scalars for each entity; never raise."""
     def count(model, col):
         try:
-            r = db.query(func.count(col)).filter(model.organization_id == org_id).scalar()
+            r = db.query(func.count(col)).filter(org_id_eq(model.organization_id, org_id)).scalar()
             return r if r is not None else 0
         except Exception as e:
             logger.warning("Count failed for %s: %s", model.__tablename__, e)
@@ -65,7 +66,7 @@ def orders_summary(db: DbSession, current_user: CurrentUser):
     by_status = {}
     for st in ORDER_STATUSES:
         count = db.query(func.count(Order.id)).filter(
-            Order.organization_id == org_id,
+            org_id_eq(Order.organization_id, org_id),
             Order.status == st,
         ).scalar() or 0
         by_status[st] = count

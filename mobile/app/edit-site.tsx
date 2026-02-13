@@ -1,4 +1,4 @@
-import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
+import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert, FlatList } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
@@ -8,20 +8,64 @@ import { confirmDelete } from '../src/utils/confirmDelete';
 import { CountryRegionPicker } from '../src/components/CountryRegionPicker';
 import backendService from '../src/services/backend-api';
 
+function parseAddress(addr: unknown): { raw: string; city: string; postalCode: string; country: string; region: string } {
+  if (addr == null || typeof addr !== 'object') return { raw: '', city: '', postalCode: '', country: '', region: '' };
+  const a = addr as Record<string, unknown>;
+  return {
+    raw: typeof a.raw === 'string' ? a.raw : '',
+    city: typeof a.city === 'string' ? a.city : '',
+    postalCode: typeof a.postalCode === 'string' ? a.postalCode : '',
+    country: typeof a.country === 'string' ? a.country : '',
+    region: typeof a.region === 'string' ? a.region : '',
+  };
+}
+
 export default function EditSiteScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
   
-  const [siteName, setSiteName] = useState(params.name as string || '');
-  const [address, setAddress] = useState(params.address as string || '');
-  const [city, setCity] = useState(params.city as string || '');
-  const [postalCode, setPostalCode] = useState(params.postal_code as string || '');
-  const [countryCode, setCountryCode] = useState(params.country_code as string || '');
-  const [regionCode, setRegionCode] = useState<string | undefined>(params.region_code as string || undefined);
-  const [phone, setPhone] = useState(params.phone as string || '');
-  const [email, setEmail] = useState(params.email as string || '');
-  const [active, setActive] = useState(params.active === 'true' || params.active === true);
+  const [siteName, setSiteName] = useState('');
+  const [address, setAddress] = useState('');
+  const [city, setCity] = useState('');
+  const [postalCode, setPostalCode] = useState('');
+  const [countryCode, setCountryCode] = useState('');
+  const [regionCode, setRegionCode] = useState<string | undefined>(undefined);
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [active, setActive] = useState(true);
   const [taxRates, setTaxRates] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const siteId = params.id as string;
+    if (!siteId) {
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    backendService.getSite(siteId)
+      .then((site) => {
+        if (cancelled) return;
+        const addr = parseAddress(site?.address);
+        setSiteName(site?.name ?? '');
+        setAddress(addr.raw || '');
+        setCity(addr.city ?? '');
+        setPostalCode(addr.postalCode ?? '');
+        setCountryCode(addr.country ?? '');
+        setRegionCode(addr.region || undefined);
+        setPhone(site?.phone ?? (site?.settings as Record<string, unknown>)?.phone as string ?? '');
+        setEmail(site?.email ?? (site?.settings as Record<string, unknown>)?.email as string ?? '');
+        setActive(site?.isActive ?? site?.active ?? true);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load site');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [params.id]);
 
   useEffect(() => {
     if (countryCode) {
@@ -31,15 +75,8 @@ export default function EditSiteScreen() {
 
   const loadTaxRatesForRegion = async () => {
     try {
-      const allRates = await backendService.getTaxRates();
-      const regionRates = allRates.filter((rate: any) => {
-        const region = rate.taxRegion;
-        if (regionCode) {
-          return region.countryCode === countryCode && region.stateCode === regionCode;
-        }
-        return region.countryCode === countryCode && !region.state;
-      });
-      setTaxRates(regionRates);
+      const rates = await backendService.getTaxRates(countryCode, regionCode);
+      setTaxRates(rates);
     } catch (error) {
       console.error('Failed to load tax rates:', error);
     }
@@ -69,6 +106,8 @@ export default function EditSiteScreen() {
       await backendService.updateSite(String(params.id), {
         name: siteName.trim(),
         address: addressPayload,
+        phone: phone.trim() || undefined,
+        email: email.trim() || undefined,
         isActive: active,
       });
       Alert.alert('Success', 'Site updated successfully', [
@@ -94,6 +133,42 @@ export default function EditSiteScreen() {
       },
     });
   };
+
+  if (loading) {
+    return (
+      <View style={styles.container}>
+        <StatusBar style="light" />
+        <View style={styles.header}>
+          <Pressable onPress={() => router.back()}>
+            <Ionicons name="arrow-back" size={24} color={COLORS.foreground} />
+          </Pressable>
+          <Text style={styles.headerTitle}>Edit Site</Text>
+          <View style={{ width: 24 }} />
+        </View>
+        <View style={[styles.content, { justifyContent: 'center', alignItems: 'center' }]}>
+          <Text style={styles.sectionTitle}>Loading...</Text>
+        </View>
+      </View>
+    );
+  }
+
+  if (error) {
+    return (
+      <View style={styles.container}>
+        <StatusBar style="light" />
+        <View style={styles.header}>
+          <Pressable onPress={() => router.back()}>
+            <Ionicons name="arrow-back" size={24} color={COLORS.foreground} />
+          </Pressable>
+          <Text style={styles.headerTitle}>Edit Site</Text>
+          <View style={{ width: 24 }} />
+        </View>
+        <View style={[styles.content, { justifyContent: 'center', alignItems: 'center', padding: 24 }]}>
+          <Text style={[styles.sectionTitle, { color: COLORS.error }]}>{error}</Text>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>

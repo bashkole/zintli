@@ -7,12 +7,20 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.deps import CurrentUser, DbSession
-from app.services import user_service
+from app.db.utils import org_id_eq
+from app.services import user_service, location_service
 from app.schemas.user import UserCreate, UserUpdate
 from app.models.role import Role
+from app.config import get_settings
 
 router = APIRouter(prefix="/users", tags=["users"])
 logger = logging.getLogger(__name__)
+
+
+def _is_super_user(user) -> bool:
+    if not user or not user.email:
+        return False
+    return user.email.lower().strip() == get_settings().super_user_email.lower().strip()
 
 
 @router.get("")
@@ -22,12 +30,18 @@ def list_users(
     search: str | None = Query(None),
     role: str | None = Query(None, description="Filter by role name"),
     includeInactive: bool = Query(False),
+    organizationId: UUID | None = Query(None, description="Organization ID (super user only)"),
     page: int = Query(1, ge=1),
     limit: int = Query(25, ge=1, le=100),
 ):
+    # Super users can filter by any organization, regular users see only their org
+    org_id = current_user.organization_id
+    if organizationId and _is_super_user(current_user):
+        org_id = organizationId
+    
     return user_service.list_users(
         db,
-        organization_id=current_user.organization_id,
+        organization_id=org_id,
         search=search,
         role_name=role,
         include_inactive=includeInactive,
@@ -43,13 +57,7 @@ def list_roles(db: DbSession, current_user: CurrentUser):
 
 @router.get("/locations")
 def list_locations(db: DbSession, current_user: CurrentUser):
-    try:
-        return user_service.list_locations(db, current_user.organization_id)
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.exception("list_locations failed: %s", e)
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Failed to load locations")
+    return location_service.list_locations(db, current_user.organization_id, include_inactive=False)
 
 
 @router.get("/{user_id}")
@@ -78,7 +86,7 @@ def create_user(
     if role_id is None and body.role_name:
         role = db.query(Role).filter(
             or_(
-                Role.organization_id == org_id,
+                org_id_eq(Role.organization_id, org_id),
                 Role.organization_id.is_(None),
             ),
             Role.name == body.role_name.strip(),

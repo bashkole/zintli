@@ -25,6 +25,7 @@
     "setup:mobile": "cd mobile && npm install"
   },
   "devDependencies": {
+    "@types/react": "~19.1.10",
     "@typescript-eslint/eslint-plugin": "^6.0.0",
     "@typescript-eslint/parser": "^6.0.0",
     "eslint": "^8.45.0",

@@ -57,6 +57,10 @@ export interface Ingredient {
     pack_unit: string;
     cost_per_pack: number;
     unit_cost: number;
+    calculated_unit_cost?: number;
+    usable_unit_cost?: number;
+    yield_percent?: number;
+    color?: string;
   };
   tax_type: 'high' | 'low' | 'none';
   nutritional_values?: {

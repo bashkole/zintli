@@ -233,12 +233,20 @@ export default function SettingsScreen() {
                     // Import AsyncStorage
                     const AsyncStorage = await import('@react-native-async-storage/async-storage');
                     
-                    // Call backend logout endpoint
+                    // Call backend logout endpoint (fire-and-forget; clear local state regardless)
                     try {
                       const apiService = await import('../../src/services/api');
+                      let refreshToken = apiService.default.getRefreshToken();
+                      if (!refreshToken) {
+                        refreshToken = await AsyncStorage.default.getItem('refreshToken') 
+                          || await AsyncStorage.default.getItem('refresh_token');
+                      }
                       console.log('📞 Calling logout API...');
                       const response = await apiService.default.apiRequest(API_ENDPOINTS.AUTH.LOGOUT, {
                         method: 'POST',
+                        body: refreshToken ? { refreshToken } : {},
+                        retries: 0,
+                        skipRedirectOn401: true,
                       });
                       console.log('✅ Logout API called:', response);
                     } catch (apiError) {

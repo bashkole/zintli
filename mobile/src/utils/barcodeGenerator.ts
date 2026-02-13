@@ -3,6 +3,22 @@
  * Generates EAN-13 and other barcode formats for supplier accounts
  */
 
+export type BarcodeEncoding = 'EAN13' | 'EAN8' | 'CODE128';
+
+/** Auto-detect suggested encoding from account number (digit count). */
+export function detectBarcodeEncoding(accountNumber: string): BarcodeEncoding {
+  const digitsOnly = (accountNumber ?? '').replace(/\D/g, '');
+  if (digitsOnly.length === 13) return 'EAN13';
+  if (digitsOnly.length === 8 || digitsOnly.length === 7) return 'EAN8';
+  return 'CODE128';
+}
+
+export const BARCODE_ENCODING_OPTIONS: { value: BarcodeEncoding; label: string }[] = [
+  { value: 'CODE128', label: 'Code 128 (any length, alphanumeric)' },
+  { value: 'EAN13', label: 'EAN-13 (13 digits)' },
+  { value: 'EAN8', label: 'EAN-8 (7–8 digits)' },
+];
+
 export interface BarcodeConfig {
   type: 'EAN13' | 'CODE128' | 'CODE39';
   accountNumber: string;

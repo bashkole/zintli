@@ -12,6 +12,35 @@ import { OfflineBanner } from '../../src/components/OfflineBanner';
 import backendService, { AuthenticationError } from '../../src/services/backend-api';
 import { navigationEmitter } from '../../src/utils/navigation';
 
+const PRIVILEGED_INGREDIENT_SCOPE_ROLES = new Set(['organization_admin', 'manager', 'super_admin']);
+
+const normalizeRoleName = (value: unknown): string =>
+  typeof value === 'string' ? value.trim().toLowerCase() : '';
+
+const canUseAllSitesIngredientScope = (rawUser: any): boolean => {
+  if (!rawUser || typeof rawUser !== 'object') return false;
+
+  const roleCandidates: string[] = [];
+  const pushRole = (value: unknown) => {
+    const normalized = normalizeRoleName(value);
+    if (normalized) roleCandidates.push(normalized);
+  };
+
+  pushRole(rawUser?.role?.name);
+  pushRole(rawUser?.role);
+  pushRole(rawUser?.raw?.role?.name);
+  pushRole(rawUser?.raw?.role);
+
+  if (Array.isArray(rawUser?.user_organizations)) {
+    rawUser.user_organizations.forEach((uo: any) => {
+      pushRole(uo?.role?.name);
+      pushRole(uo?.role_name);
+    });
+  }
+
+  return roleCandidates.some((roleName) => PRIVILEGED_INGREDIENT_SCOPE_ROLES.has(roleName));
+};
+
 export default function IngredientsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -21,17 +50,19 @@ export default function IngredientsScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [selectedCountry, setSelectedCountry] = useState<string>('all');
+  const [allowAllSitesIngredients, setAllowAllSitesIngredients] = useState(false);
+  const [canToggleAllSitesIngredients, setCanToggleAllSitesIngredients] = useState(false);
 
   useEffect(() => {
     loadIngredients();
-  }, []);
+  }, [allowAllSitesIngredients]);
 
   // Reload data when screen comes into focus
   // Reload data when screen comes into focus
   useFocusEffect(
     React.useCallback(() => {
       loadIngredients();
-    }, [])
+    }, [allowAllSitesIngredients])
   );
 
   const loadIngredients = async () => {
@@ -44,7 +75,44 @@ export default function IngredientsScreen() {
     setLoading(true);
     try {
       console.log('🥬 Loading ingredients from database...');
-      const allIngredients = await backendService.getIngredients();
+
+      const AsyncStorage = await import('@react-native-async-storage/async-storage');
+      const [currentSiteRaw, userRaw] = await Promise.all([
+        AsyncStorage.default.getItem('currentSite'),
+        AsyncStorage.default.getItem('user'),
+      ]);
+
+      let selectedSiteId: string | undefined;
+      if (currentSiteRaw) {
+        try {
+          const currentSite = JSON.parse(currentSiteRaw);
+          selectedSiteId = currentSite?.id ? String(currentSite.id) : undefined;
+        } catch (parseError) {
+          console.warn('⚠️ Failed to parse currentSite from storage:', parseError);
+        }
+      }
+
+      let canUseOverride = false;
+      if (userRaw) {
+        try {
+          const storedUser = JSON.parse(userRaw);
+          canUseOverride = canUseAllSitesIngredientScope(storedUser);
+        } catch (parseError) {
+          console.warn('⚠️ Failed to parse user from storage:', parseError);
+        }
+      }
+
+      setCanToggleAllSitesIngredients(canUseOverride);
+      const allowAllSites = canUseOverride ? allowAllSitesIngredients : false;
+
+      if (!canUseOverride && allowAllSitesIngredients) {
+        setAllowAllSitesIngredients(false);
+      }
+
+      const allIngredients = await backendService.getIngredients({
+        siteId: selectedSiteId,
+        allowAllSites,
+      });
       console.log('📦 Loaded ingredients:', allIngredients?.length || 0);
       
       // If redirect started during the API call, stop processing
@@ -156,7 +224,7 @@ export default function IngredientsScreen() {
         <Text style={styles.headerTitle}>Ingredients</Text>
         <Pressable 
           style={styles.addButton}
-          onPress={() => router.push('/create-ingredient')}
+          onPress={() => router.push('/add-ingredient-entry')}
         >
           <Ionicons name="add" size={24} color={COLORS.background} />
         </Pressable>
@@ -191,6 +259,20 @@ export default function IngredientsScreen() {
             </Pressable>
           )}
         </View>
+
+        {canToggleAllSitesIngredients && (
+          <Pressable
+            style={styles.scopeToggleRow}
+            onPress={() => setAllowAllSitesIngredients((prev) => !prev)}
+          >
+            <Ionicons
+              name={allowAllSitesIngredients ? 'checkbox-outline' : 'square-outline'}
+              size={20}
+              color={allowAllSitesIngredients ? COLORS.primary : COLORS.textMuted}
+            />
+            <Text style={styles.scopeToggleText}>Allow all ingredients from all sites</Text>
+          </Pressable>
+        )}
 
         {searchQuery.length > 0 && (
           <Text style={styles.searchResults}>
@@ -272,7 +354,12 @@ export default function IngredientsScreen() {
           </View>
         ) : filteredIngredients.length > 0 ? (
           <View style={styles.ingredientsList}>
-            {filteredIngredients.map((ingredient) => (
+            {filteredIngredients.map((ingredient) => {
+              const packCost = Number(ingredient?.supplier?.cost_per_pack ?? 0);
+              const priceValue = packCost;
+              const priceUnit = 'pack';
+
+              return (
               <Pressable 
                 key={ingredient.id} 
                 style={styles.ingredientCard}
@@ -303,12 +390,12 @@ export default function IngredientsScreen() {
                     </Text>
                   </View>
                   <View style={styles.ingredientCostBadge}>
-                    {ingredient.supplier ? (
+                    {ingredient.supplier && priceValue > 0 ? (
                       <>
                         <Text style={styles.costValue}>
-                          ${(ingredient.supplier.unit_cost ?? 0).toFixed(2)}
+                          ${priceValue.toFixed(2)}
                         </Text>
-                        <Text style={styles.costUnit}>/{ingredient.preferred_unit}</Text>
+                        <Text style={styles.costUnit}>/{priceUnit}</Text>
                       </>
                     ) : (
                       <Text style={styles.noCost}>No cost</Text>
@@ -338,7 +425,7 @@ export default function IngredientsScreen() {
                   </View>
                 )}
               </Pressable>
-            ))}
+            )})}
           </View>
         ) : searchQuery.length > 0 ? (
           <View style={styles.emptyState}>
@@ -363,7 +450,7 @@ export default function IngredientsScreen() {
             </Text>
             <Pressable 
               style={styles.emptyButton}
-              onPress={() => router.push('/create-ingredient')}
+              onPress={() => router.push('/add-ingredient-entry')}
             >
               <Ionicons name="add-circle" size={20} color={COLORS.foreground} />
               <Text style={styles.emptyButtonText}>Add First Ingredient</Text>
@@ -585,6 +672,17 @@ const styles = StyleSheet.create({
   countryFilterContainer: {
     marginTop: 8,
     marginBottom: 16,
+  },
+  scopeToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 4,
+  },
+  scopeToggleText: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    fontWeight: '500',
   },
 });
 

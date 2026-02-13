@@ -93,10 +93,9 @@ npm run android
 npm run ios
 npm run web
 
-# Build for production
-npm run build:android
-npm run build:ios
-npm run build:all
+# Build for store upload (interactive menu)
+./build-app.sh              # Menu: Android APK, Android AAB, iOS (EAS)
+# Or individual: npm run build:android:apk | build:android:aab | build:ios
 
 # Testing
 npm test
@@ -219,30 +218,60 @@ npm run test:coverage
 
 ## Building for Production
 
-### Android APK (local)
-
-Builds run on your machine. The script looks for the Android SDK in: `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `$HOME/Android/Sdk`, `/usr/lib/android-sdk`, or `/root/android-sdk`.
+Use the interactive build script (recommended):
 
 ```bash
-# Release APK (default): JS bundled in APK, works without Metro. Use this for testing on device.
-npm run build:apk
-# or: npm run build:apk:release
-# Output: android/app/build/outputs/apk/release/app-release.apk
-
-# Debug APK: loads JS from Metro at runtime. Only use when Metro is running (npx expo start).
-npm run build:apk:debug
-# Output: android/app/build/outputs/apk/debug/app-debug.apk
+cd mobile
+./build-app.sh
 ```
 
-If you see "Unable to load script / Make sure Metro is running", you are using a debug APK without Metro. Build and install the release APK instead (`npm run build:apk`).
+Menu: **1** Android APK (local), **2** Android AAB (Play Store), **3** iOS (EAS), **4** Quit. One build per run.
 
-Optional: to build in the cloud with EAS instead, use `npm run build:apk:eas` (after `npx eas-cli login`).
+### Validations and credentials
 
-### iOS IPA
+- **Prerequisites:** Script checks `package.json`/`app.json`, Node, `node_modules`; for Android: Java and Android SDK; for iOS: EAS CLI.
+- **Android SDK:** Resolved from `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `$HOME/Android/Sdk`, `/usr/lib/android-sdk`, or `/root/android-sdk`.
+- **AAB (option 2):** Requires a **release keystore** and is validated before building:
+  1. Copy `build-credentials.env.example` to `build-credentials.env` (do not commit).
+  2. Set `KEYSTORE_FILE` (path to your `.jks`), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+  3. Optionally set `EXPECTED_SHA1` to the SHA1 of your Play Console app signing key; the script will verify the keystore and the built AAB match it.
+  4. Before building, the script validates the keystore (keytool), shows the fingerprint, and asks for confirmation.
+- **APK (option 1):** If `build-credentials.env` is set, the release APK is signed with that keystore; otherwise it uses the debug keystore (not for Play Store).
+- **iOS (option 3):** EAS production build; you are prompted to confirm before submitting. Run `npx eas-cli login` once.
+
+### Version and build numbers
+
+Every run of the build script (options 1, 2, or 3) automatically runs `node scripts/update-version.js increment-build`, which increments **Android versionCode** and **iOS buildNumber** (and syncs `app.json` and `android/app/build.gradle`). So each build gets a new version code and can be uploaded without "version code already used" errors. To bump the app version (e.g. 1.0.0 to 1.0.1) as well, run `node scripts/update-version.js increment patch` before building, or use `increment minor` / `increment major` as needed.
+
+### Google Play Console checklist
+
+Before you can roll out a release, fix these in Play Console:
+
+**1. Upload an AAB (fixes “3 Errors”)**
+
+- **“You need to upload an APK or Android App Bundle”** / **“This release does not add or remove any app bundles”**: Create a release (e.g. Production or Internal testing), click **Add from library** or **Upload**, and upload the built AAB (`android/app/build/outputs/bundle/release/app-release.aab`). Save the release.
+- **“Doesn’t allow any existing users to upgrade”**: The AAB’s **versionCode** must be higher than any version already in that track. The build script bumps versionCode automatically; if you already uploaded versionCode 1, run `./build-app.sh` again (option 2) so the next AAB has versionCode 2 (or higher), then upload that AAB.
+
+**2. Privacy policy**
+
+- The app uses **CAMERA** (barcode scanning, photo capture). Play requires a **privacy policy URL**. In Play Console go to **App content** and set the **Privacy policy** URL.
+
+**3. Advertising ID declaration (fixes the warning)**
+
+- **“You must complete the advertising ID declaration”**: This app does **not** use the advertising ID (no ads, no ad SDKs). In Play Console go to **App content** (or **Policy and programs**) and open **Advertising ID**. Declare that your app **does not use** the advertising ID. Do **not** add `com.google.android.gms.permission.AD_ID` to the manifest unless you actually use ads.
+
+### Output paths
+
+- APK: `android/app/build/outputs/apk/release/app-release.apk`
+- AAB: `android/app/build/outputs/bundle/release/app-release.aab`
+- iOS: download IPA from the EAS dashboard.
+
+### Without the menu
 
 ```bash
-# Requires Apple Developer account
-eas build --platform ios --profile preview
+npm run build:android:apk   # APK (uses credentials if build-credentials.env exists)
+npm run build:android:aab   # AAB (still requires build-credentials.env and manual gradle setup for signing)
+npm run build:ios          # EAS iOS production
 ```
 
 ## Contributing

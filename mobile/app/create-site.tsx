@@ -61,16 +61,8 @@ export default function CreateSiteScreen() {
 
   const loadTaxRatesForRegion = async () => {
     try {
-      const allRates = await backendService.getTaxRates();
-      const regionRates = allRates.filter((rate: any) => {
-        const region = rate.taxRegion;
-        if (regionCode) {
-          return region.countryCode === countryCode && region.stateCode === regionCode;
-        }
-        return region.countryCode === countryCode && !region.state;
-      });
-      setTaxRates(regionRates);
-      console.log('📊 Loaded tax rates for region:', regionRates.length);
+      const rates = await backendService.getTaxRates(countryCode, regionCode);
+      setTaxRates(rates);
     } catch (error) {
       console.error('Failed to load tax rates:', error);
     }

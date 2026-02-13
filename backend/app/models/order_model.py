@@ -29,6 +29,7 @@ class Order(Base):
     location = relationship("Location", back_populates="orders")
     organization = relationship("Organization", back_populates="orders")
     order_lines = relationship("OrderLine", back_populates="order", cascade="all, delete-orphan")
+    pricing_records = relationship("SupplierProductPricing", back_populates="order")
 
 
 class OrderLine(Base):

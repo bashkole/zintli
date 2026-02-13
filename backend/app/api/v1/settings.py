@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.deps import CurrentUser, DbSession
+from app.db.utils import org_id_eq
 from app.models.organization import Organization
 from app.models.user import User
 from app.models.role import Role
@@ -70,28 +71,28 @@ def delete_organization(db: DbSession, current_user: CurrentUser):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
 
     # Delete in dependency order (bulk delete does not trigger ORM cascade)
-    user_ids = [r[0] for r in db.query(User.id).filter(User.organization_id == org_id).all()]
-    order_ids = [r[0] for r in db.query(Order.id).filter(Order.organization_id == org_id).all()]
-    list_ids = [r[0] for r in db.query(ShoppingList.id).filter(ShoppingList.organization_id == org_id).all()]
+    user_ids = [r[0] for r in db.query(User.id).filter(org_id_eq(User.organization_id, org_id)).all()]
+    order_ids = [r[0] for r in db.query(Order.id).filter(org_id_eq(Order.organization_id, org_id)).all()]
+    list_ids = [r[0] for r in db.query(ShoppingList.id).filter(org_id_eq(ShoppingList.organization_id, org_id)).all()]
 
     if order_ids:
         db.query(OrderLine).filter(OrderLine.order_id.in_(order_ids)).delete(synchronize_session=False)
-    db.query(Order).filter(Order.organization_id == org_id).delete(synchronize_session=False)
+    db.query(Order).filter(org_id_eq(Order.organization_id, org_id)).delete(synchronize_session=False)
     if list_ids:
         db.query(ShoppingListItem).filter(ShoppingListItem.shopping_list_id.in_(list_ids)).delete(synchronize_session=False)
-    db.query(ShoppingList).filter(ShoppingList.organization_id == org_id).delete(synchronize_session=False)
-    db.query(Recipe).filter(Recipe.organization_id == org_id).delete(synchronize_session=False)
-    db.query(Product).filter(Product.organization_id == org_id).delete(synchronize_session=False)
+    db.query(ShoppingList).filter(org_id_eq(ShoppingList.organization_id, org_id)).delete(synchronize_session=False)
+    db.query(Recipe).filter(org_id_eq(Recipe.organization_id, org_id)).delete(synchronize_session=False)
+    db.query(Product).filter(org_id_eq(Product.organization_id, org_id)).delete(synchronize_session=False)
     db.query(SupplierAccount).filter(SupplierAccount.supplier_id.in_(
-        db.query(Supplier.id).filter(Supplier.organization_id == org_id)
+        db.query(Supplier.id).filter(org_id_eq(Supplier.organization_id, org_id))
     )).delete(synchronize_session=False)
-    db.query(Supplier).filter(Supplier.organization_id == org_id).delete(synchronize_session=False)
-    db.query(Location).filter(Location.organization_id == org_id).delete(synchronize_session=False)
+    db.query(Supplier).filter(org_id_eq(Supplier.organization_id, org_id)).delete(synchronize_session=False)
+    db.query(Location).filter(org_id_eq(Location.organization_id, org_id)).delete(synchronize_session=False)
     if user_ids:
         db.query(Session).filter(Session.user_id.in_(user_ids)).delete(synchronize_session=False)
         db.query(UserLocationAssignment).filter(UserLocationAssignment.user_id.in_(user_ids)).delete(synchronize_session=False)
-    db.query(User).filter(User.organization_id == org_id).delete(synchronize_session=False)
-    db.query(Role).filter(Role.organization_id == org_id).delete(synchronize_session=False)
+    db.query(User).filter(org_id_eq(User.organization_id, org_id)).delete(synchronize_session=False)
+    db.query(Role).filter(org_id_eq(Role.organization_id, org_id)).delete(synchronize_session=False)
     db.query(Organization).filter(Organization.id == org_id).delete(synchronize_session=False)
     db.commit()
     return {"message": "Organization deleted"}

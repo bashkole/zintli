@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import or_
 from fastapi import HTTPException, status
 
+from app.db.utils import org_id_eq
 from app.models.order_model import Order, OrderLine
 from app.models.supplier import Supplier
 from app.models.product import Product
@@ -76,7 +77,7 @@ def list_orders(
 ) -> dict:
     limit = min(max(limit, 1), 100)
     offset = (page - 1) * limit
-    q = db.query(Order).filter(Order.organization_id == organization_id)
+    q = db.query(Order).filter(org_id_eq(Order.organization_id, organization_id))
     if supplier_id:
         q = q.filter(Order.supplier_id == supplier_id)
     if location_id:
@@ -92,7 +93,7 @@ def list_orders(
 
 
 def get_order(db: Session, order_id: UUID, organization_id: UUID) -> dict:
-    o = db.query(Order).filter(Order.id == order_id, Order.organization_id == organization_id).first()
+    o = db.query(Order).filter(Order.id == order_id, org_id_eq(Order.organization_id, organization_id)).first()
     if not o:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
     return _order_detail(o)
@@ -108,7 +109,7 @@ def create_order(
     notes: str | None = None,
     expected_date: datetime | None = None,
 ) -> dict:
-    s = db.query(Supplier).filter(Supplier.id == supplier_id, Supplier.organization_id == organization_id).first()
+    s = db.query(Supplier).filter(Supplier.id == supplier_id, org_id_eq(Supplier.organization_id, organization_id)).first()
     if not s:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Supplier not found")
     total = Decimal("0")
@@ -119,7 +120,7 @@ def create_order(
         unit_price = Decimal(str(row.get("unit_price", 0)))
         if quantity < 1:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Quantity must be at least 1")
-        p = db.query(Product).filter(Product.id == product_id, Product.organization_id == organization_id).first()
+        p = db.query(Product).filter(Product.id == product_id, org_id_eq(Product.organization_id, organization_id)).first()
         if not p:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Product {product_id} not found")
         line_total = unit_price * quantity
@@ -167,7 +168,7 @@ def update_order(
     expected_date: datetime | None = None,
     order_lines: list[dict] | None = None,
 ) -> dict:
-    o = db.query(Order).filter(Order.id == order_id, Order.organization_id == organization_id).first()
+    o = db.query(Order).filter(Order.id == order_id, org_id_eq(Order.organization_id, organization_id)).first()
     if not o:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
     if status is not None:
@@ -186,7 +187,7 @@ def update_order(
             unit_price = Decimal(str(row.get("unit_price", 0)))
             if quantity < 1:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Quantity must be at least 1")
-            p = db.query(Product).filter(Product.id == product_id, Product.organization_id == organization_id).first()
+            p = db.query(Product).filter(Product.id == product_id, org_id_eq(Product.organization_id, organization_id)).first()
             if not p:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Product {product_id} not found")
             line_total = unit_price * quantity
@@ -208,7 +209,7 @@ def update_order(
 
 
 def delete_order(db: Session, order_id: UUID, organization_id: UUID) -> None:
-    o = db.query(Order).filter(Order.id == order_id, Order.organization_id == organization_id).first()
+    o = db.query(Order).filter(Order.id == order_id, org_id_eq(Order.organization_id, organization_id)).first()
     if not o:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
     db.delete(o)

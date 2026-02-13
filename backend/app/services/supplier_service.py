@@ -5,7 +5,9 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_
 from fastapi import HTTPException, status
 
+from app.db.utils import org_id_eq
 from app.models.supplier import Supplier, SupplierAccount
+from app.models.location import Location
 
 HEX_COLOR_PATTERN = re.compile(r"^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$")
 
@@ -88,7 +90,7 @@ def list_suppliers(
 ) -> dict:
     limit = min(max(limit, 1), 100)
     offset = (page - 1) * limit
-    q = db.query(Supplier).filter(Supplier.organization_id == organization_id)
+    q = db.query(Supplier).filter(org_id_eq(Supplier.organization_id, organization_id))
     if not include_inactive:
         q = q.filter(Supplier.is_active == True)
     if search:
@@ -118,7 +120,7 @@ def get_supplier(db: Session, supplier_id: UUID, organization_id: UUID) -> dict:
     s = (
         db.query(Supplier)
         .options(joinedload(Supplier.accounts))
-        .filter(Supplier.id == supplier_id, Supplier.organization_id == organization_id)
+        .filter(Supplier.id == supplier_id, org_id_eq(Supplier.organization_id, organization_id))
         .first()
     )
     if not s:
@@ -133,10 +135,12 @@ def create_supplier(
     contact_person: str | None = None,
     email: str | None = None,
     phone: str | None = None,
+    address: dict | None = None,
     notes: str | None = None,
     description: str | None = None,
     is_active: bool = True,
     opening_hours: dict | None = None,
+    logo_uri: str | None = None,
     color: str | None = None,
 ) -> dict:
     name = name.strip()
@@ -147,10 +151,12 @@ def create_supplier(
         contact_person=contact_person.strip() if contact_person else None,
         email=email.strip() if email else None,
         phone=phone.strip() if phone else None,
+        address=address,
         notes=notes.strip() if notes else None,
         description=description.strip() if description else None,
         is_active=is_active,
         opening_hours=opening_hours,
+        logo_uri=logo_uri.strip() if isinstance(logo_uri, str) and logo_uri.strip() else None,
         color=_normalize_color(color),
     )
     db.add(s)
@@ -167,6 +173,7 @@ def update_supplier(
     contact_person: str | None = None,
     email: str | None = None,
     phone: str | None = None,
+    address: dict | None = None,
     notes: str | None = None,
     description: str | None = None,
     is_active: bool | None = None,
@@ -176,7 +183,7 @@ def update_supplier(
 ) -> dict:
     s = (
         db.query(Supplier)
-        .filter(Supplier.id == supplier_id, Supplier.organization_id == organization_id)
+        .filter(Supplier.id == supplier_id, org_id_eq(Supplier.organization_id, organization_id))
         .first()
     )
     if not s:
@@ -193,6 +200,8 @@ def update_supplier(
         s.notes = notes.strip() or None
     if description is not None:
         s.description = description.strip() or None
+    if address is not None:
+        s.address = address
     if is_active is not None:
         s.is_active = is_active
     if opening_hours is not None:
@@ -209,7 +218,7 @@ def update_supplier(
 def delete_supplier(db: Session, supplier_id: UUID, organization_id: UUID) -> None:
     s = (
         db.query(Supplier)
-        .filter(Supplier.id == supplier_id, Supplier.organization_id == organization_id)
+        .filter(Supplier.id == supplier_id, org_id_eq(Supplier.organization_id, organization_id))
         .first()
     )
     if not s:
@@ -227,18 +236,38 @@ def add_supplier_account(
     credit_terms: str | None = None,
     is_active: bool = True,
 ) -> dict:
+    if organization_id is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User has no organization context")
+
     supplier_id = supplier_id if isinstance(supplier_id, UUID) else UUID(str(supplier_id))
-    location_id = location_id if isinstance(location_id, UUID) else UUID(str(location_id))
+    # Keep location_id as string since database column is TEXT (matches locations.id = String(36))
+    location_id_str = str(location_id) if location_id else None
+    if not location_id_str:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Location is required")
+
     s = (
         db.query(Supplier)
-        .filter(Supplier.id == supplier_id, Supplier.organization_id == organization_id)
+        .filter(Supplier.id == supplier_id, org_id_eq(Supplier.organization_id, organization_id))
         .first()
     )
     if not s:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Supplier not found")
+
+    loc = (
+        db.query(Location)
+        .filter(Location.id == location_id_str, org_id_eq(Location.organization_id, organization_id), Location.is_active == True)
+        .first()
+    )
+    if not loc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Location not found or not in your organization")
+
     existing = (
         db.query(SupplierAccount)
-        .filter(SupplierAccount.supplier_id == supplier_id, SupplierAccount.location_id == location_id)
+        .filter(
+            SupplierAccount.supplier_id == supplier_id,
+            SupplierAccount.organization_id == organization_id,
+            SupplierAccount.location_id == location_id_str,
+        )
         .first()
     )
     if existing:
@@ -246,7 +275,8 @@ def add_supplier_account(
     a = SupplierAccount(
         id=uuid4(),
         supplier_id=supplier_id,
-        location_id=location_id,
+        organization_id=organization_id,
+        location_id=location_id_str,
         account_number=account_number.strip() if account_number else None,
         credit_terms=credit_terms.strip() if credit_terms else None,
         is_active=is_active,
