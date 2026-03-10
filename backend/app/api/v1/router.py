@@ -1,8 +1,9 @@
 from fastapi import APIRouter
-from app.api.v1 import auth, users, admin, ingredients, shopping_lists, recipes, suppliers, orders, reports, dashboard, settings, locations, tax_rates
+from app.api.v1 import auth, users, admin, ingredients, shopping_lists, recipes, suppliers, orders, reports, dashboard, settings, locations, tax_rates, organizations
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
+api_router.include_router(organizations.router)
 api_router.include_router(tax_rates.router)
 api_router.include_router(users.router)
 api_router.include_router(admin.router)

@@ -1,7 +1,7 @@
 import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
 import backendService from '../src/services/backend-api';
@@ -48,13 +48,18 @@ const isSuperAdminUser = (rawUser: any): boolean => {
 export default function EditIngredientScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
+  const getParamValue = (value: string | string[] | undefined): string | undefined => {
+    if (Array.isArray(value)) return value[0];
+    return value;
+  };
   // Backend uses UUID for ingredient id; keep as string (parseInt would break UUIDs)
-  const ingredientId = (params.id as string) ?? '';
+  const ingredientId = getParamValue(params.id as string | string[] | undefined) ?? '';
   
   console.log('📖 Edit ingredient screen loaded with params:', params);
   console.log('📖 Ingredient ID:', ingredientId);
   
   const [ingredientName, setIngredientName] = useState('');
+  const scannedMainBarcodeRef = useRef<string | null>(null);
   const [category, setCategory] = useState('');
   const [preferredUnit, setPreferredUnit] = useState('');
   const [baseQuantity, setBaseQuantity] = useState('1');
@@ -129,25 +134,29 @@ export default function EditIngredientScreen() {
 
   // Handle scanned barcode from barcode scanner
   useEffect(() => {
-    const scannedBarcode = params.scannedBarcode as string;
-    const scanMode = params.scanMode as string;
+    const scannedBarcode = getParamValue(params.scannedBarcode as string | string[] | undefined);
+    const scanMode =
+      getParamValue(params.scanMode as string | string[] | undefined) ||
+      getParamValue(params.scanTarget as string | string[] | undefined);
     console.log('📷 Edit ingredient - checking for scanned barcode:', scannedBarcode);
     console.log('📷 Scan mode:', scanMode);
     console.log('📷 All params:', params);
     
     if (scannedBarcode && scannedBarcode !== 'undefined') {
+      const normalizedBarcode = scannedBarcode.trim();
       if (scanMode === 'variant') {
-        console.log('📷 Received variant barcode in edit mode:', scannedBarcode);
-        setVariantBarcode(scannedBarcode);
+        console.log('📷 Received variant barcode in edit mode:', normalizedBarcode);
+        setVariantBarcode(normalizedBarcode);
         setShowAddVariant(true); // Auto-show variant form
       } else {
-        console.log('📷 Received main barcode in edit mode:', scannedBarcode);
-        setMainBarcode(scannedBarcode);
+        console.log('📷 Received main barcode in edit mode:', normalizedBarcode);
+        scannedMainBarcodeRef.current = normalizedBarcode;
+        setMainBarcode(normalizedBarcode);
       }
       // Clear the scanned barcode from params to prevent re-triggering
       router.setParams({ scannedBarcode: undefined, scanMode: undefined });
     }
-  }, [params.scannedBarcode, params.scanMode]);
+  }, [params.scannedBarcode, params.scanMode, params.scanTarget, router]);
   
   // Barcode variants
   const [variants, setVariants] = useState<Array<{barcode: string; size: string; price: string}>>([]);
@@ -225,9 +234,13 @@ export default function EditIngredientScreen() {
         setPreferredUnit(ingredient.preferred_unit || '');
         setTaxType(ingredient.tax_type || 'high');
         
-        // Main barcode
-        setMainBarcode(ingredient.barcode || '');
-        console.log('📖 Set main barcode to:', ingredient.barcode || '');
+        // Main barcode (do not overwrite an incoming freshly scanned value)
+        if (!scannedMainBarcodeRef.current) {
+          setMainBarcode(ingredient.barcode || '');
+          console.log('📖 Set main barcode to:', ingredient.barcode || '');
+        } else {
+          console.log('📖 Skipping main barcode hydrate because scanner value is already set');
+        }
         
         // Unit conversion
         if (ingredient.conversion) {
@@ -332,13 +345,27 @@ export default function EditIngredientScreen() {
           return;
         }
 
-        // Get user's organization ID
+        // Get user's organization ID - try multiple paths
         const userData = await AsyncStorage.default.getItem('user');
         const user = userData ? JSON.parse(userData) : null;
-        const organizationId = user?.organization_id || user?.raw?.organization_id;
+        
+        // Try multiple possible paths for organization ID
+        let organizationId = user?.organization_id || 
+                           user?.raw?.organization_id ||
+                           user?.organizationId ||
+                           user?.org_id;
+        
+        // If still not found, try to get from user_organizations array
+        if (!organizationId && user?.user_organizations?.length > 0) {
+          organizationId = user.user_organizations[0]?.organization_id;
+        }
+        if (!organizationId && user?.raw?.user_organizations?.length > 0) {
+          organizationId = user.raw.user_organizations[0]?.organization_id;
+        }
         
         if (!organizationId) {
           Alert.alert('Error', 'Could not determine organization. Please try again.');
+          console.error('User object structure:', JSON.stringify(user, null, 2));
           return;
         }
 

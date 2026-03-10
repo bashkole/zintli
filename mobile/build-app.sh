@@ -245,14 +245,45 @@ bump_build_numbers() {
     print_warning "scripts/update-version.js not found; skipping version bump."
     return 0
   fi
-  print_info "Bumping version code and iOS build number for this build..."
   node "$MOBILE_ROOT/scripts/update-version.js" increment-build || { print_error "Version bump failed."; exit 1; }
   VERSION="$(get_version)"
   print_status "Build numbers updated. Version: $VERSION, Android versionCode: $(get_android_version_code), iOS build: $(get_ios_build_number)"
 }
 
+# Ask user to confirm version upgrade before release build; if yes, bump and return 0
+# When non-interactive (no TTY), always bump to avoid duplicate build rejections
+ask_version_upgrade_and_bump() {
+  local current_vc current_ios reply
+  current_vc=$(get_android_version_code)
+  current_ios=$(get_ios_build_number)
+  echo ""
+  print_info "Current build numbers:"
+  echo "  Version:     $VERSION"
+  echo "  versionCode: $current_vc (Android)"
+  echo "  buildNumber: $current_ios (iOS)"
+  echo ""
+  if [ ! -t 0 ]; then
+    print_info "Non-interactive mode: auto-bumping build numbers for store submission."
+    bump_build_numbers
+    VERSION="$(get_version)"
+    return 0
+  fi
+  print_warning "Store uploads require a higher versionCode/buildNumber each time."
+  printf "Upgrade build version for this release? (Y/n): "
+  read -r -n 1 reply || reply=""
+  echo ""
+  if [[ "$reply" =~ ^[Nn]$ ]]; then
+    print_info "Skipping version upgrade. Build will use current numbers."
+    return 0
+  fi
+  bump_build_numbers
+  VERSION="$(get_version)"
+  return 0
+}
+
 do_build_apk() {
   check_prerequisites_android
+  ask_version_upgrade_and_bump
   load_build_credentials
   if [ "$ANDROID_CREDENTIALS_LOADED" = true ]; then
     check_android_release_credentials
@@ -265,7 +296,7 @@ do_build_apk() {
     exit 1
   fi
   cd "$MOBILE_ROOT"
-  ./scripts/build-apk.sh release
+  NO_BUMP=1 ./scripts/build-apk.sh release
   local apk_path="$MOBILE_ROOT/android/app/build/outputs/apk/release/app-release.apk"
   if [ -f "$apk_path" ]; then
     print_status "APK: $apk_path"
@@ -275,6 +306,7 @@ do_build_apk() {
 
 do_build_aab() {
   check_prerequisites_android
+  ask_version_upgrade_and_bump
   load_build_credentials
   check_android_release_credentials
   apply_android_credentials
@@ -285,7 +317,7 @@ do_build_aab() {
     exit 1
   fi
   cd "$MOBILE_ROOT"
-  ./scripts/build-aab.sh
+  NO_BUMP=1 ./scripts/build-aab.sh
   local aab_path="$MOBILE_ROOT/android/app/build/outputs/bundle/release/app-release.aab"
   if [ -f "$aab_path" ]; then
     print_status "AAB: $aab_path"
@@ -298,11 +330,57 @@ do_build_aab() {
 
 do_build_ios() {
   check_prerequisites_ios
-  bump_build_numbers
+  ask_version_upgrade_and_bump
   final_ios_build_confirmation
   cd "$MOBILE_ROOT"
   npx eas-cli build --platform ios --profile production --non-interactive
   print_status "iOS build submitted. Download IPA from the EAS dashboard."
+}
+
+# Version bump functions
+do_version_status() {
+  echo ""
+  node "$MOBILE_ROOT/scripts/update-version.js" status
+  echo ""
+  printf "Press Enter to continue..."
+  read -r
+  version_menu
+}
+
+do_version_bump() {
+  local type="$1"
+  echo ""
+  node "$MOBILE_ROOT/scripts/update-version.js" increment "$type" || { print_error "Version bump failed."; exit 1; }
+  VERSION="$(get_version)"
+  echo ""
+  print_status "Version updated to $VERSION"
+  echo ""
+  printf "Press Enter to continue..."
+  read -r
+  version_menu
+}
+
+version_menu() {
+  VERSION="$(get_version)"
+  echo ""
+  echo -e "${BLUE}Version Management (current: $VERSION)${NC}"
+  echo "----------------------------------------"
+  echo "  1) View current version status"
+  echo "  2) Bump PATCH version (x.x.X) - bug fixes"
+  echo "  3) Bump MINOR version (x.X.0) - new features"
+  echo "  4) Bump MAJOR version (X.0.0) - breaking changes"
+  echo "  5) Back to main menu"
+  echo ""
+  printf "Choice [1-5]: "
+  read -r choice
+  case "$choice" in
+    1) do_version_status ;;
+    2) do_version_bump patch ;;
+    3) do_version_bump minor ;;
+    4) do_version_bump major ;;
+    5) main ;;
+    *) print_error "Invalid option."; version_menu ;;
+  esac
 }
 
 # Interactive menu
@@ -313,16 +391,18 @@ main() {
   echo "  1) Android APK (local release)"
   echo "  2) Android AAB (local, for Play Store; requires build-credentials.env)"
   echo "  3) iOS (EAS production, for App Store)"
-  echo "  4) Quit"
+  echo "  4) Version management (patch/minor/major)"
+  echo "  5) Quit"
   echo ""
-  printf "Choice [1-4]: "
+  printf "Choice [1-5]: "
   read -r choice
   case "$choice" in
     1) do_build_apk ;;
     2) do_build_aab ;;
     3) do_build_ios ;;
-    4) echo "Bye."; exit 0 ;;
-    *) print_error "Invalid option. Enter 1, 2, 3, or 4."; exit 1 ;;
+    4) version_menu ;;
+    5) echo "Bye."; exit 0 ;;
+    *) print_error "Invalid option. Enter 1, 2, 3, 4, or 5."; exit 1 ;;
   esac
 }
 

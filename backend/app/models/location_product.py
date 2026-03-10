@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Boolean, DateTime, ForeignKey, Text
+from sqlalchemy import Column, String, Boolean, DateTime, ForeignKey, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -6,8 +6,11 @@ from app.db.session import Base
 
 
 class LocationProduct(Base):
-    """Links products to specific locations within an organization"""
+    """Links products to specific locations within an organization.
+    One product can only be allocated once per location (enforced by DB and model).
+    """
     __tablename__ = "location_products"
+    __table_args__ = (UniqueConstraint("location_id", "product_id", name="uq_location_products_location_product"),)
 
     id = Column(UUID(as_uuid=True), primary_key=True)
     location_id = Column(String(36), ForeignKey("locations.id", ondelete="CASCADE"), nullable=False)

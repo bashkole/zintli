@@ -34,11 +34,13 @@ def list_users(
     page: int = Query(1, ge=1),
     limit: int = Query(25, ge=1, le=100),
 ):
-    # Super users can filter by any organization, regular users see only their org
+    # Super users can see all users (org_id=None) or filter by org; regular users see only their org
     org_id = current_user.organization_id
-    if organizationId and _is_super_user(current_user):
-        org_id = organizationId
-    
+    if _is_super_user(current_user):
+        org_id = organizationId if organizationId is not None else None
+    elif organizationId is not None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Super user access required to filter by organization")
+
     return user_service.list_users(
         db,
         organization_id=org_id,
@@ -66,8 +68,9 @@ def get_user(
     db: DbSession,
     current_user: CurrentUser,
 ):
+    org_id = None if _is_super_user(current_user) else current_user.organization_id
     try:
-        return user_service.get_user(db, user_id, current_user.organization_id)
+        return user_service.get_user(db, user_id, org_id)
     except HTTPException:
         raise
     except Exception as e:
@@ -125,16 +128,19 @@ def update_user(
     db: DbSession,
     current_user: CurrentUser,
 ):
+    org_id = None if _is_super_user(current_user) else current_user.organization_id
+    new_org_id = body.organization_id if _is_super_user(current_user) else None
     return user_service.update_user(
         db,
         user_id=user_id,
-        organization_id=current_user.organization_id,
+        organization_id=org_id,
         assigned_by=current_user.id,
         first_name=body.first_name,
         last_name=body.last_name,
         phone=body.phone,
         is_active=body.is_active,
         role_id=body.role_id,
+        organization_id_new=new_org_id,
         location_ids=body.location_ids,
     )
 
@@ -145,5 +151,6 @@ def delete_user(
     db: DbSession,
     current_user: CurrentUser,
 ):
-    user_service.delete_user(db, user_id=user_id, organization_id=current_user.organization_id)
+    org_id = None if _is_super_user(current_user) else current_user.organization_id
+    user_service.delete_user(db, user_id=user_id, organization_id=org_id)
     return {"ok": True}

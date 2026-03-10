@@ -37,7 +37,7 @@ export default function BarcodeOverlay({
       animationType="fade"
       statusBarTranslucent={true}
     >
-      <StatusBar style="dark" backgroundColor="#FFFFFF" />
+      <StatusBar style="dark" />
       <View style={styles.container}>
         <View style={styles.header}>
           <Pressable onPress={onClose} style={styles.closeButton}>

@@ -85,6 +85,7 @@ class UserUpdate(BaseModel):
     phone: str | None = None
     is_active: bool | None = None
     role_id: UUID | None = None
+    organization_id: UUID | None = None
     location_ids: list[UUID] | None = Field(None, alias="locationIds")
 
     model_config = {"populate_by_name": True}

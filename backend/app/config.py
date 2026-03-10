@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     bcrypt_rounds: int = int(os.getenv("BCRYPT_ROUNDS", "12"))
     password_min_length: int = int(os.getenv("PASSWORD_MIN_LENGTH", "8"))
 
-    super_user_email: str = os.getenv("SUPER_USER_EMAIL", "admin@zintli.app")
+    super_user_email: str = os.getenv("SUPER_USER_EMAIL", "admin@zintli.app") or "admin@zintli.app"
 
     # SMTP (for password reset emails - use same vars as .archive/.env)
     smtp_host: str = os.getenv("EMAIL_HOST", "mail.zintli.app")

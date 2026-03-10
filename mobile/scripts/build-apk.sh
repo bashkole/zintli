@@ -41,7 +41,8 @@ case "$VARIANT" in
 esac
 
 # Bump versionCode and iOS buildNumber for release builds so each build has a unique version code
-if [ "$VARIANT" = "release" ] && [ -f "$MOBILE_ROOT/scripts/update-version.js" ]; then
+# Skip when NO_BUMP=1 (build-app.sh handles version upgrade with user prompt)
+if [ "$VARIANT" = "release" ] && [ -z "$NO_BUMP" ] && [ -f "$MOBILE_ROOT/scripts/update-version.js" ]; then
   echo "Bumping version code and iOS build number..."
   node "$MOBILE_ROOT/scripts/update-version.js" increment-build || exit 1
 fi

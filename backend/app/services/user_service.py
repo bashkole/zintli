@@ -8,7 +8,7 @@ from fastapi import HTTPException, status
 from app.core.security import hash_password
 from app.db.utils import org_id_eq
 from app.services.auth_service import send_verification_email
-from app.models.user import User
+from app.models.user import User, UserOrganization
 from app.models.organization import Organization
 from app.models.role import Role
 from app.models.location import Location
@@ -90,7 +90,7 @@ def _user_detail(user: User, assignments: list[UserLocationAssignment] | None = 
 
 def list_users(
     db: Session,
-    organization_id: UUID,
+    organization_id: UUID | None,
     search: str | None = None,
     role_name: str | None = None,
     include_inactive: bool = False,
@@ -100,11 +100,9 @@ def list_users(
     limit = min(max(limit, 1), 100)
     offset = (page - 1) * limit
 
-    q = (
-        db.query(User)
-        .options(joinedload(User.organization), joinedload(User.role))
-        .filter(org_id_eq(User.organization_id, organization_id))
-    )
+    q = db.query(User).options(joinedload(User.organization), joinedload(User.role))
+    if organization_id is not None:
+        q = q.filter(org_id_eq(User.organization_id, organization_id))
     if not include_inactive:
         q = q.filter(User.is_active == True)
     if search:
@@ -133,16 +131,11 @@ def list_users(
     }
 
 
-def get_user(db: Session, user_id: UUID, organization_id: UUID) -> dict:
-    user = (
-        db.query(User)
-        .options(
-            joinedload(User.organization),
-            joinedload(User.role),
-        )
-        .filter(User.id == user_id, org_id_eq(User.organization_id, organization_id))
-        .first()
-    )
+def get_user(db: Session, user_id: UUID, organization_id: UUID | None) -> dict:
+    q = db.query(User).options(joinedload(User.organization), joinedload(User.role)).filter(User.id == user_id)
+    if organization_id is not None:
+        q = q.filter(org_id_eq(User.organization_id, organization_id))
+    user = q.first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     assignments = _get_user_assignments(db, user_id)
@@ -218,23 +211,79 @@ def create_user(
 def update_user(
     db: Session,
     user_id: UUID,
-    organization_id: UUID,
+    organization_id: UUID | None,
     assigned_by: UUID,
     first_name: str | None = None,
     last_name: str | None = None,
     phone: str | None = None,
     is_active: bool | None = None,
     role_id: UUID | None = None,
+    organization_id_new: UUID | None = None,
     location_ids: list[UUID] | None = None,
 ) -> dict:
-    user = (
-        db.query(User)
-        .options(joinedload(User.organization), joinedload(User.role))
-        .filter(User.id == user_id, org_id_eq(User.organization_id, organization_id))
-        .first()
-    )
+    q = db.query(User).options(joinedload(User.organization), joinedload(User.role)).filter(User.id == user_id)
+    if organization_id is not None:
+        q = q.filter(org_id_eq(User.organization_id, organization_id))
+    user = q.first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    # Use user's org for location validation when caller passes None (super admin);
+    # when changing org, use new org for new location assignments
+    loc_org_id = organization_id if organization_id is not None else user.organization_id
+    if organization_id_new is not None:
+        loc_org_id = organization_id_new
+
+    # Change organization: update User, UserOrganization, and revoke old-org location access
+    if organization_id_new is not None:
+        new_org = db.query(Organization).filter(Organization.id == organization_id_new).first()
+        if not new_org:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target organization not found")
+        old_org_id = user.organization_id
+        user.organization_id = organization_id_new
+
+        # Deactivate UserOrganization for old org
+        if old_org_id is not None:
+            (
+                db.query(UserOrganization)
+                .filter(
+                    UserOrganization.user_id == user_id,
+                    org_id_eq(UserOrganization.organization_id, old_org_id),
+                )
+                .update({UserOrganization.is_active: False}, synchronize_session=False)
+            )
+
+        # Add or activate UserOrganization for new org
+        existing_uo = (
+            db.query(UserOrganization)
+            .filter(
+                UserOrganization.user_id == user_id,
+                org_id_eq(UserOrganization.organization_id, organization_id_new),
+            )
+            .first()
+        )
+        if existing_uo:
+            existing_uo.is_active = True
+        else:
+            uo = UserOrganization(
+                id=uuid4(),
+                user_id=user.id,
+                organization_id=organization_id_new,
+                role_id=user.role_id,
+                is_active=True,
+            )
+            db.add(uo)
+
+        # Revoke location assignments for locations in the OLD org
+        if old_org_id is not None:
+            old_loc_ids = [
+                r[0] for r in
+                db.query(Location.id).filter(org_id_eq(Location.organization_id, old_org_id)).all()
+            ]
+            if old_loc_ids:
+                db.query(UserLocationAssignment).filter(
+                    _assignment_user_eq(user_id),
+                    UserLocationAssignment.location_id.in_(old_loc_ids),
+                ).update({UserLocationAssignment.is_active: False}, synchronize_session=False)
 
     if first_name is not None:
         user.first_name = first_name.strip()
@@ -257,7 +306,7 @@ def update_user(
             .update({UserLocationAssignment.is_active: False}, synchronize_session=False)
         )
         for loc_id in location_ids:
-            loc = db.query(Location).filter(Location.id == loc_id, org_id_eq(Location.organization_id, organization_id)).first()
+            loc = db.query(Location).filter(Location.id == loc_id, org_id_eq(Location.organization_id, loc_org_id)).first()
             if loc:
                 existing = db.query(UserLocationAssignment).filter(
                     _assignment_user_eq(user_id),
@@ -279,11 +328,8 @@ def update_user(
     db.refresh(user)
     user = (
         db.query(User)
-        .options(
-            joinedload(User.organization),
-            joinedload(User.role),
-        )
-        .filter(User.id == user_id, org_id_eq(User.organization_id, organization_id))
+        .options(joinedload(User.organization), joinedload(User.role))
+        .filter(User.id == user_id)
         .first()
     )
     if not user:
@@ -306,13 +352,12 @@ def list_roles(db: Session, organization_id: UUID) -> list[dict]:
     return [{"id": str(r.id), "name": r.name, "description": r.description} for r in roles]
 
 
-def delete_user(db: Session, user_id: UUID, organization_id: UUID) -> None:
-    """Soft-delete user (set is_active=False). Only for users in the same organization."""
-    user = (
-        db.query(User)
-        .filter(User.id == user_id, org_id_eq(User.organization_id, organization_id))
-        .first()
-    )
+def delete_user(db: Session, user_id: UUID, organization_id: UUID | None) -> None:
+    """Soft-delete user (set is_active=False). Super admin can delete any user."""
+    q = db.query(User).filter(User.id == user_id)
+    if organization_id is not None:
+        q = q.filter(org_id_eq(User.organization_id, organization_id))
+    user = q.first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     user.is_active = False

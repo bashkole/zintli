@@ -3,9 +3,11 @@ from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
 from sqlalchemy.orm import Session
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, or_, func
+from pydantic import BaseModel
 
 from app.core.deps import get_db, get_current_user
+from app.db.utils import org_id_eq
 from app.schemas.product import (
     ProductCreate,
     ProductUpdate,
@@ -44,8 +46,15 @@ from app.models.product import Product, ProductOrganization, ProductBarcode, Pro
 from app.models.location_product import LocationProduct
 from app.models.supplier_product_pricing import SupplierProductPricing
 from app.models.user import User
+from app.models.user_location_assignment import UserLocationAssignment
 
 router = APIRouter(prefix="/ingredients", tags=["ingredients"])
+
+
+class LocationProductAllocateRequest(BaseModel):
+    product_id: UUID
+    organization_id: UUID | None = None
+    notes: str | None = None
 
 
 def _normalized_unit(value: str | None) -> str:
@@ -152,6 +161,45 @@ def _resolve_primary_barcode(product: Product, organization_id: UUID | None = No
         return global_match[0].barcode
 
     return candidates[0].barcode if candidates else None
+
+
+def _resolve_package_variants(product: Product) -> list[dict]:
+    """Resolve package variants from extra_data first, then fallback to secondary barcodes."""
+    extra_data = product.extra_data if isinstance(product.extra_data, dict) else {}
+    stored_variants = extra_data.get("package_variants")
+    if isinstance(stored_variants, list):
+        normalized: list[dict] = []
+        for variant in stored_variants:
+            if not isinstance(variant, dict):
+                continue
+            barcode = str(variant.get("barcode") or "").strip()
+            if not barcode:
+                continue
+            normalized.append(
+                {
+                    "barcode": barcode,
+                    "size": str(variant.get("size") or ""),
+                    "price": variant.get("price"),
+                    "preferred": bool(variant.get("preferred", False)),
+                }
+            )
+        return normalized
+
+    variants: list[dict] = []
+    for barcode_row in (product.barcodes or []):
+        if not getattr(barcode_row, "is_active", False):
+            continue
+        if (barcode_row.type or "").upper() == "PRIMARY":
+            continue
+        variants.append(
+            {
+                "barcode": barcode_row.barcode,
+                "size": "",
+                "price": None,
+                "preferred": False,
+            }
+        )
+    return variants
 
 
 def _can_allow_all_sites_ingredients(db: Session, current_user: User) -> bool:
@@ -269,11 +317,16 @@ def list_ingredients(
                 if is_admin:
                     org_locs = [
                         loc.id for loc in
-                        db.query(Location.id).filter(Location.organization_id == org_id).all()
+                        db.query(Location.id).filter(org_id_eq(Location.organization_id, org_id)).all()
                     ]
                     admin_org_locations.extend(org_locs)
             
             accessible_location_ids = list(set(direct_locations + admin_org_locations))
+        
+        # Include legacy/primary org so products in that org are visible (list + shopping list)
+        user_org_ids = list(user_orgs.keys())
+        if current_user.organization_id is not None:
+            user_org_ids = list(set(user_org_ids) | {current_user.organization_id})
     
     # Build base query - show products allocated to locations OR belonging to org
     if accessible_location_ids is None:
@@ -282,8 +335,6 @@ def list_ingredients(
     elif accessible_location_ids:
         # Regular user - show products allocated to accessible locations
         # OR products belonging to user's organizations
-        user_org_ids = list(user_orgs.keys())
-        
         query = (
             db.query(Product)
             .outerjoin(
@@ -304,7 +355,6 @@ def list_ingredients(
         )
     else:
         # No accessible locations - show org products only
-        user_org_ids = list(user_orgs.keys())
         if user_org_ids:
             query = db.query(Product).filter(Product.organization_id.in_(user_org_ids))
         else:
@@ -313,7 +363,10 @@ def list_ingredients(
     # Apply filters
     if category:
         query = query.filter(Product.category.ilike(f"%{category}%"))
-    if is_active is not None:
+    # Keep list and detail behavior aligned: only active by default.
+    if is_active is None:
+        query = query.filter(Product.is_active == True)
+    else:
         query = query.filter(Product.is_active == is_active)
     if is_locked is not None:
         query = query.filter(Product.is_locked == is_locked)
@@ -419,10 +472,9 @@ def list_ingredients(
                 preferred_supplier_id = None
                 preferred_supplier = None
 
-            has_any_supplier_data = bool(all_supplier_products) or bool(preferred_supplier_id_raw)
-            has_allowed_supplier = bool(supplier_products) or bool(preferred_supplier_id)
-            if has_any_supplier_data and not has_allowed_supplier:
-                continue
+            # Do NOT hide allocated ingredients if supplier linkage is not allowed for
+            # the selected location. Users should still see and edit ingredients that
+            # are in their pool, even when supplier mappings are missing/misaligned.
         
         suppliers = [
             SupplierProductInfo(
@@ -463,6 +515,7 @@ def list_ingredients(
             preferred_unit=preferred_unit_val,
             preferred_supplier_id=preferred_supplier_id,
             preferred_supplier=preferred_supplier,
+            package_variants=_resolve_package_variants(product),
             suppliers=suppliers
         )
         enriched_products.append(enriched_product)
@@ -498,11 +551,21 @@ def get_ingredient(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
     organization_id: UUID | None = Query(None, description="Include org-specific data"),
+    include_inactive: bool = Query(False, description="Include inactive/deleted products (super admin only)"),
 ):
     """
     Get a single product with optional organization-specific details.
     """
-    product = db.query(Product).filter(Product.id == product_id).first()
+    query = db.query(Product).filter(Product.id == product_id)
+    
+    # Only include inactive products if explicitly requested and user is super admin
+    if not include_inactive:
+        query = query.filter(Product.is_active == True)
+    elif not PermissionService.is_super_admin(current_user):
+        # Non-super admins cannot access inactive products
+        query = query.filter(Product.is_active == True)
+    
+    product = query.first()
     if not product:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -519,6 +582,7 @@ def get_ingredient(
     # Resolve organization context for variant data
     org_context_id = organization_id or product.organization_id
     response_data.barcode = _resolve_primary_barcode(product, org_context_id)
+    response_data.package_variants = _resolve_package_variants(product)
     extra_data = product.extra_data if isinstance(product.extra_data, dict) else {}
 
     org_variant = None
@@ -729,11 +793,449 @@ def create_ingredient(
 
     # Check organization access
     require_organization_access(db, current_user, org_id)
-    
+
+    # If request includes a barcode that is already in use, add that existing product to the user's
+    # locations (and apply their org variant/supplier) instead of returning 409.
+    if body.barcodes:
+        first_barcode_value = (body.barcodes[0].barcode or "").strip()
+        if first_barcode_value:
+            existing_barcode_row = (
+                db.query(ProductBarcode)
+                .filter(ProductBarcode.barcode == first_barcode_value)
+                .filter(ProductBarcode.is_active == True)
+                .first()
+            )
+            if existing_barcode_row:
+                existing_product = (
+                    db.query(Product)
+                    .filter(Product.id == existing_barcode_row.product_id)
+                    .filter(Product.is_active == True)
+                    .first()
+                )
+                if existing_product:
+                    # Determine target locations (same logic as for new product)
+                    target_location_ids = set()
+                    if body.location_ids:
+                        target_location_ids.update(str(loc_id) for loc_id in body.location_ids)
+                    elif body.supplier_id:
+                        supplier_accounts = (
+                            db.query(SupplierAccount)
+                            .filter(SupplierAccount.supplier_id == body.supplier_id)
+                            .filter(SupplierAccount.is_active == True)
+                            .all()
+                        )
+                        target_location_ids.update(str(acc.location_id) for acc in supplier_accounts)
+                    elif body.preferred_supplier_id:
+                        supplier_accounts = (
+                            db.query(SupplierAccount)
+                            .filter(SupplierAccount.supplier_id == body.preferred_supplier_id)
+                            .filter(SupplierAccount.is_active == True)
+                            .all()
+                        )
+                        target_location_ids.update(str(acc.location_id) for acc in supplier_accounts)
+                    if not target_location_ids:
+                        user_orgs = [uo for uo in current_user.user_organizations if uo.is_active]
+                        if user_orgs:
+                            for user_org in user_orgs:
+                                org_locations = (
+                                    db.query(Location)
+                                    .filter(org_id_eq(Location.organization_id, user_org.organization_id))
+                                    .filter(Location.is_active == True)
+                                    .all()
+                                )
+                                target_location_ids.update(str(loc.id) for loc in org_locations)
+                        direct_locations = (
+                            db.query(UserLocationAssignment.location_id)
+                            .filter(UserLocationAssignment.user_id == str(current_user.id))
+                            .filter(UserLocationAssignment.is_active == True)
+                            .all()
+                        )
+                        target_location_ids.update(str(loc[0]) for loc in direct_locations)
+
+                    # Allocate existing product to target locations
+                    for location_id in target_location_ids:
+                        existing_lp = (
+                            db.query(LocationProduct)
+                            .filter(
+                                LocationProduct.location_id == location_id,
+                                LocationProduct.product_id == existing_product.id,
+                            )
+                            .first()
+                        )
+                        if existing_lp:
+                            if not existing_lp.is_active:
+                                existing_lp.is_active = True
+                        else:
+                            location = db.query(Location).filter(Location.id == location_id).first()
+                            loc_org_id = location.organization_id if location and location.organization_id else org_id
+                            db.add(
+                                LocationProduct(
+                                    id=uuid4(),
+                                    location_id=location_id,
+                                    product_id=existing_product.id,
+                                    organization_id=loc_org_id,
+                                    added_by=current_user.id,
+                                    is_active=True,
+                                )
+                            )
+
+                    # Create or update org variant for this organization
+                    org_variant = (
+                        db.query(ProductOrganization)
+                        .filter(
+                            ProductOrganization.product_id == existing_product.id,
+                            ProductOrganization.organization_id == org_id,
+                        )
+                        .first()
+                    )
+                    if not org_variant:
+                        org_variant = ProductOrganization(
+                            id=uuid4(),
+                            product_id=existing_product.id,
+                            organization_id=org_id,
+                            sku=body.sku,
+                            preferred_unit=body.preferred_unit,
+                            cost_per_pack=body.cost_per_pack,
+                            pack_unit=body.pack_unit,
+                            pack_size=body.pack_size,
+                        )
+                        db.add(org_variant)
+                    else:
+                        org_variant.sku = body.sku if body.sku is not None else org_variant.sku
+                        org_variant.preferred_unit = body.preferred_unit if body.preferred_unit is not None else org_variant.preferred_unit
+                        org_variant.cost_per_pack = body.cost_per_pack if body.cost_per_pack is not None else org_variant.cost_per_pack
+                        org_variant.pack_unit = body.pack_unit if body.pack_unit is not None else org_variant.pack_unit
+                        org_variant.pack_size = body.pack_size if body.pack_size is not None else org_variant.pack_size
+
+                    # Update product extra_data only when product is org-agnostic or same org
+                    if existing_product.organization_id is None or existing_product.organization_id == org_id:
+                        extra_data = existing_product.extra_data if isinstance(existing_product.extra_data, dict) else {}
+                        extra_data = dict(extra_data)
+                        if body.preferred_supplier_id is not None:
+                            extra_data["preferred_supplier_id"] = str(body.preferred_supplier_id)
+                        if body.preferred_unit is not None:
+                            extra_data["preferred_unit"] = body.preferred_unit
+                        if body.pack_unit is not None:
+                            extra_data["pack_unit"] = body.pack_unit
+                        if body.pack_size is not None:
+                            extra_data["pack_size"] = float(body.pack_size)
+                        if body.cost_per_pack is not None:
+                            extra_data["cost_per_pack"] = float(body.cost_per_pack)
+                        if body.yield_percent is not None:
+                            extra_data["yield_percent"] = float(body.yield_percent)
+                        if body.package_variants is not None:
+                            extra_data["package_variants"] = body.package_variants
+                        existing_product.extra_data = extra_data
+
+                    # Link preferred supplier if provided and not already linked
+                    link_supplier_id = body.supplier_id or body.preferred_supplier_id
+                    if link_supplier_id:
+                        existing_link = (
+                            db.query(SupplierProduct)
+                            .filter(
+                                SupplierProduct.product_id == existing_product.id,
+                                SupplierProduct.supplier_id == link_supplier_id,
+                            )
+                            .first()
+                        )
+                        if not existing_link:
+                            pack_qty = int(body.pack_size) if body.pack_size and body.pack_size > 0 else 1
+                            price_val = float(body.cost_per_pack) if body.cost_per_pack is not None else 0.0
+                            unit_price_val = (price_val / pack_qty) if pack_qty > 0 else price_val
+                            db.add(
+                                SupplierProduct(
+                                    id=uuid4(),
+                                    supplier_id=link_supplier_id,
+                                    product_id=existing_product.id,
+                                    supplier_sku=body.sku,
+                                    price=price_val,
+                                    unit=body.pack_unit or body.base_unit or existing_product.base_unit,
+                                    quantity=pack_qty,
+                                    unit_price=unit_price_val,
+                                    is_available=True,
+                                )
+                            )
+
+                    db.commit()
+                    db.refresh(existing_product)
+
+                    # Build response same as for new product
+                    response_data = ProductDetailOut.model_validate(existing_product)
+                    org_variant_loaded = (
+                        db.query(ProductOrganization)
+                        .filter(
+                            ProductOrganization.product_id == existing_product.id,
+                            ProductOrganization.organization_id == org_id,
+                        )
+                        .first()
+                    )
+                    extra_data = existing_product.extra_data if isinstance(existing_product.extra_data, dict) else {}
+                    response_data.barcode = _resolve_primary_barcode(existing_product, org_id)
+                    response_data.pack_size = org_variant_loaded.pack_size if org_variant_loaded and org_variant_loaded.pack_size is not None else extra_data.get("pack_size")
+                    response_data.cost_per_pack = org_variant_loaded.cost_per_pack if org_variant_loaded and org_variant_loaded.cost_per_pack is not None else extra_data.get("cost_per_pack")
+                    response_data.pack_unit = org_variant_loaded.pack_unit if org_variant_loaded and org_variant_loaded.pack_unit else extra_data.get("pack_unit")
+                    response_data.preferred_unit = org_variant_loaded.preferred_unit if org_variant_loaded and org_variant_loaded.preferred_unit else (extra_data.get("preferred_unit") or existing_product.base_unit)
+                    response_data.yield_percent = extra_data.get("yield_percent")
+                    try:
+                        pack_size_val = float(response_data.pack_size) if response_data.pack_size is not None else None
+                    except Exception:
+                        pack_size_val = None
+                    try:
+                        cost_per_pack_val = float(response_data.cost_per_pack) if response_data.cost_per_pack is not None else None
+                    except Exception:
+                        cost_per_pack_val = None
+                    try:
+                        yield_percent_val = float(response_data.yield_percent) if response_data.yield_percent is not None else None
+                    except Exception:
+                        yield_percent_val = None
+                    calculated_unit_cost, usable_unit_cost = _compute_cost_fields(
+                        pack_size=pack_size_val,
+                        cost_per_pack=cost_per_pack_val,
+                        pack_unit=response_data.pack_unit,
+                        preferred_unit=response_data.preferred_unit,
+                        yield_percent=yield_percent_val,
+                        unit_equivalency=extra_data.get("unit_equivalency") if isinstance(extra_data.get("unit_equivalency"), dict) else None,
+                    )
+                    response_data.calculated_unit_cost = calculated_unit_cost
+                    response_data.usable_unit_cost = usable_unit_cost
+                    preferred_supplier_id_raw = extra_data.get("preferred_supplier_id")
+                    if preferred_supplier_id_raw:
+                        try:
+                            preferred_supplier_id = UUID(str(preferred_supplier_id_raw))
+                            response_data.preferred_supplier_id = preferred_supplier_id
+                            supplier = db.query(Supplier).filter(Supplier.id == preferred_supplier_id).first()
+                            if supplier:
+                                response_data.preferred_supplier = {
+                                    "id": str(supplier.id),
+                                    "name": supplier.name,
+                                    "color": supplier.color,
+                                    "unit_cost": calculated_unit_cost,
+                                }
+                        except Exception:
+                            pass
+                    return response_data
+
+    # Ingredient pool: one listing per ingredient. If a product with the same name
+    # (case-insensitive) already exists in this org, reuse it and add barcodes/allocations.
+    name_normalized = (body.name or "").strip().lower()
+    if name_normalized:
+        existing_name_query = (
+            db.query(Product)
+            .filter(Product.is_active == True)
+            .filter(func.lower(Product.name) == name_normalized)
+        )
+        if org_id is not None:
+            existing_name_query = existing_name_query.filter(Product.organization_id == org_id)
+        else:
+            existing_name_query = existing_name_query.filter(Product.organization_id.is_(None))
+        existing_product_by_name = existing_name_query.first()
+        if existing_product_by_name:
+            if body.barcodes:
+                _validate_barcode_uniqueness(db, body.barcodes, exclude_product_id=existing_product_by_name.id)
+            target_location_ids = set()
+            if body.location_ids:
+                target_location_ids.update(str(loc_id) for loc_id in body.location_ids)
+            elif body.supplier_id:
+                supplier_accounts = (
+                    db.query(SupplierAccount)
+                    .filter(SupplierAccount.supplier_id == body.supplier_id)
+                    .filter(SupplierAccount.is_active == True)
+                    .all()
+                )
+                target_location_ids.update(str(acc.location_id) for acc in supplier_accounts)
+            elif body.preferred_supplier_id:
+                supplier_accounts = (
+                    db.query(SupplierAccount)
+                    .filter(SupplierAccount.supplier_id == body.preferred_supplier_id)
+                    .filter(SupplierAccount.is_active == True)
+                    .all()
+                )
+                target_location_ids.update(str(acc.location_id) for acc in supplier_accounts)
+            if not target_location_ids:
+                user_orgs = [uo for uo in current_user.user_organizations if uo.is_active]
+                if user_orgs:
+                    for user_org in user_orgs:
+                        org_locations = (
+                            db.query(Location)
+                            .filter(org_id_eq(Location.organization_id, user_org.organization_id))
+                            .filter(Location.is_active == True)
+                            .all()
+                        )
+                        target_location_ids.update(str(loc.id) for loc in org_locations)
+                direct_locations = (
+                    db.query(UserLocationAssignment.location_id)
+                    .filter(UserLocationAssignment.user_id == str(current_user.id))
+                    .filter(UserLocationAssignment.is_active == True)
+                    .all()
+                )
+                target_location_ids.update(str(loc[0]) for loc in direct_locations)
+            for location_id in target_location_ids:
+                existing_lp = (
+                    db.query(LocationProduct)
+                    .filter(
+                        LocationProduct.location_id == location_id,
+                        LocationProduct.product_id == existing_product_by_name.id,
+                    )
+                    .first()
+                )
+                if existing_lp:
+                    if not existing_lp.is_active:
+                        existing_lp.is_active = True
+                else:
+                    location = db.query(Location).filter(Location.id == location_id).first()
+                    loc_org_id = location.organization_id if location and location.organization_id else org_id
+                    db.add(
+                        LocationProduct(
+                            id=uuid4(),
+                            location_id=location_id,
+                            product_id=existing_product_by_name.id,
+                            organization_id=loc_org_id,
+                            added_by=current_user.id,
+                            is_active=True,
+                        )
+                    )
+            org_variant = (
+                db.query(ProductOrganization)
+                .filter(
+                    ProductOrganization.product_id == existing_product_by_name.id,
+                    ProductOrganization.organization_id == org_id,
+                )
+                .first()
+            )
+            if not org_variant:
+                org_variant = ProductOrganization(
+                    id=uuid4(),
+                    product_id=existing_product_by_name.id,
+                    organization_id=org_id,
+                    sku=body.sku,
+                    preferred_unit=body.preferred_unit,
+                    cost_per_pack=body.cost_per_pack,
+                    pack_unit=body.pack_unit,
+                    pack_size=body.pack_size,
+                )
+                db.add(org_variant)
+            else:
+                org_variant.sku = body.sku if body.sku is not None else org_variant.sku
+                org_variant.preferred_unit = body.preferred_unit or org_variant.preferred_unit
+                org_variant.cost_per_pack = body.cost_per_pack if body.cost_per_pack is not None else org_variant.cost_per_pack
+                org_variant.pack_unit = body.pack_unit or org_variant.pack_unit
+                org_variant.pack_size = body.pack_size if body.pack_size is not None else org_variant.pack_size
+            if existing_product_by_name.organization_id is None or existing_product_by_name.organization_id == org_id:
+                extra_data = existing_product_by_name.extra_data if isinstance(existing_product_by_name.extra_data, dict) else {}
+                extra_data = dict(extra_data)
+                if body.preferred_supplier_id is not None:
+                    extra_data["preferred_supplier_id"] = str(body.preferred_supplier_id)
+                if body.preferred_unit is not None:
+                    extra_data["preferred_unit"] = body.preferred_unit
+                if body.pack_unit is not None:
+                    extra_data["pack_unit"] = body.pack_unit
+                if body.pack_size is not None:
+                    extra_data["pack_size"] = float(body.pack_size)
+                if body.cost_per_pack is not None:
+                    extra_data["cost_per_pack"] = float(body.cost_per_pack)
+                if body.yield_percent is not None:
+                    extra_data["yield_percent"] = float(body.yield_percent)
+                if body.package_variants is not None:
+                    extra_data["package_variants"] = body.package_variants
+                existing_product_by_name.extra_data = extra_data
+            link_supplier_id = body.supplier_id or body.preferred_supplier_id
+            if link_supplier_id:
+                existing_link = (
+                    db.query(SupplierProduct)
+                    .filter(
+                        SupplierProduct.product_id == existing_product_by_name.id,
+                        SupplierProduct.supplier_id == link_supplier_id,
+                    )
+                    .first()
+                )
+                if not existing_link:
+                    pack_qty = int(body.pack_size) if body.pack_size and body.pack_size > 0 else 1
+                    price_val = float(body.cost_per_pack) if body.cost_per_pack is not None else 0.0
+                    unit_price_val = (price_val / pack_qty) if pack_qty > 0 else price_val
+                    db.add(
+                        SupplierProduct(
+                            id=uuid4(),
+                            supplier_id=link_supplier_id,
+                            product_id=existing_product_by_name.id,
+                            supplier_sku=body.sku,
+                            price=price_val,
+                            unit=body.pack_unit or body.base_unit or existing_product_by_name.base_unit,
+                            quantity=pack_qty,
+                            unit_price=unit_price_val,
+                            is_available=True,
+                        )
+                    )
+            for barcode_data in body.barcodes or []:
+                barcode = ProductBarcode(
+                    id=uuid4(),
+                    product_id=existing_product_by_name.id,
+                    organization_id=barcode_data.organization_id or org_id,
+                    barcode=barcode_data.barcode,
+                    format=barcode_data.format,
+                    type=barcode_data.type,
+                )
+                db.add(barcode)
+            db.commit()
+            db.refresh(existing_product_by_name)
+            response_data = ProductDetailOut.model_validate(existing_product_by_name)
+            org_variant_loaded = (
+                db.query(ProductOrganization)
+                .filter(
+                    ProductOrganization.product_id == existing_product_by_name.id,
+                    ProductOrganization.organization_id == org_id,
+                )
+                .first()
+            )
+            extra_data = existing_product_by_name.extra_data if isinstance(existing_product_by_name.extra_data, dict) else {}
+            response_data.barcode = _resolve_primary_barcode(existing_product_by_name, org_id)
+            response_data.pack_size = org_variant_loaded.pack_size if org_variant_loaded and org_variant_loaded.pack_size is not None else extra_data.get("pack_size")
+            response_data.cost_per_pack = org_variant_loaded.cost_per_pack if org_variant_loaded and org_variant_loaded.cost_per_pack is not None else extra_data.get("cost_per_pack")
+            response_data.pack_unit = org_variant_loaded.pack_unit if org_variant_loaded and org_variant_loaded.pack_unit else extra_data.get("pack_unit")
+            response_data.preferred_unit = org_variant_loaded.preferred_unit if org_variant_loaded and org_variant_loaded.preferred_unit else (extra_data.get("preferred_unit") or existing_product_by_name.base_unit)
+            response_data.yield_percent = extra_data.get("yield_percent")
+            try:
+                pack_size_val = float(response_data.pack_size) if response_data.pack_size is not None else None
+            except Exception:
+                pack_size_val = None
+            try:
+                cost_per_pack_val = float(response_data.cost_per_pack) if response_data.cost_per_pack is not None else None
+            except Exception:
+                cost_per_pack_val = None
+            try:
+                yield_percent_val = float(response_data.yield_percent) if response_data.yield_percent is not None else None
+            except Exception:
+                yield_percent_val = None
+            calculated_unit_cost, usable_unit_cost = _compute_cost_fields(
+                pack_size=pack_size_val,
+                cost_per_pack=cost_per_pack_val,
+                pack_unit=response_data.pack_unit,
+                preferred_unit=response_data.preferred_unit,
+                yield_percent=yield_percent_val,
+                unit_equivalency=extra_data.get("unit_equivalency") if isinstance(extra_data.get("unit_equivalency"), dict) else None,
+            )
+            response_data.calculated_unit_cost = calculated_unit_cost
+            response_data.usable_unit_cost = usable_unit_cost
+            preferred_supplier_id_raw = extra_data.get("preferred_supplier_id")
+            if preferred_supplier_id_raw:
+                try:
+                    preferred_supplier_id = UUID(str(preferred_supplier_id_raw))
+                    response_data.preferred_supplier_id = preferred_supplier_id
+                    supplier = db.query(Supplier).filter(Supplier.id == preferred_supplier_id).first()
+                    if supplier:
+                        response_data.preferred_supplier = {
+                            "id": str(supplier.id),
+                            "name": supplier.name,
+                            "color": supplier.color,
+                            "unit_cost": calculated_unit_cost,
+                        }
+                except Exception:
+                    pass
+            return response_data
+
     # Validate barcode uniqueness
     if body.barcodes:
         _validate_barcode_uniqueness(db, body.barcodes)
-    
+
     # Determine target locations for allocation
     target_location_ids = set()
     
@@ -759,6 +1261,30 @@ def create_ingredient(
         )
         target_location_ids.update(str(acc.location_id) for acc in supplier_accounts)
     
+    # If no specific locations allocated yet, auto-allocate to user's accessible locations
+    if not target_location_ids:
+        # Get user's accessible locations from their organization
+        user_orgs = [uo for uo in current_user.user_organizations if uo.is_active]
+        if user_orgs:
+            # Get all locations from user's active organizations
+            for user_org in user_orgs:
+                org_locations = (
+                    db.query(Location)
+                    .filter(org_id_eq(Location.organization_id, user_org.organization_id))
+                    .filter(Location.is_active == True)
+                    .all()
+                )
+                target_location_ids.update(str(loc.id) for loc in org_locations)
+        
+        # Also include direct location assignments
+        direct_locations = (
+            db.query(UserLocationAssignment.location_id)
+            .filter(UserLocationAssignment.user_id == str(current_user.id))
+            .filter(UserLocationAssignment.is_active == True)
+            .all()
+        )
+        target_location_ids.update(str(loc[0]) for loc in direct_locations)
+    
     # Create the base product
     product = Product(
         id=uuid4(),
@@ -775,6 +1301,7 @@ def create_ingredient(
             **({"pack_size": float(body.pack_size)} if body.pack_size is not None else {}),
             **({"cost_per_pack": float(body.cost_per_pack)} if body.cost_per_pack is not None else {}),
             **({"yield_percent": float(body.yield_percent)} if body.yield_percent is not None else {}),
+            **({"package_variants": body.package_variants} if body.package_variants else {}),
         } or None,
         organization_id=org_id,
         created_by=current_user.id,
@@ -1003,6 +1530,30 @@ def _update_ingredient_impl(
         changes.append(("sku", product.sku, body.sku))
         product.sku = body.sku
 
+    # Update organization-specific variant and mirrored extra_data fields
+    org_variant = (
+        db.query(ProductOrganization)
+        .filter(
+            ProductOrganization.product_id == product.id,
+            ProductOrganization.organization_id == product.organization_id,
+        )
+        .first()
+    )
+    if not org_variant:
+        org_variant = ProductOrganization(
+            product_id=product.id,
+            organization_id=product.organization_id,
+            sku=product.sku,
+            preferred_unit=None,
+            cost_per_pack=None,
+            pack_unit=None,
+            pack_size=None,
+        )
+        db.add(org_variant)
+
+    extra_data = product.extra_data if isinstance(product.extra_data, dict) else {}
+    extra_data = dict(extra_data)
+
     if body.barcode is not None:
         normalized_barcode = body.barcode.strip()
         old_barcode = _resolve_primary_barcode(product, product.organization_id)
@@ -1059,35 +1610,73 @@ def _update_ingredient_impl(
 
             if old_barcode != normalized_barcode:
                 changes.append(("barcode", old_barcode, normalized_barcode))
+
+    if body.barcodes is not None:
+        _validate_barcode_uniqueness(db, body.barcodes, exclude_product_id=product.id)
+
+        incoming_keys = {
+            (barcode_data.barcode.strip(), barcode_data.type, barcode_data.organization_id)
+            for barcode_data in body.barcodes
+            if barcode_data.barcode and barcode_data.barcode.strip()
+        }
+
+        # Soft-disable removed barcodes for this product
+        for existing in product.barcodes or []:
+            key = (existing.barcode, existing.type, existing.organization_id)
+            if key not in incoming_keys:
+                existing.is_active = False
+
+        for barcode_data in body.barcodes:
+            normalized_value = barcode_data.barcode.strip()
+            if not normalized_value:
+                continue
+
+            existing = (
+                db.query(ProductBarcode)
+                .filter(ProductBarcode.product_id == product.id)
+                .filter(ProductBarcode.barcode == normalized_value)
+                .filter(ProductBarcode.type == barcode_data.type)
+                .filter(ProductBarcode.organization_id == barcode_data.organization_id)
+                .first()
+            )
+
+            if existing:
+                existing.format = barcode_data.format
+                existing.is_active = True
+            else:
+                db.add(
+                    ProductBarcode(
+                        id=uuid4(),
+                        product_id=product.id,
+                        organization_id=barcode_data.organization_id,
+                        barcode=normalized_value,
+                        format=barcode_data.format,
+                        type=barcode_data.type,
+                        is_active=True,
+                    )
+                )
+
+    if body.package_variants is not None:
+        normalized_variants = []
+        for variant in body.package_variants:
+            if not isinstance(variant, dict):
+                continue
+            barcode = str(variant.get("barcode") or "").strip()
+            if not barcode:
+                continue
+            normalized_variants.append(
+                {
+                    "barcode": barcode,
+                    "size": str(variant.get("size") or ""),
+                    "price": variant.get("price"),
+                    "preferred": bool(variant.get("preferred", False)),
+                }
+            )
+        extra_data["package_variants"] = normalized_variants
     
     if body.is_active is not None and body.is_active != product.is_active:
         changes.append(("is_active", str(product.is_active), str(body.is_active)))
         product.is_active = body.is_active
-    
-    # Update organization-specific variant and mirrored extra_data fields
-    org_variant = (
-        db.query(ProductOrganization)
-        .filter(
-            ProductOrganization.product_id == product.id,
-            ProductOrganization.organization_id == product.organization_id,
-        )
-        .first()
-    )
-    if not org_variant:
-        org_variant = ProductOrganization(
-            product_id=product.id,
-            organization_id=product.organization_id,
-            sku=product.sku,
-            preferred_unit=None,
-            cost_per_pack=None,
-            pack_unit=None,
-            pack_size=None,
-        )
-        db.add(org_variant)
-
-    extra_data = product.extra_data if isinstance(product.extra_data, dict) else {}
-    extra_data = dict(extra_data)
-
     if body.preferred_unit is not None:
         changes.append(("preferred_unit", str(org_variant.preferred_unit) if org_variant.preferred_unit is not None else None, body.preferred_unit))
         org_variant.preferred_unit = body.preferred_unit
@@ -1397,6 +1986,118 @@ def list_available_pool_ingredients(
     }
 
 
+@router.get("/pool/suppliers/{supplier_id}/products")
+def list_supplier_pool_products(
+    supplier_id: UUID,
+    location_id: str = Query(..., description="Location to check allocation status for"),
+    search: str | None = Query(None, description="Search by product name/category/sku/barcode"),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=1000),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    List products linked to a supplier and indicate whether they are already
+    allocated to the specified location ingredient pool.
+
+    This is used by mobile "add from supplier" flow.
+    """
+    from app.models.supplier import Supplier, SupplierAccount, SupplierProduct
+
+    require_location_access(db, current_user, location_id)
+
+    supplier = db.query(Supplier).filter(Supplier.id == supplier_id).first()
+    if not supplier:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Supplier not found",
+        )
+
+    # Supplier must be active for this location
+    supplier_account = (
+        db.query(SupplierAccount)
+        .filter(SupplierAccount.supplier_id == supplier_id)
+        .filter(SupplierAccount.location_id == location_id)
+        .filter(SupplierAccount.is_active == True)
+        .first()
+    )
+    if not supplier_account:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Supplier is not linked to this location",
+        )
+
+    query = (
+        db.query(Product, SupplierProduct)
+        .join(SupplierProduct, SupplierProduct.product_id == Product.id)
+        .filter(SupplierProduct.supplier_id == supplier_id)
+        .filter(SupplierProduct.is_available == True)
+        .filter(Product.is_active == True)
+        .order_by(Product.name.asc())
+    )
+
+    if search:
+        search_term = f"%{search.strip()}%"
+        query = query.filter(
+            or_(
+                Product.name.ilike(search_term),
+                Product.category.ilike(search_term),
+                Product.sku.ilike(search_term),
+                Product.barcodes.any(ProductBarcode.barcode.ilike(search_term)),
+            )
+        )
+
+    total = query.count()
+    rows = query.offset(skip).limit(limit).all()
+
+    product_ids = [product.id for product, _ in rows]
+    already_allocated_ids = set()
+    if product_ids:
+        already_allocated_ids = {
+            lp.product_id
+            for lp in db.query(LocationProduct)
+            .filter(LocationProduct.location_id == location_id)
+            .filter(LocationProduct.is_active == True)
+            .filter(LocationProduct.product_id.in_(product_ids))
+            .all()
+        }
+
+    items = []
+    for product, supplier_product in rows:
+        primary_barcode = _resolve_primary_barcode(product, product.organization_id)
+        package_variants = _resolve_package_variants(product)
+
+        items.append(
+            {
+                "id": str(product.id),
+                "name": product.name,
+                "category": product.category,
+                "sku": product.sku,
+                "base_unit": product.base_unit,
+                "barcode": primary_barcode,
+                "package_variants": package_variants,
+                "already_in_pool": product.id in already_allocated_ids,
+                "supplier": {
+                    "id": str(supplier.id),
+                    "name": supplier.name,
+                },
+                "supplier_pricing": {
+                    "price": str(supplier_product.price),
+                    "unit": supplier_product.unit,
+                    "quantity": supplier_product.quantity,
+                    "unit_price": str(supplier_product.unit_price),
+                },
+            }
+        )
+
+    return {
+        "items": items,
+        "total": total,
+        "skip": skip,
+        "limit": limit,
+    }
+
+
 # =============================================================================
 # LOCATION PRODUCT ALLOCATION ENDPOINTS
 # =============================================================================
@@ -1404,7 +2105,7 @@ def list_available_pool_ingredients(
 @router.post("/locations/{location_id}/allocate", response_model=LocationProductResponse)
 def allocate_product_to_location(
     location_id: str,
-    body: LocationProductCreate,
+    body: LocationProductAllocateRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -1415,7 +2116,20 @@ def allocate_product_to_location(
     """
     # Validate permissions
     require_location_access(db, current_user, location_id)
-    require_organization_access(db, current_user, body.organization_id)
+
+    from app.models.location import Location
+
+    location = db.query(Location).filter(Location.id == str(location_id)).first()
+    if not location:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Location not found"
+        )
+
+    # Always trust location org context for allocation.
+    # Client-provided organization_id can be stale (e.g., old cached user/org),
+    # and location access is already enforced above.
+    resolved_organization_id = location.organization_id
     
     # Check if product exists
     product = db.query(Product).filter(Product.id == body.product_id).first()
@@ -1451,9 +2165,10 @@ def allocate_product_to_location(
     
     # Create new allocation
     allocation = LocationProduct(
+        id=uuid4(),
         location_id=location_id,
         product_id=body.product_id,
-        organization_id=body.organization_id,
+        organization_id=resolved_organization_id,
         added_by=current_user.id,
         is_active=True,
         notes=body.notes,

@@ -44,6 +44,7 @@ class ProductWithSupplierOut(BaseModel):
     preferred_unit: str | None = None
     preferred_supplier_id: UUID | None = None
     preferred_supplier: dict | None = None
+    package_variants: list[dict] = []
     
     # Supplier information
     suppliers: list[SupplierProductInfo] = []

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Zintli",
     "slug": "zintli-mobile",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -16,16 +16,19 @@
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.zintli.mobile",
-      "buildNumber": "23"
+      "bundleIdentifier": "app.zintli.fnb",
+      "buildNumber": "42",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
-      "package": "com.zintli.mobile",
-      "versionCode": 23
+      "package": "app.zintli.fnb",
+      "versionCode": 42
     },
     "web": {
       "favicon": "./assets/logo.png"
@@ -46,6 +49,7 @@
     },
     "updates": {
       "enabled": false
-    }
+    },
+    "owner": "urban-scout"
   }
 }

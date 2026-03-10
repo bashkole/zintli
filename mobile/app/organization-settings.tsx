@@ -2,12 +2,20 @@ import { View, Text, TextInput, StyleSheet, ScrollView, Pressable, Alert } from 
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import COLORS from '../src/constants/colors';
 import backendService from '../src/services/backend-api';
+import { useAuth } from '../src/stores/auth';
 
 export default function OrganizationSettingsScreen() {
   const router = useRouter();
+  const { user } = useAuth();
+  const params = useLocalSearchParams();
+  const isSuperUser =
+    (user as any)?.isSuperUser === true ||
+    (typeof (user as any)?.email === 'string' &&
+      (user as any).email.toLowerCase().trim() === 'admin@zintli.app');
+  const preselectedOrgId = (params.orgId as string) || '';
   const [organizations, setOrganizations] = useState<any[]>([]);
   const [selectedOrg, setSelectedOrg] = useState<any | null>(null);
   const [usersCount, setUsersCount] = useState<number>(0);
@@ -32,7 +40,10 @@ export default function OrganizationSettingsScreen() {
     const orgs = await backendService.getOrganizations();
     setOrganizations(orgs);
     if (orgs.length > 0) {
-      selectOrganization(orgs[0]);
+      const toSelect = preselectedOrgId
+        ? orgs.find((o) => String(o.id).toLowerCase() === preselectedOrgId.toLowerCase())
+        : null;
+      selectOrganization(toSelect || orgs[0]);
     }
     const users = await backendService.getUsers();
     setUsersCount(Array.isArray(users) ? users.length : 0);
@@ -51,25 +62,22 @@ export default function OrganizationSettingsScreen() {
       return;
     }
 
-    if (!orgName.trim()) {
+    if (isSuperUser && !orgName.trim()) {
       Alert.alert('Validation Error', 'Organization name is required');
-      return;
-    }
-
-    if (!country.trim()) {
-      Alert.alert('Validation Error', 'Country is required');
       return;
     }
 
     setLoading(true);
 
     try {
-      const updatedOrg = {
-        ...selectedOrg,
-        name: orgName.trim(),
+      const updatedOrg: Record<string, any> = {
         type: orgType,
-        country: country.trim(),
+        country: country.trim() || undefined,
+        domain: country.trim() || undefined,
       };
+      if (isSuperUser) {
+        updatedOrg.name = orgName.trim();
+      }
 
       await backendService.updateOrganization(selectedOrg.id, updatedOrg);
 
@@ -143,13 +151,14 @@ export default function OrganizationSettingsScreen() {
             </Text>
 
             <View style={styles.inputContainer}>
-              <Text style={styles.label}>Organization Name *</Text>
+              <Text style={styles.label}>Organization Name {isSuperUser ? '*' : '(super admin only)'}</Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, !isSuperUser && styles.inputDisabled]}
                 placeholder="Enter organization name"
                 placeholderTextColor={COLORS.textMuted}
                 value={orgName}
                 onChangeText={setOrgName}
+                editable={isSuperUser}
               />
             </View>
 
@@ -177,7 +186,7 @@ export default function OrganizationSettingsScreen() {
             </View>
 
             <View style={styles.inputContainer}>
-              <Text style={styles.label}>Country *</Text>
+              <Text style={styles.label}>Country (optional)</Text>
               <TextInput
                 style={styles.input}
                 placeholder="e.g., Netherlands, United States"
@@ -332,6 +341,10 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 16,
     color: COLORS.foreground,
+  },
+  inputDisabled: {
+    backgroundColor: COLORS.border + '30',
+    color: COLORS.textMuted,
   },
   typeSelector: {
     flexDirection: 'row',

@@ -33,7 +33,8 @@ echo "sdk.dir=$SDK_DIR_NORM" > "$LOCAL_PROP"
 echo "Using Android SDK: $SDK_DIR"
 
 # Bump versionCode and iOS buildNumber so each upload has a unique version code
-if [ -f "$MOBILE_ROOT/scripts/update-version.js" ]; then
+# Skip when NO_BUMP=1 (build-app.sh handles version upgrade with user prompt)
+if [ -z "$NO_BUMP" ] && [ -f "$MOBILE_ROOT/scripts/update-version.js" ]; then
   echo "Bumping version code and iOS build number..."
   node "$MOBILE_ROOT/scripts/update-version.js" increment-build || exit 1
 fi

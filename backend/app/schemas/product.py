@@ -135,6 +135,7 @@ class ProductDetailOut(BaseModel):
     preferred_unit: str | None = None
     preferred_supplier_id: UUID | None = None
     preferred_supplier: dict | None = None
+    package_variants: list[dict] = []
     
     # Organization-specific data (if requested with organization_id)
     organization_variant: ProductOrganizationOut | None = None
@@ -171,6 +172,7 @@ class ProductCreate(BaseModel):
     
     # Optional unit conversions
     unit_conversions: list[ProductUnitConversionCreate] = []
+    package_variants: list[dict] = []
 
     model_config = {"populate_by_name": True}
 
@@ -188,6 +190,8 @@ class ProductUpdate(BaseModel):
     base_unit: str | None = Field(None, min_length=1, max_length=50)
     sku: str | None = Field(None, max_length=100)
     barcode: str | None = Field(None, max_length=100)
+    barcodes: list[ProductBarcodeCreate] | None = None
+    package_variants: list[dict] | None = None
     is_active: bool | None = None
     
     # Organization-specific updates

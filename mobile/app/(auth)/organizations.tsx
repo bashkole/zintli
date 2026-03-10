@@ -8,9 +8,15 @@ import COLORS from '../../src/constants/colors';
 import backendService, { AuthenticationError } from '../../src/services/backend-api';
 import { safeGoBack } from '../../src/utils/navigation';
 import { navigationEmitter } from '../../src/utils/navigation';
+import { useAuth } from '../../src/stores/auth';
 
 export default function OrganizationsScreen() {
   const router = useRouter();
+  const { user } = useAuth();
+  const isSuperUser =
+    (user as any)?.isSuperUser === true ||
+    (typeof (user as any)?.email === 'string' &&
+      (user as any).email.toLowerCase().trim() === 'admin@zintli.app');
   const [organizations, setOrganizations] = useState<any[]>([]);
   const [isCreating, setIsCreating] = useState(false);
   const [orgName, setOrgName] = useState('');
@@ -370,16 +376,19 @@ export default function OrganizationsScreen() {
           <Ionicons name="arrow-back" size={24} color={COLORS.foreground} />
         </Pressable>
         <Text style={styles.headerTitle}>Organizations</Text>
-        <Pressable 
-          style={styles.addButton} 
-          onPress={() => setIsCreating(!isCreating)}
-        >
-          <Ionicons 
-            name={isCreating ? "close" : "add"} 
-            size={24} 
-            color={COLORS.background} 
-          />
-        </Pressable>
+        {isSuperUser && (
+          <Pressable 
+            style={styles.addButton} 
+            onPress={() => setIsCreating(!isCreating)}
+          >
+            <Ionicons 
+              name={isCreating ? "close" : "add"} 
+              size={24} 
+              color={COLORS.background} 
+            />
+          </Pressable>
+        )}
+        {!isSuperUser && <View style={{ width: 40 }} />}
       </View>
 
       <ScrollView 
@@ -393,8 +402,8 @@ export default function OrganizationsScreen() {
           />
         }
       >
-        {/* Create Form */}
-        {isCreating && (
+        {/* Create Form - super admin only */}
+        {isCreating && isSuperUser && (
           <View style={styles.formCard}>
             <Text style={styles.formTitle}>Create Organization</Text>
             
@@ -457,8 +466,8 @@ export default function OrganizationsScreen() {
                     <Pressable 
                       style={styles.editButton}
                       onPress={() => router.push({
-                        pathname: '/manage-organization',
-                        params: { id: org.id, name: org.name }
+                        pathname: '/organization-settings',
+                        params: { orgId: String(org.id) }
                       })}
                     >
                       <Ionicons name="create-outline" size={20} color={COLORS.primary} />
@@ -521,13 +530,17 @@ export default function OrganizationsScreen() {
             <Text style={styles.emptySubtext}>
               Create your first organization to get started
             </Text>
-            <Pressable 
-              style={styles.emptyButton}
-              onPress={() => setIsCreating(true)}
-            >
-              <Ionicons name="add-circle" size={20} color={COLORS.background} />
-              <Text style={styles.emptyButtonText}>Create Organization</Text>
-            </Pressable>
+            {isSuperUser ? (
+              <Pressable 
+                style={styles.emptyButton}
+                onPress={() => setIsCreating(true)}
+              >
+                <Ionicons name="add-circle" size={20} color={COLORS.background} />
+                <Text style={styles.emptyButtonText}>Create Organization</Text>
+              </Pressable>
+            ) : (
+              <Text style={styles.emptySubtext}>Contact your administrator to create an organization.</Text>
+            )}
           </View>
         )}
 

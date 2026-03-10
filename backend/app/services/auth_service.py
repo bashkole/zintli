@@ -106,7 +106,11 @@ def verify_email(db: Session, token: str) -> dict:
     if not evt:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired token")
 
-    if evt.used_at or evt.expires_at < datetime.now(timezone.utc):
+    now_utc = datetime.now(timezone.utc)
+    expires_at = evt.expires_at
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if evt.used_at or (expires_at is not None and expires_at < now_utc):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired token")
 
     user = db.query(User).filter(User.id == evt.user_id).first()
@@ -278,7 +282,11 @@ def login(db: Session, email: str, password: str, ip_address: str = "", user_age
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account deactivated")
-    if user.locked_until and user.locked_until > datetime.now(timezone.utc):
+    now_utc = datetime.now(timezone.utc)
+    locked_until = user.locked_until
+    if locked_until is not None and locked_until.tzinfo is None:
+        locked_until = locked_until.replace(tzinfo=timezone.utc)
+    if locked_until and locked_until > now_utc:
         raise HTTPException(
             status_code=status.HTTP_423_LOCKED,
             detail="Account temporarily locked due to failed login attempts",
@@ -454,7 +462,11 @@ def reset_password(db: Session, token: str, new_password: str) -> dict:
     if not reset_token:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired token")
 
-    if reset_token.used_at or reset_token.expires_at < datetime.now(timezone.utc):
+    now_utc = datetime.now(timezone.utc)
+    expires_at = reset_token.expires_at
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if reset_token.used_at or (expires_at is not None and expires_at < now_utc):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired token")
 
     user = db.query(User).filter(User.id == reset_token.user_id).first()

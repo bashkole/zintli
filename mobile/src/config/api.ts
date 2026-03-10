@@ -34,6 +34,11 @@ export const API_ENDPOINTS = {
     ORGANIZATION_NAME_AVAILABLE: '/api/v1/auth/organization-name-available',
     SIGNUP: '/api/v1/auth/signup',
   },
+  ORGANIZATIONS: {
+    LIST: '/api/v1/organizations',
+    CREATE: '/api/v1/organizations',
+    UPDATE: (id: string) => `/api/v1/organizations/${id}`,
+  },
   SETTINGS: {
     ORGANIZATION: '/api/v1/settings/organization',
     PROFILE: '/api/v1/settings/profile',
@@ -68,6 +73,7 @@ export const API_ENDPOINTS = {
     UPDATE: (id: string) => `/api/v1/ingredients/${id}`,
     DELETE: (id: string) => `/api/v1/ingredients/${id}`,
     LOOKUP_BARCODE: '/api/v1/ingredients/pool/lookup',
+    SUPPLIER_POOL_PRODUCTS: (supplierId: string) => `/api/v1/ingredients/pool/suppliers/${supplierId}/products`,
     ALLOCATE: (locationId: string) => `/api/v1/ingredients/locations/${locationId}/allocate`,
   },
   UNITS: {
@@ -90,6 +96,8 @@ export const API_ENDPOINTS = {
     DELETE: (id: string) => `/api/v1/suppliers/${id}`,
     ACCOUNTS: (id: string) => `/api/v1/suppliers/${id}/accounts`,
     ACCOUNT: (supplierId: string, accountId: string) => `/api/v1/suppliers/${supplierId}/accounts/${accountId}`,
+    LOGO_UPLOAD: (id: string) => `/api/v1/suppliers/${id}/logo`,
+    LOGO_DELETE: (id: string) => `/api/v1/suppliers/${id}/logo`,
   },
   ORDERS: {
     LIST: '/api/v1/orders',

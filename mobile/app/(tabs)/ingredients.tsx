@@ -222,12 +222,21 @@ export default function IngredientsScreen() {
       
       <View style={[styles.header, { paddingTop: Math.max(60, insets.top + 16) }]}>
         <Text style={styles.headerTitle}>Ingredients</Text>
-        <Pressable 
-          style={styles.addButton}
-          onPress={() => router.push('/add-ingredient-entry')}
-        >
-          <Ionicons name="add" size={24} color={COLORS.background} />
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            style={styles.headerTextButton}
+            onPress={() => router.push('/add-ingredient-from-supplier')}
+          >
+            <Ionicons name="search" size={16} color={COLORS.background} />
+            <Text style={styles.headerTextButtonLabel}>Add</Text>
+          </Pressable>
+          <Pressable
+            style={styles.addButton}
+            onPress={() => router.push('/add-ingredient-entry')}
+          >
+            <Ionicons name="barcode-outline" size={20} color={COLORS.background} />
+          </Pressable>
+        </View>
       </View>
       
       <OfflineBanner />
@@ -482,6 +491,25 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: 'bold',
     color: COLORS.foreground,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerTextButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.primary,
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    height: 36,
+  },
+  headerTextButtonLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.background,
   },
   addButton: {
     backgroundColor: COLORS.primary,

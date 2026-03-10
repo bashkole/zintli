@@ -319,19 +319,62 @@ class BackendAPIService {
     return response.data;
   }
 
+  async getSupplierPoolProducts(params: {
+    supplierId: string;
+    locationId: string;
+    search?: string;
+    skip?: number;
+    limit?: number;
+  }): Promise<{ items: any[]; total: number; skip: number; limit: number }> {
+    await this.ensureToken();
+
+    const query = new URLSearchParams();
+    query.append('location_id', params.locationId);
+    if (params.search && params.search.trim()) {
+      query.append('search', params.search.trim());
+    }
+    query.append('skip', String(params.skip ?? 0));
+    query.append('limit', String(params.limit ?? 200));
+
+    const endpoint = `${API_ENDPOINTS.FOOD.SUPPLIER_POOL_PRODUCTS(String(params.supplierId))}?${query.toString()}`;
+    const response = await apiService.apiRequest(endpoint, {
+      method: 'GET',
+      cache: false,
+    });
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to fetch supplier ingredients');
+    }
+
+    const payload = response.data || {};
+    const items = Array.isArray(payload.items) ? payload.items : [];
+    const total = typeof payload.total === 'number' ? payload.total : items.length;
+
+    return {
+      items,
+      total,
+      skip: typeof payload.skip === 'number' ? payload.skip : (params.skip ?? 0),
+      limit: typeof payload.limit === 'number' ? payload.limit : (params.limit ?? 200),
+    };
+  }
+
   /**
    * Allocate an existing product from the pool to a location
    */
-  async allocateProductToLocation(productId: string, locationId: string, organizationId: string): Promise<any> {
+  async allocateProductToLocation(productId: string, locationId: string, organizationId?: string | null): Promise<any> {
     await this.ensureToken();
     console.log(`📦 Allocating product ${productId} to location ${locationId}`);
+
+    const body: Record<string, any> = {
+      product_id: productId,
+    };
+    if (organizationId) {
+      body.organization_id = organizationId;
+    }
     
     const response = await apiService.apiRequest(API_ENDPOINTS.FOOD.ALLOCATE(locationId), {
       method: 'POST',
-      body: {
-        product_id: productId,
-        organization_id: organizationId,
-      },
+      body,
     });
 
     if (!response.success) {
@@ -1585,44 +1628,58 @@ class BackendAPIService {
   async getOrganizations(): Promise<Organization[]> {
     try {
       await this.ensureToken();
-      const response = await apiService.apiRequest(API_ENDPOINTS.SETTINGS.ORGANIZATION, { method: 'GET', cache: false });
-      if (!response.success || !response.data) return [];
-      const data = response.data as { id?: string; name?: string };
-      return [{ id: data.id, name: data.name }] as Organization[];
+      const response = await apiService.apiRequest(API_ENDPOINTS.ORGANIZATIONS.LIST, { method: 'GET', cache: false });
+      if (!response.success) return [];
+      const data = response.data;
+      if (Array.isArray(data)) {
+        return data.map((o: any) => ({
+          id: o.id,
+          name: o.name,
+          type: o.type ?? 'Restaurant',
+          country: o.domain ?? o.country ?? '',
+        }));
+      }
+      if (data && typeof data === 'object' && data.id) {
+        return [{ id: data.id, name: data.name, type: data.type ?? 'Restaurant', country: data.domain ?? data.country ?? '' }];
+      }
+      return [];
     } catch (error) {
-      console.error('Failed to fetch organization:', error);
+      console.error('Failed to fetch organizations:', error);
       return [];
     }
   }
 
-  async createOrganization(name: string, _type: string): Promise<Organization> {
+  async createOrganization(name: string, type: string): Promise<Organization> {
     await this.ensureToken();
-    const response = await apiService.apiRequest(API_ENDPOINTS.SETTINGS.ORGANIZATION, {
-      method: 'PUT',
-      body: { name },
+    const response = await apiService.apiRequest(API_ENDPOINTS.ORGANIZATIONS.CREATE, {
+      method: 'POST',
+      body: { name: name.trim(), type: type || 'Restaurant' },
     });
-    if (!response.success) throw new Error((response as any).error || 'Failed to update organization');
+    if (!response.success) throw new Error((response as any).error || 'Failed to create organization');
     apiService.clearCache();
-    return response.data as Organization;
+    const d = response.data as any;
+    return { id: d?.id ?? d?.organization?.id, name: d?.name ?? d?.organization?.name ?? name, type: d?.type ?? type };
   }
 
   /**
-   * Update the current user's organization (name, domain).
-   * Backend only supports updating the current org; id is ignored.
+   * Update an organization by ID. User must belong to the organization.
    */
-  async updateOrganization(_id: string | number, data: Partial<{ name: string; type?: string; country?: string; domain?: string | null }>): Promise<Organization> {
+  async updateOrganization(id: string | number, data: Partial<{ name: string; type?: string; country?: string; domain?: string | null }>): Promise<Organization> {
     await this.ensureToken();
-    const body: { name?: string; domain?: string | null } = {};
+    const idStr = String(id);
+    const body: { name?: string; type?: string; domain?: string | null } = {};
     if (data.name !== undefined) body.name = data.name;
+    if (data.type !== undefined) body.type = data.type;
     if (data.domain !== undefined) body.domain = data.domain ?? null;
-    else if (data.country !== undefined) body.domain = data.country || null;
-    const response = await apiService.apiRequest(API_ENDPOINTS.SETTINGS.ORGANIZATION, {
+    else if (data.country !== undefined) body.domain = (data.country || '').trim() || null;
+    const response = await apiService.apiRequest(API_ENDPOINTS.ORGANIZATIONS.UPDATE(idStr), {
       method: 'PUT',
       body,
     });
     if (!response.success) throw new Error((response as any).error || 'Failed to update organization');
     apiService.clearCache();
-    return response.data as Organization;
+    const d = response.data as any;
+    return { id: d?.id ?? idStr, name: d?.name ?? data.name, type: d?.type ?? data.type };
   }
 
   async deleteOrganization(_id: string | number): Promise<void> {
@@ -1795,7 +1852,9 @@ class BackendAPIService {
       if (data.firstName !== undefined) body.first_name = data.firstName;
       if (data.lastName !== undefined) body.last_name = data.lastName;
       if (data.email !== undefined) body.email = data.email;
-      
+      if (data.organization_id !== undefined) body.organization_id = data.organization_id;
+      if (data.organizationId !== undefined) body.organization_id = data.organizationId;
+
       const response = await apiService.apiRequest(API_ENDPOINTS.USERS.UPDATE(idStr), {
         method: 'PUT',
         body,
@@ -2070,12 +2129,13 @@ class BackendAPIService {
       await this.ensureToken();
       console.log('🔨 Creating supplier in database:', data.name);
 
+      // First create supplier without logo
       const response = await apiService.apiRequest(API_ENDPOINTS.SUPPLIERS.CREATE, {
         method: 'POST',
         body: {
           name: data.name,
           description: data.notes || '',
-          logo_uri: data.logo_uri || null,
+          // Don't send logo_uri here - we'll upload it separately
         },
       });
 
@@ -2103,15 +2163,71 @@ class BackendAPIService {
         throw new Error('Authentication failed. Please log in again.');
       }
 
+      const supplier = responseData;
+      console.log('✅ Supplier created in database:', supplier.id);
+
+      // If there's a logo URI (local file), upload it
+      if (data.logo_uri && data.logo_uri.startsWith('file://')) {
+        try {
+          console.log('📤 Uploading supplier logo...');
+          const uploadedLogo = await this.uploadSupplierLogo(supplier.id, data.logo_uri);
+          supplier.logoUri = uploadedLogo.logo_url;
+          console.log('✅ Logo uploaded:', uploadedLogo.logo_url);
+        } catch (logoError) {
+          console.error('⚠️ Failed to upload logo:', logoError);
+          // Don't fail the whole operation if logo upload fails
+        }
+      }
+
       // CRITICAL: Clear cache so next GET returns fresh data
       apiService.clearCache();
-      console.log('✅ Supplier created in database, cache cleared');
-      console.log('✅ Created supplier response:', JSON.stringify(responseData, null, 2));
-      return responseData;
+      console.log('✅ Supplier creation complete, cache cleared');
+      return supplier;
     } catch (error) {
       console.error('❌ Failed to create supplier:', error);
       throw error;
     }
+  }
+
+  /**
+   * Upload a logo image for a supplier
+   */
+  async uploadSupplierLogo(supplierId: string, localImageUri: string): Promise<{ logo_url: string; supplier: any }> {
+    await this.ensureToken();
+    console.log('📤 Uploading logo for supplier:', supplierId);
+
+    // Create form data for file upload
+    const formData = new FormData();
+    
+    // Get filename from URI
+    const filename = localImageUri.split('/').pop() || 'logo.jpg';
+    const match = /\.(\w+)$/.exec(filename);
+    const type = match ? `image/${match[1]}` : 'image/jpeg';
+
+    // Append file to form data
+    formData.append('file', {
+      uri: localImageUri,
+      name: filename,
+      type: type,
+    } as any);
+
+    const endpoint = API_ENDPOINTS.SUPPLIERS.LOGO_UPLOAD(String(supplierId));
+    console.log('📤 Upload endpoint:', endpoint);
+
+    const response = await apiService.request(buildUrl(API_CONFIG.BASE_URL, endpoint), {
+      method: 'POST',
+      body: formData,
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+
+    if (!response.success) {
+      throw new Error(response.error || 'Failed to upload logo');
+    }
+
+    console.log('✅ Logo uploaded successfully:', response.data);
+    return response.data;
   }
 
   /**
